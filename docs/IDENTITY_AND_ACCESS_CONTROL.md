@@ -77,6 +77,8 @@ Platform support access is separate from clinical organization roles. Support ac
 
 Record actor, tenant, facility, action, resource type/id, outcome, reason code, correlation ID and timestamp. Avoid copying patient or clinical payloads into metadata. Audit security-sensitive reads, exports, invitation lifecycle, role changes, membership changes, tenant bootstrap and break-glass events. Audit events are append-only; clinical note/result version history is a separate domain concern.
 
+The V4 database migration installs an UPDATE/DELETE rejection trigger on `audit_events` and revokes UPDATE, DELETE and TRUNCATE from the runtime role. The runtime role retains SELECT and INSERT, subject to RLS. This is database-level protection, not yet an application audit-event service.
+
 ## Required tests before enabling endpoints
 
 - A user in tenant A cannot read or mutate tenant B roles, assignments, invitations or facilities.
@@ -87,9 +89,9 @@ Record actor, tenant, facility, action, resource type/id, outcome, reason code, 
 - Unknown permission keys and missing tenant context deny access.
 - A pending invitation cannot be reused, accepted after expiry, accepted with an unverified/mismatched email, or accepted twice.
 - Token hashes, not raw invitation tokens, are persisted.
-- The runtime database role cannot update/delete audit events or bypass RLS.
+- The runtime database role cannot update/delete/truncate audit events or bypass RLS.
 - Every protected API path has negative authorization tests.
 
 ## Current implementation boundary
 
-The Phase 1.2 migration introduces the permission catalog, tenant-owned roles, role permissions, scoped role assignments, invitation persistence and database validation for role scope. It does not yet implement HTTP endpoints, OIDC invitation acceptance, email delivery, tenant bootstrap, permission evaluation service, UI, MFA policy or immutable audit enforcement. Those remain explicit implementation tasks.
+The V3 migration introduces the permission catalog, tenant-owned roles, role permissions, scoped role assignments, invitation persistence and database validation for role scope. The V4 migration enforces append-only audit events at the database layer. HTTP endpoints, OIDC invitation acceptance, email delivery, tenant bootstrap, permission evaluation service, application audit service, UI and verified IdP MFA policy remain outstanding. Do not enable protected organization-administration endpoints until authorization and control-plane tests are in place.
