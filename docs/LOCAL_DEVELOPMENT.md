@@ -107,3 +107,12 @@ openssl rand -base64 32
 ```
 
 Store it in the deployment secret manager, not in Git, container images, application logs or a checked-in .env file. During key rotation, keep old key versions available until all outbox ciphertext encrypted with them has been delivered or erased. The outbox currently persists encrypted delivery intent only; no email/SMS sender or background dispatcher is active yet.
+
+
+## Invitation delivery dispatcher
+
+Delivery is disabled by default. Keep MEDHUB_INVITATION_DELIVERY_ENABLED=false until a reviewed sender adapter, provider credentials and a trusted worker deployment exist. Enabling it without an InvitationDeliverySender implementation will prevent application startup.
+
+The dispatcher is intentionally not exposed as a public API. Its tenant ID must come from a trusted control-plane enumerator; do not accept tenant IDs from user requests or an untrusted queue message. Each dispatch batch establishes and clears TenantContext, claims work with a bounded lease, performs provider I/O outside database transactions, then records delivery or retry state.
+
+Retries use bounded exponential backoff (30 seconds initially, capped at 6 hours) and a default maximum of eight attempts. A provider may receive duplicate sends if a worker crashes after sending but before recording success. Use the outbox idempotency key where the provider supports it. Do not log raw invitation tokens, full acceptance URLs, provider response bodies or exception messages.
