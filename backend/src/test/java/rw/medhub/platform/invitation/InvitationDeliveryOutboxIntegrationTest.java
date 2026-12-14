@@ -84,6 +84,34 @@ class InvitationDeliveryOutboxIntegrationTest {
                         tenantId, outboxId[0], invitationId[0], ciphertext,
                         (String) row.get("encryption_key_version")));
             });
+
+            transactions.executeWithoutResult(status -> {
+                var firstClaim = outbox.claimBatch(tenantId, "worker-a", 10, java.time.Duration.ofMinutes(2));
+                assertEquals(1, firstClaim.size());
+                assertEquals(1, firstClaim.getFirst().attemptCount());
+                assertFalse(outbox.markDelivered(tenantId, outboxId[0], "wrong-worker"));
+                assertEquals(true, outbox.markFailed(tenantId, outboxId[0], "worker-a", "provider unavailable"));
+                jdbcTemplate.update("""
+                        update invitation_delivery_outbox
+                           set next_attempt_at = now()
+                         where tenant_id = ? and id = ?
+                        """, tenantId, outboxId[0]);
+                var secondClaim = outbox.claimBatch(tenantId, "worker-b", 10, java.time.Duration.ofMinutes(2));
+                assertEquals(1, secondClaim.size());
+                assertEquals(2, secondClaim.getFirst().attemptCount());
+                assertEquals(true, outbox.markDelivered(tenantId, outboxId[0], "worker-b"));
+
+                var completed = jdbcTemplate.queryForMap("""
+                        select status, octet_length(payload_ciphertext) as payload_size,
+                               payload_erased_at, attempt_count
+                          from invitation_delivery_outbox
+                         where tenant_id = ? and id = ?
+                        """, tenantId, outboxId[0]);
+                assertEquals("DELIVERED", completed.get("status"));
+                assertEquals(0, ((Number) completed.get("payload_size")).intValue());
+                assertEquals(2, ((Number) completed.get("attempt_count")).intValue());
+                org.junit.jupiter.api.Assertions.assertNotNull(completed.get("payload_erased_at"));
+            });
         } finally {
             transactions.executeWithoutResult(status -> {
                 if (outboxId[0] != null) {
