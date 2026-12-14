@@ -3,6 +3,7 @@ package rw.medhub.platform.invitation;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
 import java.util.Base64;
 
 import javax.crypto.Cipher;
@@ -22,6 +23,7 @@ public class InvitationDeliveryCipher {
     private static final int NONCE_BYTES = 12;
     private static final int TAG_BITS = 128;
 
+    private final SecureRandom secureRandom = new SecureRandom();
     private final SecretKeySpec key;
     private final String keyVersion;
 
@@ -43,7 +45,7 @@ public class InvitationDeliveryCipher {
     public EncryptedPayload encrypt(String plaintext, String associatedData) {
         try {
             byte[] nonce = new byte[NONCE_BYTES];
-            java.security.SecureRandom.getInstanceStrong().nextBytes(nonce);
+            secureRandom.nextBytes(nonce);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
             cipher.updateAAD(associatedData.getBytes(StandardCharsets.UTF_8));
