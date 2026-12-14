@@ -4,7 +4,7 @@ import java.util.UUID;
 
 import rw.medhub.platform.tenant.TenantContext;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -14,7 +14,7 @@ import java.time.Duration;
  * provider I/O. This bean is enabled only when a sender adapter is installed.
  */
 @Service
-@ConditionalOnBean(InvitationDeliverySender.class)
+@ConditionalOnProperty(name = "medhub.invitation.delivery.enabled", havingValue = "true")
 public class InvitationDeliveryDispatcher {
 
     private static final Duration DEFAULT_LEASE = Duration.ofMinutes(2);
