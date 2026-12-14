@@ -22,7 +22,8 @@ GRANT medhub_control_plane TO medhub_migrator;
 
 GRANT CONNECT ON DATABASE medhub TO medhub_migrator, medhub_app, medhub_worker;
 GRANT CREATE ON DATABASE medhub TO medhub_migrator;
-GRANT USAGE, CREATE ON SCHEMA public TO medhub_migrator;
+GRANT USAGE ON SCHEMA public TO medhub_migrator;
+GRANT CREATE ON SCHEMA public TO medhub_migrator WITH GRANT OPTION;
 GRANT USAGE ON SCHEMA public TO medhub_app, medhub_worker, medhub_control_plane;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE medhub_migrator IN SCHEMA public
