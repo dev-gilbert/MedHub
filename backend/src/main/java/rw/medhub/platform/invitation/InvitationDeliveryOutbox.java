@@ -1,6 +1,5 @@
 package rw.medhub.platform.invitation;
 
-import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +21,7 @@ public class InvitationDeliveryOutbox {
     }
 
     public UUID enqueue(UUID tenantId, UUID invitationId, String recipientEmail,
-            String rawToken, Instant expiresAt) {
+            String rawToken) {
         UUID outboxId = UUID.randomUUID();
         String associatedData = associatedData(tenantId, outboxId, invitationId);
         InvitationDeliveryCipher.EncryptedPayload encrypted = cipher.encrypt(rawToken, associatedData);
