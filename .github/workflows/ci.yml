@@ -13,8 +13,33 @@ jobs:
   backend:
     name: Backend build and tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: medhub
+          POSTGRES_USER: medhub_admin
+          POSTGRES_PASSWORD: medhub_admin_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U medhub_admin -d medhub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: jdbc:postgresql://localhost:5432/medhub
+      DATABASE_USERNAME: medhub_app
+      DATABASE_PASSWORD: medhub_app_local
+      MIGRATION_DATABASE_USERNAME: medhub_migrator
+      MIGRATION_DATABASE_PASSWORD: medhub_migrator_local
     steps:
       - uses: actions/checkout@v4
+      - name: Provision restricted database roles
+        run: |
+          container_id=$(docker ps --filter "ancestor=postgres:17" --format "{{.ID}}" | head -n 1)
+          docker cp infra/postgres/init/01-roles.sql "$container_id:/tmp/01-roles.sql"
+          docker exec "$container_id" psql -v ON_ERROR_STOP=1 -U medhub_admin -d medhub -f /tmp/01-roles.sql
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
