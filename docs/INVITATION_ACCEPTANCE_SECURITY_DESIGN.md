@@ -66,3 +66,6 @@ Implemented foundation:
 At-least-once delivery semantics apply. A worker can send successfully and crash before marking the row delivered; the next worker may send again. Provider adapters should use the outbox idempotency key where supported and must never log raw tokens or full acceptance URLs. Exactly-once email delivery cannot be promised.
 
 Still outstanding: a real provider adapter and credentials, trusted tenant enumeration/control-plane worker identity, scheduling/operational deployment, provider-specific idempotency behavior, dead-letter review/replay tooling, and production monitoring. The dispatcher is deliberately disabled by default.
+
+
+Encryption key rotation is supported through an active key version plus an optional previous-key ring. New outbox payloads are encrypted with the active key; decryption selects the key version stored on each row. Configure previous keys as semicolon-separated version=base64 entries and retain each version until no outbox ciphertext references it. This is application-managed key material, not KMS envelope encryption; production deployment must protect and inject all active/previous keys through a secret manager.
