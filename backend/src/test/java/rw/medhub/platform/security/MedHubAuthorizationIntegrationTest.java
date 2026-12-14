@@ -105,9 +105,9 @@ class MedHubAuthorizationIntegrationTest {
             assertFalse(authorization.hasPermission(null, "patient.read"));
             assertFalse(authorization.hasPermission(facilityId, "patient.merge"));
 
-            UUID membershipId = jdbcTemplate.queryForObject("""
+            UUID membershipId = transactions.execute(status -> jdbcTemplate.queryForObject("""
                     select id from tenant_memberships where tenant_id = ? and user_id = ?
-                    """, UUID.class, tenantId, userId);
+                    """, UUID.class, tenantId, userId));
             assertThrows(DataAccessException.class, () ->
                     transactions.executeWithoutResult(status -> jdbcTemplate.update("""
                             insert into membership_role_assignments
