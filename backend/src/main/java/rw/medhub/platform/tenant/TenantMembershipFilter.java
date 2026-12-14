@@ -26,7 +26,7 @@ public class TenantMembershipFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path.equals("/api/v1/system/health") || path.startsWith("/actuator/health");
+        return path.equals("/api/v1/system/health")\n                || path.startsWith("/actuator/health")\n                || ("POST".equals(request.getMethod()) && path.equals("/api/v1/invitations/accept"));
     }
 
     @Override
