@@ -30,7 +30,7 @@ RETURNS TABLE (tenant_id UUID)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     now_value TIMESTAMPTZ := clock_timestamp();
@@ -68,8 +68,10 @@ BEGIN
 END;
 $$;
 
+GRANT CREATE ON SCHEMA public TO medhub_control_plane;
 ALTER FUNCTION medhub_list_invitation_work_tenants(INTEGER)
     OWNER TO medhub_control_plane;
+REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
 
 REVOKE ALL ON FUNCTION medhub_list_invitation_work_tenants(INTEGER)
     FROM PUBLIC, medhub_app;
