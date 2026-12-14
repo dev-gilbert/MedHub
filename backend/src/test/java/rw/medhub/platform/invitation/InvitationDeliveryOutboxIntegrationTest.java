@@ -40,6 +40,8 @@ class InvitationDeliveryOutboxIntegrationTest {
         String tokenHash = new InvitationTokenService().hashToken(token);
         UUID[] invitationId = new UUID[1];
         UUID[] outboxId = new UUID[1];
+        UUID[] deadLetterInvitationId = new UUID[1];
+        UUID[] deadLetterOutboxId = new UUID[1];
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
 
         try {
@@ -123,13 +125,40 @@ class InvitationDeliveryOutboxIntegrationTest {
                 assertEquals(0, ((Number) completed.get("payload_size")).intValue());
                 assertEquals(3, ((Number) completed.get("attempt_count")).intValue());
                 org.junit.jupiter.api.Assertions.assertNotNull(completed.get("payload_erased_at"));
+
+                String secondToken = "synthetic-dead-letter-token-123456789";
+                deadLetterInvitationId[0] = jdbcTemplate.queryForObject("""
+                        insert into tenant_invitations (
+                            tenant_id, invited_email, token_hash, invited_by_membership_id,
+                            invited_role_id, expires_at
+                        ) values (?, ?, ?, ?, ?, now() + interval '1 hour')
+                        returning id
+                        """, UUID.class, tenantId, email,
+                        new InvitationTokenService().hashToken(secondToken), membershipId, roleId);
+                deadLetterOutboxId[0] = outbox.enqueue(
+                        tenantId, deadLetterInvitationId[0], email, secondToken);
+                jdbcTemplate.update("""
+                        update invitation_delivery_outbox
+                           set max_attempts = 1
+                         where tenant_id = ? and id = ?
+                        """, tenantId, deadLetterOutboxId[0]);
+
+                var finalAttempt = outbox.claimBatch(
+                        tenantId, "worker-dead", 10, java.time.Duration.ofMinutes(2));
+                assertEquals(1, finalAttempt.size());
+                assertTrue(outbox.markFailed(
+                        tenantId, deadLetterOutboxId[0], "worker-dead", "PROVIDER_REJECTED"));
+                var deadLetter = jdbcTemplate.queryForMap("""
+                        select status, octet_length(payload_ciphertext) as payload_size
+                          from invitation_delivery_outbox
+                         where tenant_id = ? and id = ?
+                        """, tenantId, deadLetterOutboxId[0]);
+                assertEquals("DEAD_LETTER", deadLetter.get("status"));
+                assertEquals(0, ((Number) deadLetter.get("payload_size")).intValue());
             });
         } finally {
             transactions.executeWithoutResult(status -> {
-                if (outboxId[0] != null) {
-                    jdbcTemplate.update("delete from invitation_delivery_outbox where tenant_id = ? and id = ?",
-                            tenantId, outboxId[0]);
-                }
+                jdbcTemplate.update("delete from invitation_delivery_outbox where tenant_id = ?", tenantId);
                 jdbcTemplate.update("delete from tenant_invitations where tenant_id = ?", tenantId);
                 jdbcTemplate.update("delete from tenant_memberships where tenant_id = ?", tenantId);
                 jdbcTemplate.update("delete from tenant_roles where tenant_id = ?", tenantId);
