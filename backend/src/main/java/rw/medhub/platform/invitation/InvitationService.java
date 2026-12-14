@@ -158,10 +158,13 @@ public class InvitationService {
                    set status = 'CANCELLED',
                        payload_ciphertext = ''::bytea,
                        payload_erased_at = now(),
+                       lease_owner = null,
+                       lease_expires_at = null,
                        updated_at = now()
                  where tenant_id = ?
                    and invitation_id = ?
-                   and status in ('PENDING', 'RETRY')
+                   and status in ('PENDING', 'RETRY', 'PROCESSING')
+                   and (status <> 'PROCESSING' or lease_owner is not null)
                 """, tenantId, invitationId);
 
         auditEventService.record(
