@@ -20,3 +20,8 @@ The authenticated `POST /api/v1/invitations/accept` endpoint is now exposed. It 
 Invitation creation now writes an encrypted delivery intent in the same tenant transaction as the invitation and audit event. The new outbox table is forced-RLS and tenant-scoped. Invitation tokens are encrypted with AES-256-GCM using tenant/outbox/invitation-bound associated data; only ciphertext and a key version are stored. The raw token is no longer returned from the invitation service. Pending delivery payloads are erased when an invitation is accepted or revoked.
 
 This is the durable persistence layer only. A leased dispatcher, provider adapter, retry/dead-letter processing, automatic expiry cleanup and separate worker identity are not implemented yet. The example encryption key is for local development only; deployed environments must use a random key from a secret manager and preserve old key versions until all corresponding jobs are erased.
+
+
+### Phase 1.5 delivery dispatcher
+
+The outbox now supports bounded per-tenant batch claiming with PostgreSQL SKIP LOCKED, expiring worker leases, stale-worker fencing, bounded attempts, exponential retry and dead-letter transition. Delivered, cancelled and dead-lettered jobs have their encrypted token payload erased. Expired invitations are transitioned and their pending delivery payloads are erased. The provider-neutral InvitationDeliverySender port and dispatcher are present, but the dispatcher is disabled by default and no provider implementation, scheduler or trusted tenant enumerator exists yet. Delivery is at-least-once, not exactly-once.
