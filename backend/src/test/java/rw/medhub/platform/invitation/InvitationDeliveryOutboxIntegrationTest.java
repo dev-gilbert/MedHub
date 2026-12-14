@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 class InvitationDeliveryOutboxIntegrationTest {
@@ -89,17 +90,28 @@ class InvitationDeliveryOutboxIntegrationTest {
                 var firstClaim = outbox.claimBatch(tenantId, "worker-a", 10, java.time.Duration.ofMinutes(2));
                 assertEquals(1, firstClaim.size());
                 assertEquals(1, firstClaim.getFirst().attemptCount());
-                assertFalse(outbox.markDelivered(tenantId, outboxId[0], "wrong-worker"));
-                assertEquals(true, outbox.markFailed(tenantId, outboxId[0], "worker-a", "provider unavailable"));
+
+                // Simulate a crashed worker: an expired lease can be reclaimed.
                 jdbcTemplate.update("""
                         update invitation_delivery_outbox
-                           set next_attempt_at = now()
+                           set lease_expires_at = now() - interval '1 second'
                          where tenant_id = ? and id = ?
                         """, tenantId, outboxId[0]);
                 var secondClaim = outbox.claimBatch(tenantId, "worker-b", 10, java.time.Duration.ofMinutes(2));
                 assertEquals(1, secondClaim.size());
                 assertEquals(2, secondClaim.getFirst().attemptCount());
-                assertEquals(true, outbox.markDelivered(tenantId, outboxId[0], "worker-b"));
+                assertFalse(outbox.markFailed(tenantId, outboxId[0], "worker-a", "STALE_WORKER"));
+                assertTrue(outbox.markFailed(tenantId, outboxId[0], "worker-b", "provider unavailable"));
+
+                jdbcTemplate.update("""
+                        update invitation_delivery_outbox
+                           set next_attempt_at = now()
+                         where tenant_id = ? and id = ?
+                        """, tenantId, outboxId[0]);
+                var thirdClaim = outbox.claimBatch(tenantId, "worker-c", 10, java.time.Duration.ofMinutes(2));
+                assertEquals(1, thirdClaim.size());
+                assertEquals(3, thirdClaim.getFirst().attemptCount());
+                assertTrue(outbox.markDelivered(tenantId, outboxId[0], "worker-c"));
 
                 var completed = jdbcTemplate.queryForMap("""
                         select status, octet_length(payload_ciphertext) as payload_size,
@@ -109,7 +121,7 @@ class InvitationDeliveryOutboxIntegrationTest {
                         """, tenantId, outboxId[0]);
                 assertEquals("DELIVERED", completed.get("status"));
                 assertEquals(0, ((Number) completed.get("payload_size")).intValue());
-                assertEquals(2, ((Number) completed.get("attempt_count")).intValue());
+                assertEquals(3, ((Number) completed.get("attempt_count")).intValue());
                 org.junit.jupiter.api.Assertions.assertNotNull(completed.get("payload_erased_at"));
             });
         } finally {
