@@ -33,6 +33,8 @@ jobs:
       DATABASE_PASSWORD: medhub_app_local
       MIGRATION_DATABASE_USERNAME: medhub_migrator
       MIGRATION_DATABASE_PASSWORD: medhub_migrator_local
+      MEDHUB_WORKER_DATABASE_USERNAME: medhub_worker
+      MEDHUB_WORKER_DATABASE_PASSWORD: medhub_worker_local
     steps:
       - uses: actions/checkout@v4
       - name: Provision restricted database roles
