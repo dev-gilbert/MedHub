@@ -7,7 +7,7 @@ import rw.medhub.platform.tenant.TenantAwareTransactionManager;
 import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -34,7 +34,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 public class SecurityConfiguration {
 
     @Bean
-    @ConditionalOnProperty(name = "medhub.security.oidc.issuer-uri")
+    @ConditionalOnExpression("'\u0024{medhub.security.oidc.issuer-uri:}'.trim().length() > 0")
     JwtDecoder jwtDecoder(
             @Value("${medhub.security.oidc.issuer-uri}") String issuer,
             @Value("${medhub.security.oidc.audience}") String audience) {
