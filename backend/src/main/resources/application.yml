@@ -30,6 +30,9 @@ management:
         enabled: true
 
 medhub:
+  invitation:
+    delivery:
+      enabled: ${MEDHUB_INVITATION_DELIVERY_ENABLED:false}
   security:
     invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
     invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
@@ -45,3 +48,14 @@ spring:
       on-profile: test
   flyway:
     enabled: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: production
+medhub:
+  security:
+    invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64}
+    invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION}
+    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET}
