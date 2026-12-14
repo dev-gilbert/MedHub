@@ -27,16 +27,19 @@ public class InvitationAcceptanceService {
     private final JdbcTemplate jdbcTemplate;
     private final InvitationTokenService tokenService;
     private final AuditEventService auditEventService;
+    private final InvitationRateLimitService rateLimitService;
     private final TransactionTemplate transactionTemplate;
 
     public InvitationAcceptanceService(
             JdbcTemplate jdbcTemplate,
             InvitationTokenService tokenService,
             AuditEventService auditEventService,
+            InvitationRateLimitService rateLimitService,
             PlatformTransactionManager transactionManager) {
         this.jdbcTemplate = jdbcTemplate;
         this.tokenService = tokenService;
         this.auditEventService = auditEventService;
+        this.rateLimitService = rateLimitService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -45,7 +48,7 @@ public class InvitationAcceptanceService {
      * configured resource server. Email is trusted only when email_verified
      * is the literal boolean true.
      */
-    public AcceptanceResult accept(String rawToken, Jwt jwt) {
+    public AcceptanceResult accept(String rawToken, Jwt jwt, String remoteAddress) {
         if (TenantContext.getTenantId() != null) {
             throw new IllegalStateException("Invitation acceptance must start without a tenant context");
         }
@@ -53,12 +56,16 @@ public class InvitationAcceptanceService {
             return AcceptanceResult.INVALID;
         }
 
+        String tokenHash = tokenService.hashToken(rawToken);
+        if (!rateLimitService.allow(remoteAddress, tokenHash)) {
+            return AcceptanceResult.RATE_LIMITED;
+        }
+
         VerifiedIdentity identity = verifiedIdentity(jwt);
         if (identity == null) {
             return AcceptanceResult.INVALID;
         }
 
-        String tokenHash = tokenService.hashToken(rawToken);
         List<Capability> capabilities = jdbcTemplate.query("""
                 select invitation_id, tenant_id
                   from medhub_resolve_invitation_capability(?)
@@ -271,7 +278,8 @@ public class InvitationAcceptanceService {
     public enum AcceptanceResult {
         ACCEPTED,
         EXPIRED,
-        INVALID
+        INVALID,
+        RATE_LIMITED
     }
 
     private record Capability(UUID invitationId, UUID tenantId) {
