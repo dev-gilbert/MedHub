@@ -1,6 +1,5 @@
 package rw.medhub.platform.invitation;
 
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class InvitationDeliveryOutbox {
 
-    private static final Duration MAX_RETRY_DELAY = Duration.ofHours(6);
     private final JdbcTemplate jdbcTemplate;
     private final InvitationDeliveryCipher cipher;
 
@@ -100,8 +98,8 @@ public class InvitationDeliveryOutbox {
                            (outbox.status = 'PROCESSING' and outbox.lease_expires_at <= now())
                        )
                      order by outbox.next_attempt_at, outbox.created_at
-                     for update of outbox skip locked
                      limit ?
+                     for update of outbox skip locked
                 )
                 update invitation_delivery_outbox outbox
                    set status = 'PROCESSING',
