@@ -5,14 +5,15 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: medhub
-      POSTGRES_USER: medhub
-      POSTGRES_PASSWORD: medhub_local_only
+      POSTGRES_USER: medhub_admin
+      POSTGRES_PASSWORD: medhub_admin_local
     ports:
       - "5432:5432"
     volumes:
       - medhub_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U medhub -d medhub"]
+      test: ["CMD-SHELL", "pg_isready -U medhub_admin -d medhub"]
       interval: 5s
       timeout: 3s
       retries: 10
