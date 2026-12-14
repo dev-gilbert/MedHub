@@ -29,24 +29,28 @@ The product is intended for commercial use by multiple independent healthcare or
 | [UI/UX specification](docs/UI_UX_SPECIFICATION.md) | Navigation, design system and screen behavior |
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
+| [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
+| [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
 
-## Proposed technology baseline
+## Technology baseline
 
-- Frontend: React + TypeScript
-- Backend: Java + Spring Boot
+- Frontend: React + TypeScript + Vite
+- Backend: Java 21 + Spring Boot
 - Primary database: PostgreSQL
-- Cache and short-lived coordination: Redis, only where justified
+- Cache: Redis only where justified
 - API: versioned REST; FHIR interoperability adapter
-- Identity: OpenID Connect/OAuth 2.0 with MFA
+- Identity target: OpenID Connect/OAuth 2.0 with MFA
 - Files: private S3-compatible object storage
-- Runtime: Docker containers; managed orchestration chosen according to operational scale
+- Runtime: Docker; orchestration chosen according to operational scale
 - Observability: OpenTelemetry-compatible traces, metrics and structured logs
 
-These are architecture decisions for the initial blueprint. Validate versions, hosting, residency, cost and operational capacity before production selection.
+Validate dependency versions, hosting, residency, cost and operational capacity before production selection.
 
-## Status
+## Current implementation status
 
-**Phase: product discovery and architecture baseline.** This repository currently contains planning documentation, not a production-ready clinical system. Clinical workflows, local regulatory requirements, terminology licensing, hosting/residency and facility operating procedures must be validated with qualified stakeholders before go-live.
+**Phase 1 platform scaffold is in progress on branch `phase-1/platform-foundation`.** The branch contains initial repository conventions, a Spring Boot API shell, a React/TypeScript shell, a local PostgreSQL Compose service, a first tenant/facility schema migration, a health endpoint, starter tests and CI workflow.
+
+This is an engineering scaffold, not a usable or production-ready clinical system. OIDC login, MFA, tenant-resolution, request-scoped tenant context, complete authorization, audit application services, patient workflows and clinical workflows are not implemented yet. The initial schema and dependency versions require engineering review and CI execution before merge.
 
 ## Development principles
 
@@ -58,10 +62,6 @@ These are architecture decisions for the initial blueprint. Validate versions, h
 6. Prefer a coherent modular monolith over premature microservices.
 7. Ship narrow, tested workflows before expanding module count.
 8. Use synthetic data in development and testing. Never commit real patient information.
-
-## First implementation milestone
-
-Establish repository conventions, backend/frontend scaffolding, identity and tenant foundations, facility configuration, audit infrastructure, patient identity and registration, and a thin outpatient encounter workflow. See [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md).
 
 ## Disclaimer
 
