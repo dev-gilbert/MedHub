@@ -94,3 +94,16 @@ npm run build
 - The first SQL migration is a starting schema, not a final approved clinical data model.
 - The local database uses separate convenience credentials. Production must use managed secrets and separate least-privilege migration/runtime roles; the runtime role must not own RLS-protected tables or have BYPASSRLS.
 - Do not enter real patient information. Use synthetic test records only.
+
+
+## Invitation delivery encryption
+
+Local development uses the example AES-256 key in application.yml. You can override it with MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64, which must be Base64 encoding of exactly 32 random bytes. Set MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION to a stable key identifier such as local-v1. Never use the example key outside disposable local development.
+
+Generate a deployment key with:
+
+```bash
+openssl rand -base64 32
+```
+
+Store it in the deployment secret manager, not in Git, container images, application logs or a checked-in .env file. During key rotation, keep old key versions available until all outbox ciphertext encrypted with them has been delivered or erased. The outbox currently persists encrypted delivery intent only; no email/SMS sender or background dispatcher is active yet.
