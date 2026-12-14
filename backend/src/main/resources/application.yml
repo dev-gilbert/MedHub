@@ -5,11 +5,13 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:local}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/medhub}
-    username: ${DATABASE_USERNAME:medhub}
-    password: ${DATABASE_PASSWORD:medhub_local_only}
+    username: ${DATABASE_USERNAME:medhub_app}
+    password: ${DATABASE_PASSWORD:medhub_app_local}
   flyway:
     enabled: true
     locations: classpath:db/migration
+    user: ${MIGRATION_DATABASE_USERNAME:medhub_migrator}
+    password: ${MIGRATION_DATABASE_PASSWORD:medhub_migrator_local}
   jackson:
     default-property-inclusion: non_null
 
