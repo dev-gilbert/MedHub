@@ -48,3 +48,21 @@ Production requirements:
 - Configure trusted-proxy/ingress handling, production OIDC issuer and verified-email policy, and perform security review before production use.
 
 The endpoint and outbox are foundation code, not production-ready delivery infrastructure. Section 7 remains in force.
+
+
+## 8.2 Lease-based delivery dispatch and retry state machine (Phase 1.5)
+
+Implemented foundation:
+
+- InvitationDeliveryOutbox.claimBatch claims bounded batches per tenant using PostgreSQL row locks and SKIP LOCKED. Multiple workers can claim disjoint jobs.
+- Claims have a worker ID and bounded lease. An expired lease can be reclaimed after a worker crash; stale workers cannot complete or fail a job after another worker has reclaimed it.
+- Attempts are bounded by a per-row max_attempts value (default 8, database constrained to 1–20). Failures use exponential backoff starting at 30 seconds and capped at 6 hours.
+- Exhausted jobs move to DEAD_LETTER; ciphertext is erased on dead-letter, successful delivery, cancellation and expiry cleanup.
+- Error persistence is restricted to sanitized error codes. Provider exception messages, response bodies, tokens and invitation URLs are not stored.
+- InvitationDeliverySender defines a provider-neutral port. InvitationDeliveryDispatcher invokes it outside database transactions and is disabled unless MEDHUB_INVITATION_DELIVERY_ENABLED=true.
+- Dispatcher execution accepts a tenant ID only from a future trusted control-plane enumerator. No public endpoint or scheduler currently supplies tenant IDs.
+- Acceptance, revocation and expiry cancel queued/in-flight outbox jobs and erase their ciphertext. Invitation tokens are one-time capabilities, so a late-arriving email cannot make a revoked or accepted invitation usable.
+
+At-least-once delivery semantics apply. A worker can send successfully and crash before marking the row delivered; the next worker may send again. Provider adapters should use the outbox idempotency key where supported and must never log raw tokens or full acceptance URLs. Exactly-once email delivery cannot be promised.
+
+Still outstanding: a real provider adapter and credentials, trusted tenant enumeration/control-plane worker identity, scheduling/operational deployment, provider-specific idempotency behavior, dead-letter review/replay tooling, and production monitoring. The dispatcher is deliberately disabled by default.
