@@ -9,7 +9,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import org.springframework.dao.DataAccessException;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 class TenantRlsIntegrationTest {
@@ -49,11 +52,23 @@ class TenantRlsIntegrationTest {
                             "select count(*) from facilities where id = ?",
                             Integer.class, facilityId)));
 
+            assertThrows(DataAccessException.class, () ->
+                    transactions.executeWithoutResult(status -> jdbcTemplate.update("""
+                            insert into facilities (id, tenant_id, code, name, facility_type)
+                            values (?, ?, 'NO-TENANT', 'Should be rejected', 'CLINIC')
+                            """, UUID.randomUUID(), tenantId)));
+
             TenantContext.setTenantId(UUID.randomUUID());
             transactions.executeWithoutResult(status -> assertEquals(0,
                     jdbcTemplate.queryForObject(
                             "select count(*) from facilities where id = ?",
                             Integer.class, facilityId)));
+
+            assertThrows(DataAccessException.class, () ->
+                    transactions.executeWithoutResult(status -> jdbcTemplate.update("""
+                            insert into facilities (id, tenant_id, code, name, facility_type)
+                            values (?, ?, 'CROSS-TENANT', 'Should be rejected', 'CLINIC')
+                            """, UUID.randomUUID(), tenantId)));
         } finally {
             TenantContext.setTenantId(tenantId);
             transactions.executeWithoutResult(status -> {
