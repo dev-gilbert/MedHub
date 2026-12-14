@@ -11,8 +11,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -37,7 +35,7 @@ public class SecurityConfiguration {
     @ConditionalOnExpression("'\u0024{medhub.security.oidc.issuer-uri:}'.trim().length() > 0")
     JwtDecoder jwtDecoder(
             @Value("${medhub.security.oidc.issuer-uri}") String issuer,
-            @Value("${medhub.security.oidc.audience}") String audience) {
+            @Value("${medhub.security.oidc.audience:medhub-api}") String audience) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(issuer).build();
 
         OAuth2TokenValidator<Jwt> issuerValidator = JwtValidators.createDefaultWithIssuer(issuer);
@@ -52,7 +50,7 @@ public class SecurityConfiguration {
 
     @Bean
     @Order(1)
-    @ConditionalOnProperty(name = "medhub.security.oidc.issuer-uri")
+    @ConditionalOnExpression("'\u0024{medhub.security.oidc.issuer-uri:}'.trim().length() > 0")
     SecurityFilterChain oidcApiSecurity(
             HttpSecurity http,
             JwtDecoder jwtDecoder,
