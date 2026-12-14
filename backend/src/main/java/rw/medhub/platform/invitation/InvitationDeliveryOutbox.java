@@ -85,7 +85,7 @@ public class InvitationDeliveryOutbox {
 
         return jdbcTemplate.query("""
                 with candidates as (
-                    select outbox.id
+                    select outbox.id, invitation.expires_at
                       from invitation_delivery_outbox outbox
                       join tenant_invitations invitation
                         on invitation.tenant_id = outbox.tenant_id
@@ -114,7 +114,7 @@ public class InvitationDeliveryOutbox {
                 returning outbox.id, outbox.invitation_id, outbox.recipient_email,
                           outbox.payload_ciphertext, outbox.encryption_key_version,
                           outbox.attempt_count, outbox.lease_expires_at,
-                          invitation.expires_at, outbox.idempotency_key
+                          candidates.expires_at, outbox.idempotency_key
                 """, (rs, rowNum) -> new DeliveryJob(
                     rs.getObject("id", UUID.class),
                     rs.getObject("invitation_id", UUID.class),
