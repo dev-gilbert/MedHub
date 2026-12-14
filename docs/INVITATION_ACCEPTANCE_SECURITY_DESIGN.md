@@ -27,3 +27,24 @@ Still outstanding:
 - Security review before production use.
 
 The endpoint is code-complete for the current foundation but is not production-ready until these release gates are met. Section 7 remains in force.
+
+
+## 8.1 Transactional invitation-delivery outbox (Phase 1.4)
+
+Implemented on the same foundation branch:
+
+- V9 creates invitation_delivery_outbox, a tenant-owned table protected by forced PostgreSQL RLS. It references the invitation using a tenant-aware foreign key; V10 adds the required (tenant_id, id) candidate key.
+- InvitationService.create inserts the invitation, encrypted delivery intent and audit event within its existing Spring transaction. Any failure rolls the entire operation back.
+- The invitation token remains SHA-256 hashed in tenant_invitations. The delivery copy is encrypted using AES-256-GCM with a fresh 96-bit nonce, 128-bit authentication tag and associated data binding the ciphertext to tenant, outbox and invitation IDs.
+- Only ciphertext and a key-version identifier are persisted. The raw token is no longer returned from InvitationService.create.
+- Revoking or accepting an invitation cancels pending/retry delivery jobs and erases their ciphertext.
+- Unit and PostgreSQL integration tests cover authenticated encryption, associated-data tampering, key-version rejection, tenant-scoped persistence and ciphertext-only storage.
+
+The current slice persists delivery intent but does not yet send messages. A leased FOR UPDATE SKIP LOCKED dispatcher, retry/backoff/dead-letter handling, payload expiry cleanup, provider adapter and delivery observability remain outstanding. No email/SMS provider credentials or sender have been configured.
+
+Production requirements:
+- Replace the local example AES key with a unique random 32-byte key held in a secret manager. Retain key-versioned decryption support during rotation; never rotate by simply overwriting the old key while encrypted jobs exist.
+- Restrict decryption to the delivery worker identity. The current application service exposes a narrow decryption method for the future worker but there is not yet a separate worker database identity.
+- Configure trusted-proxy/ingress handling, production OIDC issuer and verified-email policy, and perform security review before production use.
+
+The endpoint and outbox are foundation code, not production-ready delivery infrastructure. Section 7 remains in force.
