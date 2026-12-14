@@ -2,8 +2,7 @@ package rw.medhub.platform.invitation;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -43,14 +42,64 @@ public class InvitationService {
         this.auditEventService = auditEventService;
     }
 
+    /**
+     * Issues an invitation with an explicit, pre-approved tenant role and
+     * optional facility scope. Inviter must hold every permission being granted.
+     */
     @Transactional
-    public IssuedInvitation create(String invitedEmail) {
+    public IssuedInvitation create(String invitedEmail, UUID roleId, UUID facilityId) {
         UUID tenantId = requireTenant();
-        if (!authorization.hasPermission(null, "membership.invite")) {
-            throw new SecurityException("membership.invite permission is required");
+        if (!authorization.hasPermission(null, "membership.invite")
+                || !authorization.hasPermission(null, "role.manage")) {
+            throw new SecurityException("membership.invite and role.manage permissions are required");
         }
 
         String normalizedEmail = normalizeEmail(invitedEmail);
+        if (roleId == null) {
+            throw new IllegalArgumentException("An approved role is required for every invitation");
+        }
+
+        String roleScope = jdbcTemplate.queryForObject("""
+                select scope
+                  from tenant_roles
+                 where tenant_id = ?
+                   and id = ?
+                   and is_active = true
+                """, String.class, tenantId, roleId);
+
+        if ("ORGANIZATION".equals(roleScope) && facilityId != null) {
+            throw new IllegalArgumentException("Organization-scoped roles cannot target a facility");
+        }
+        if ("FACILITY".equals(roleScope) && facilityId == null) {
+            throw new IllegalArgumentException("Facility-scoped roles require a facility");
+        }
+
+        if (facilityId != null) {
+            Boolean activeFacility = jdbcTemplate.queryForObject("""
+                    select exists (
+                        select 1 from facilities
+                         where tenant_id = ? and id = ? and status = 'ACTIVE'
+                    )
+                    """, Boolean.class, tenantId, facilityId);
+            if (!Boolean.TRUE.equals(activeFacility)) {
+                throw new IllegalArgumentException("An active facility is required");
+            }
+        }
+
+        List<String> grantedPermissions = jdbcTemplate.queryForList("""
+                select permission_key
+                  from tenant_role_permissions
+                 where tenant_id = ? and role_id = ?
+                """, String.class, tenantId, roleId);
+        if (grantedPermissions.isEmpty()) {
+            throw new IllegalArgumentException("An invitation role must grant at least one permission");
+        }
+        for (String permission : grantedPermissions) {
+            if (!authorization.hasPermission(facilityId, permission)) {
+                throw new SecurityException("Inviter is not authorized to grant the selected role");
+            }
+        }
+
         String token = tokenService.generateToken();
         String tokenHash = tokenService.hashToken(token);
         Instant expiresAt = Instant.now().plus(DEFAULT_LIFETIME);
@@ -58,10 +107,12 @@ public class InvitationService {
 
         UUID invitationId = jdbcTemplate.queryForObject("""
                 insert into tenant_invitations (
-                    tenant_id, invited_email, token_hash, invited_by_membership_id, expires_at
-                ) values (?, ?, ?, ?, ?)
+                    tenant_id, invited_email, token_hash, invited_by_membership_id,
+                    invited_role_id, invited_facility_id, expires_at
+                ) values (?, ?, ?, ?, ?, ?, ?)
                 returning id
-                """, UUID.class, tenantId, normalizedEmail, tokenHash, inviterMembershipId, expiresAt);
+                """, UUID.class, tenantId, normalizedEmail, tokenHash, inviterMembershipId,
+                roleId, facilityId, expiresAt);
 
         auditEventService.record(
                 "membership.invitation.created",
@@ -70,8 +121,8 @@ public class InvitationService {
                 AuditEventService.Outcome.SUCCESS,
                 null,
                 null,
-                null,
-                Map.of("invitation_status", "PENDING"));
+                facilityId,
+                Map.of("invitation_status", "PENDING", "role_id", roleId.toString()));
 
         return new IssuedInvitation(invitationId, normalizedEmail, token, expiresAt);
     }
