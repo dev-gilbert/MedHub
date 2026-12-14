@@ -36,6 +36,7 @@ class InvitationDeliveryOutboxIntegrationTest {
         String issuer = "https://outbox.example.test";
         String subject = "outbox-" + UUID.randomUUID();
         String email = "outbox-" + UUID.randomUUID() + "@example.test";
+        String deadLetterEmail = "dead-letter-" + UUID.randomUUID() + "@example.test";
         String token = "synthetic-outbox-token-value-123456789";
         String tokenHash = new InvitationTokenService().hashToken(token);
         UUID[] invitationId = new UUID[1];
@@ -133,10 +134,10 @@ class InvitationDeliveryOutboxIntegrationTest {
                             invited_role_id, expires_at
                         ) values (?, ?, ?, ?, ?, now() + interval '1 hour')
                         returning id
-                        """, UUID.class, tenantId, email,
+                        """, UUID.class, tenantId, deadLetterEmail,
                         new InvitationTokenService().hashToken(secondToken), membershipId, roleId);
                 deadLetterOutboxId[0] = outbox.enqueue(
-                        tenantId, deadLetterInvitationId[0], email, secondToken);
+                        tenantId, deadLetterInvitationId[0], deadLetterEmail, secondToken);
                 jdbcTemplate.update("""
                         update invitation_delivery_outbox
                            set max_attempts = 1
