@@ -44,7 +44,7 @@ public class InvitationDeliveryOutbox {
      * Worker-only decryption boundary. The caller must already have established
      * tenant context and loaded this row through tenant-scoped access.
      */
-    public String decryptToken(UUID tenantId, UUID outboxId, UUID invitationId,
+    String decryptToken(UUID tenantId, UUID outboxId, UUID invitationId,
             byte[] ciphertext, String keyVersion) {
         return cipher.decrypt(ciphertext, associatedData(tenantId, outboxId, invitationId), keyVersion);
     }
