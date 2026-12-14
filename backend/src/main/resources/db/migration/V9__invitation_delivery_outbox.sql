@@ -1,6 +1,10 @@
 -- Phase 1.4: tenant-scoped transactional delivery outbox.
 -- Invitation secrets are encrypted by the application before insertion. The
 -- database never receives plaintext invitation tokens.
+-- Add the tenant-aware candidate key before creating the composite foreign key.
+ALTER TABLE tenant_invitations
+    ADD CONSTRAINT uq_tenant_invitations_tenant_id UNIQUE (tenant_id, id);
+
 CREATE TABLE invitation_delivery_outbox (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL,
