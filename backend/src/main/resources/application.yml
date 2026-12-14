@@ -29,6 +29,13 @@ management:
       probes:
         enabled: true
 
+medhub:
+  security:
+    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
+    invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
+    invitation-rate-limit-ip-limit: ${MEDHUB_INVITATION_RATE_LIMIT_IP_LIMIT:30}
+    invitation-rate-limit-token-limit: ${MEDHUB_INVITATION_RATE_LIMIT_TOKEN_LIMIT:5}
+
 ---
 spring:
   config:
