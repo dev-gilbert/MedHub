@@ -121,6 +121,17 @@ public class InvitationAcceptanceService {
                        set status = 'EXPIRED'
                      where id = ? and tenant_id = ? and status = 'PENDING'
                     """, invitation.id(), invitation.tenantId());
+            jdbcTemplate.update("""
+                    update invitation_delivery_outbox
+                       set status = 'CANCELLED',
+                           payload_ciphertext = ''::bytea,
+                           payload_erased_at = now(),
+                           lease_owner = null,
+                           lease_expires_at = null,
+                           updated_at = now()
+                     where tenant_id = ? and invitation_id = ?
+                       and status in ('PENDING', 'RETRY', 'PROCESSING')
+                    """, invitation.tenantId(), invitation.id());
             return AcceptanceResult.EXPIRED;
         }
         if (!identity.email().equals(normalizeEmail(invitation.invitedEmail()))) {
