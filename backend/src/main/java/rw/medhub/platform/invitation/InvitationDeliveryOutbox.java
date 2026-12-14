@@ -113,7 +113,8 @@ public class InvitationDeliveryOutbox {
                  where outbox.id = candidates.id
                 returning outbox.id, outbox.invitation_id, outbox.recipient_email,
                           outbox.payload_ciphertext, outbox.encryption_key_version,
-                          outbox.attempt_count, outbox.lease_expires_at
+                          outbox.attempt_count, outbox.lease_expires_at,
+                          invitation.expires_at, outbox.idempotency_key
                 """, (rs, rowNum) -> new DeliveryJob(
                     rs.getObject("id", UUID.class),
                     rs.getObject("invitation_id", UUID.class),
@@ -121,7 +122,9 @@ public class InvitationDeliveryOutbox {
                     rs.getBytes("payload_ciphertext"),
                     rs.getString("encryption_key_version"),
                     rs.getInt("attempt_count"),
-                    rs.getTimestamp("lease_expires_at").toInstant()),
+                    rs.getTimestamp("lease_expires_at").toInstant(),
+                    rs.getTimestamp("expires_at").toInstant(),
+                    rs.getString("idempotency_key")),
                 tenantId, batchSize, workerId, leaseDuration.toSeconds());
     }
 
@@ -275,6 +278,8 @@ public class InvitationDeliveryOutbox {
             byte[] encryptedPayload,
             String encryptionKeyVersion,
             int attemptCount,
-            Instant leaseExpiresAt) {
+            Instant leaseExpiresAt,
+            Instant invitationExpiresAt,
+            String idempotencyKey) {
     }
 }
