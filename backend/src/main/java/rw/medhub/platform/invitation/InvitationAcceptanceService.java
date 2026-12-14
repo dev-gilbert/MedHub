@@ -131,11 +131,15 @@ public class InvitationAcceptanceService {
             return AcceptanceResult.INVALID;
         }
 
-        String roleScope = jdbcTemplate.queryForObject("""
+        List<String> roleScopes = jdbcTemplate.queryForList("""
                 select scope
                   from tenant_roles
                  where tenant_id = ? and id = ? and is_active = true
                 """, String.class, invitation.tenantId(), invitation.roleId());
+        if (roleScopes.size() != 1) {
+            return AcceptanceResult.INVALID;
+        }
+        String roleScope = roleScopes.getFirst();
 
         if ("FACILITY".equals(roleScope) != (invitation.facilityId() != null)) {
             return AcceptanceResult.INVALID;
