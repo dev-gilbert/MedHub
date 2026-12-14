@@ -117,7 +117,7 @@ public class InvitationService {
                 """, UUID.class, tenantId, normalizedEmail, tokenHash, inviterMembershipId,
                 roleId, facilityId, expiresAt);
 
-        deliveryOutbox.enqueue(tenantId, invitationId, normalizedEmail, token, expiresAt);
+        deliveryOutbox.enqueue(tenantId, invitationId, normalizedEmail, token);
 
         auditEventService.record(
                 "membership.invitation.created",
