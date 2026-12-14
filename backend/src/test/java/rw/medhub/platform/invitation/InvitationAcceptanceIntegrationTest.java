@@ -1,6 +1,5 @@
 package rw.medhub.platform.invitation;
 
-import java.net.URI;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -55,7 +54,7 @@ class InvitationAcceptanceIntegrationTest {
         Instant now = Instant.now();
         Jwt jwt = Jwt.withTokenValue("synthetic-access-token")
                 .header("alg", "none")
-                .issuer(URI.create(issuer))
+                .issuer(issuer)
                 .subject(inviteeSubject)
                 .issuedAt(now.minusSeconds(5))
                 .expiresAt(now.plusSeconds(300))
