@@ -1,6 +1,5 @@
 package rw.medhub.platform.invitation;
 
-import java.time.Instant;
 import java.util.UUID;
 
 import rw.medhub.platform.tenant.TenantContext;
@@ -69,7 +68,7 @@ class InvitationDeliveryOutboxIntegrationTest {
                         returning id
                         """, UUID.class, tenantId, email, tokenHash, membershipId, roleId);
 
-                outboxId[0] = outbox.enqueue(tenantId, invitationId[0], email, token, Instant.now().plusSeconds(3600));
+                outboxId[0] = outbox.enqueue(tenantId, invitationId[0], email, token);
             });
 
             transactions.executeWithoutResult(status -> {
