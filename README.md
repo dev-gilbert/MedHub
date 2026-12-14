@@ -49,9 +49,9 @@ Validate dependency versions, hosting, residency, cost and operational capacity 
 
 ## Current implementation status
 
-**Phase 1 platform scaffold is in progress on branch `phase-1/platform-foundation`.** The branch contains initial repository conventions, a Spring Boot API shell, a React/TypeScript shell, a local PostgreSQL Compose service, a first tenant/facility schema migration, a health endpoint, starter tests and CI workflow.
+**Phase 1 platform foundation is in progress on branch `phase-1/platform-foundation`.** The branch now includes repository conventions, Spring Boot and React/TypeScript scaffolds, PostgreSQL migrations, separate local migration/runtime database roles, conditional OIDC JWT validation, active tenant-membership verification, request tenant context, transaction-local PostgreSQL RLS context, a health endpoint, integration tests and CI against PostgreSQL.
 
-This is an engineering scaffold, not a usable or production-ready clinical system. OIDC login, MFA, tenant-resolution, request-scoped tenant context, complete authorization, audit application services, patient workflows and clinical workflows are not implemented yet. The initial schema and dependency versions require engineering review and CI execution before merge.
+The backend has integration coverage for tenant-scoped row visibility, cross-tenant write rejection and active membership checks. This is still an engineering foundation, not a usable or production-ready clinical system. A real OIDC provider and MFA policy, user provisioning, application roles/permissions, audit application services, patient workflows and clinical workflows remain to be implemented. CI results must be green for the latest branch head before merge.
 
 ## Development principles
 
