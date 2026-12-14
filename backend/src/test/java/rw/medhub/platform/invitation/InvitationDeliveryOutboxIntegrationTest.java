@@ -1,0 +1,104 @@
+package rw.medhub.platform.invitation;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import rw.medhub.platform.tenant.TenantContext;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+@SpringBootTest
+class InvitationDeliveryOutboxIntegrationTest {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private InvitationDeliveryOutbox outbox;
+
+    @Test
+    void persistsOnlyEncryptedDeliveryTokenInsideTenantScope() {
+        UUID tenantId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID membershipId = UUID.randomUUID();
+        UUID roleId = UUID.randomUUID();
+        String issuer = "https://outbox.example.test";
+        String subject = "outbox-" + UUID.randomUUID();
+        String email = "outbox-" + UUID.randomUUID() + "@example.test";
+        String token = "synthetic-outbox-token-value-123456789";
+        String tokenHash = new InvitationTokenService().hashToken(token);
+        UUID[] invitationId = new UUID[1];
+        UUID[] outboxId = new UUID[1];
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+
+        try {
+            TenantContext.setTenantId(tenantId);
+            transactions.executeWithoutResult(status -> {
+                jdbcTemplate.update("""
+                        insert into organizations (id, legal_name, display_name, status)
+                        values (?, 'Outbox test tenant', 'Outbox tenant', 'ACTIVE')
+                        """, tenantId);
+                jdbcTemplate.update("""
+                        insert into app_users (id, identity_issuer, identity_subject, status)
+                        values (?, ?, ?, 'ACTIVE')
+                        """, userId, issuer, subject);
+                jdbcTemplate.update("""
+                        insert into tenant_memberships (id, tenant_id, user_id, membership_status)
+                        values (?, ?, ?, 'ACTIVE')
+                        """, membershipId, tenantId, userId);
+                jdbcTemplate.update("""
+                        insert into tenant_roles (id, tenant_id, role_key, display_name, scope)
+                        values (?, ?, 'outbox_test', 'Outbox test role', 'ORGANIZATION')
+                        """, roleId, tenantId);
+                invitationId[0] = jdbcTemplate.queryForObject("""
+                        insert into tenant_invitations (
+                            tenant_id, invited_email, token_hash, invited_by_membership_id,
+                            invited_role_id, expires_at
+                        ) values (?, ?, ?, ?, ?, now() + interval '1 hour')
+                        returning id
+                        """, UUID.class, tenantId, email, tokenHash, membershipId, roleId);
+
+                outboxId[0] = outbox.enqueue(tenantId, invitationId[0], email, token, Instant.now().plusSeconds(3600));
+            });
+
+            transactions.executeWithoutResult(status -> {
+                var row = jdbcTemplate.queryForMap("""
+                        select payload_ciphertext, encryption_key_version, status
+                          from invitation_delivery_outbox
+                         where tenant_id = ? and id = ?
+                        """, tenantId, outboxId[0]);
+                byte[] ciphertext = (byte[]) row.get("payload_ciphertext");
+                assertFalse(new String(ciphertext, java.nio.charset.StandardCharsets.UTF_8).contains(token));
+                assertEquals("PENDING", row.get("status"));
+                assertEquals(token, outbox.decryptToken(
+                        tenantId, outboxId[0], invitationId[0], ciphertext,
+                        (String) row.get("encryption_key_version")));
+            });
+        } finally {
+            transactions.executeWithoutResult(status -> {
+                if (outboxId[0] != null) {
+                    jdbcTemplate.update("delete from invitation_delivery_outbox where tenant_id = ? and id = ?",
+                            tenantId, outboxId[0]);
+                }
+                jdbcTemplate.update("delete from tenant_invitations where tenant_id = ?", tenantId);
+                jdbcTemplate.update("delete from tenant_memberships where tenant_id = ?", tenantId);
+                jdbcTemplate.update("delete from tenant_roles where tenant_id = ?", tenantId);
+                jdbcTemplate.update("delete from organizations where id = ?", tenantId);
+                jdbcTemplate.update("delete from app_users where identity_issuer = ? and identity_subject = ?",
+                        issuer, subject);
+            });
+            TenantContext.clear();
+        }
+    }
+}
