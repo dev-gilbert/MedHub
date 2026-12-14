@@ -153,6 +153,17 @@ public class InvitationService {
             throw new IllegalArgumentException("Pending invitation was not found");
         }
 
+        jdbcTemplate.update("""
+                update invitation_delivery_outbox
+                   set status = 'CANCELLED',
+                       payload_ciphertext = ''::bytea,
+                       payload_erased_at = now(),
+                       updated_at = now()
+                 where tenant_id = ?
+                   and invitation_id = ?
+                   and status in ('PENDING', 'RETRY')
+                """, tenantId, invitationId);
+
         auditEventService.record(
                 "membership.invitation.revoked",
                 "tenant_invitation",
