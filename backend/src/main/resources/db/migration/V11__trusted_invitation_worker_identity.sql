@@ -68,11 +68,7 @@ BEGIN
 END;
 $$;
 
-GRANT CREATE ON SCHEMA public TO medhub_control_plane;
-ALTER FUNCTION medhub_list_invitation_work_tenants(INTEGER)
-    OWNER TO medhub_control_plane;
-REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
-
+-- Set grants and metadata while the migration role still owns the function.
 REVOKE ALL ON FUNCTION medhub_list_invitation_work_tenants(INTEGER)
     FROM PUBLIC, medhub_app;
 GRANT EXECUTE ON FUNCTION medhub_list_invitation_work_tenants(INTEGER)
@@ -80,3 +76,10 @@ GRANT EXECUTE ON FUNCTION medhub_list_invitation_work_tenants(INTEGER)
 
 COMMENT ON FUNCTION medhub_list_invitation_work_tenants(INTEGER) IS
     'Returns only tenant UUIDs with due or expired invitation delivery work; executable only by medhub_worker.';
+
+-- PostgreSQL requires the new owner to have CREATE on the containing schema
+-- during ownership transfer. Grant it briefly, transfer, then revoke it.
+GRANT CREATE ON SCHEMA public TO medhub_control_plane;
+ALTER FUNCTION medhub_list_invitation_work_tenants(INTEGER)
+    OWNER TO medhub_control_plane;
+REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
