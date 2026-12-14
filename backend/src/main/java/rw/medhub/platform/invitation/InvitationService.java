@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Tenant-scoped invitation lifecycle. The raw token is returned only to the
- * trusted delivery boundary; callers must never persist or log it.
+ * Tenant-scoped invitation lifecycle. Raw tokens are encrypted into the
+ * transactional outbox and are never returned to API callers.
  */
 @Service
 public class InvitationService {
@@ -30,16 +30,19 @@ public class InvitationService {
     private final InvitationTokenService tokenService;
     private final MedHubAuthorization authorization;
     private final AuditEventService auditEventService;
+    private final InvitationDeliveryOutbox deliveryOutbox;
 
     public InvitationService(
             JdbcTemplate jdbcTemplate,
             InvitationTokenService tokenService,
             MedHubAuthorization authorization,
-            AuditEventService auditEventService) {
+            AuditEventService auditEventService,
+            InvitationDeliveryOutbox deliveryOutbox) {
         this.jdbcTemplate = jdbcTemplate;
         this.tokenService = tokenService;
         this.authorization = authorization;
         this.auditEventService = auditEventService;
+        this.deliveryOutbox = deliveryOutbox;
     }
 
     /**
@@ -114,6 +117,8 @@ public class InvitationService {
                 """, UUID.class, tenantId, normalizedEmail, tokenHash, inviterMembershipId,
                 roleId, facilityId, expiresAt);
 
+        deliveryOutbox.enqueue(tenantId, invitationId, normalizedEmail, token, expiresAt);
+
         auditEventService.record(
                 "membership.invitation.created",
                 "tenant_invitation",
@@ -124,7 +129,7 @@ public class InvitationService {
                 facilityId,
                 Map.of("invitation_status", "PENDING", "role_id", roleId.toString()));
 
-        return new IssuedInvitation(invitationId, normalizedEmail, token, expiresAt);
+        return new IssuedInvitation(invitationId, normalizedEmail, expiresAt);
     }
 
     @Transactional
@@ -201,6 +206,6 @@ public class InvitationService {
         return normalized;
     }
 
-    public record IssuedInvitation(UUID id, String email, String rawToken, Instant expiresAt) {
+    public record IssuedInvitation(UUID id, String email, Instant expiresAt) {
     }
 }
