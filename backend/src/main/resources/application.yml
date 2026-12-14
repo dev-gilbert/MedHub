@@ -40,6 +40,7 @@ medhub:
     invitation-rate-limit-token-limit: ${MEDHUB_INVITATION_RATE_LIMIT_TOKEN_LIMIT:5}
     invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
     invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION:local-v1}
+    invitation-delivery-previous-keys: ${MEDHUB_INVITATION_DELIVERY_PREVIOUS_KEYS:}
 
 ---
 spring:
