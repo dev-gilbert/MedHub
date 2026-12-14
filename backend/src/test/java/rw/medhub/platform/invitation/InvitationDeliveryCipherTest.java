@@ -27,6 +27,23 @@ class InvitationDeliveryCipherTest {
     }
 
     @Test
+    void decryptsPreviousKeyVersionsDuringRotation() {
+        String oldKey = Base64.getEncoder().encodeToString(
+                "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
+        String newKey = Base64.getEncoder().encodeToString(
+                "abcdef0123456789abcdef0123456789".getBytes(StandardCharsets.UTF_8));
+        InvitationDeliveryCipher oldCipher = new InvitationDeliveryCipher(oldKey, "key-v1");
+        var oldPayload = oldCipher.encrypt("rotating-token", "tenant-bound-context");
+
+        InvitationDeliveryCipher rotatedCipher = new InvitationDeliveryCipher(
+                newKey, "key-v2", "key-v1=" + oldKey);
+
+        assertEquals("key-v2", rotatedCipher.encrypt("new-token", "tenant-bound-context").keyVersion());
+        assertEquals("rotating-token", rotatedCipher.decrypt(
+                oldPayload.ciphertext(), "tenant-bound-context", oldPayload.keyVersion()));
+    }
+
+    @Test
     void rejectsCiphertextWhenAssociatedDataChanges() {
         InvitationDeliveryCipher cipher = new InvitationDeliveryCipher(KEY, "test-v1");
         InvitationDeliveryCipher.EncryptedPayload encrypted = cipher.encrypt("token", "expected-context");
