@@ -30,6 +30,9 @@ management:
         enabled: true
 
 medhub:
+  worker:
+    database-username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
+    database-password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
   invitation:
     delivery:
       enabled: ${MEDHUB_INVITATION_DELIVERY_ENABLED:false}
@@ -60,3 +63,11 @@ medhub:
     invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64}
     invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION}
     invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: worker
+  main:
+    web-application-type: none
