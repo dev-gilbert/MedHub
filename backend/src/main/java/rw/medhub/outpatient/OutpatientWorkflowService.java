@@ -598,10 +598,12 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> encounters(UUID facilityId, UUID patientId) {
         require(facilityId,"encounter.read");
         return jdbc.queryForList("""
-          select id,patient_id,appointment_id,queue_ticket_id,encounter_number,encounter_type,
-            status,started_at,ended_at,attending_user_id from encounters
-           where tenant_id=? and facility_id=? and (? is null or patient_id=?)
-           order by started_at desc limit 200
+          select e.id,e.patient_id,e.appointment_id,e.queue_ticket_id,e.encounter_number,e.encounter_type,
+            e.status,e.started_at,e.ended_at,e.attending_user_id from encounters e
+           join patient_facility_access pfa on pfa.tenant_id=e.tenant_id and pfa.facility_id=e.facility_id
+             and pfa.patient_id=e.patient_id and pfa.access_status='ACTIVE'
+          where e.tenant_id=? and e.facility_id=? and (? is null or e.patient_id=?)
+           order by e.started_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
     }
 
