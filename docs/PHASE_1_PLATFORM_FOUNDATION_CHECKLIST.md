@@ -74,7 +74,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ Additional branches/facilities can be created.
 - [x] ✓ Departments and service points can be created and activated/deactivated.
 - [x] ✓ Organization overview and facility/department/service-point workspace in React.
-- [x] ✓ Browser onboarding wizard and Keycloak sign-in screen.
+- [x] ✓ Browser onboarding wizard and Keycloak sign-in screen.\n- [x] ✓ Facility administrator portal is restricted to assigned branches; organization-wide branch creation and membership suspension controls are hidden and backend-denied.
 - [ ] ✗ Browser-based onboarding must be exercised end-to-end against a freshly imported Keycloak realm.
 - [ ] ✗ Organization legal/contact profile editing and facility profile editing are not included in this Phase 1 slice.
 
@@ -87,7 +87,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ Invitation role grants are selected by the inviter, not the invitee.
 - [x] ✓ Inviter must hold the permissions granted by the target role.
 - [x] ✓ Invitation acceptance creates only the stored role/facility assignment.
-- [x] ✓ Administrator listing and membership suspension/restoration.
+- [x] ✓ Organization-wide member listing and membership suspension/restoration with final-owner protection.\n- [x] ✓ Facility administrators receive a facility-filtered role catalog, member list and invitation history; facility-scoped invitation revocation is enforced.
 - [x] ✓ Self-suspension is blocked; revoked memberships cannot be reactivated through the admin endpoint.
 - [x] ✓ Organization membership updates serialize on the organization row to protect the final active owner.
 - [x] ✓ Integration coverage for facility-scope authorization and owner continuity.
