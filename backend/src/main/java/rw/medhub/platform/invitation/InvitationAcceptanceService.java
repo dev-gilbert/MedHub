@@ -325,7 +325,10 @@ public class InvitationAcceptanceService {
         return normalized.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") ? normalized : null;
     }
 
-    public record AcceptanceOutcome(AcceptanceResult result, UUID tenantId) {\n    }\n\n    public enum AcceptanceResult {
+    public record AcceptanceOutcome(AcceptanceResult result, UUID tenantId) {
+    }
+
+    public enum AcceptanceResult {
         ACCEPTED,
         EXPIRED,
         INVALID,
