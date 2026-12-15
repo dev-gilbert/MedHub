@@ -36,15 +36,16 @@ public class InvitationDeliveryOperationsService {
                    coalesce(avg(extract(epoch from (delivered_at - created_at)))
                        filter (where status = 'DELIVERED'), 0) as avg_delivery_seconds,
                    coalesce(max(extract(epoch from (delivered_at - created_at)))
-                       filter (where status = 'DELIVERED'), 0) as max_delivery_seconds
+                       filter (where status = 'DELIVERED'), 0) as max_delivery_seconds,
+                   coalesce(sum(failure_count), 0) as total_failures
               from invitation_delivery_outbox where tenant_id = ?
             """, tenantId);
         List<FailureCount> failures = jdbc.query("""
             select coalesce(last_error_code, 'UNKNOWN') as error_code, count(*) as occurrences
               from invitation_delivery_outbox
-             where tenant_id = ? and status in ('RETRY', 'DEAD_LETTER')
+             where tenant_id = ? and failure_count > 0
              group by coalesce(last_error_code, 'UNKNOWN')
-             order by count(*) desc, error_code asc limit 10
+             order by sum(failure_count) desc, error_code asc limit 10
             """, (rs, n) -> new FailureCount(rs.getString("error_code"), rs.getLong("occurrences")), tenantId);
         List<WorkerStatus> workers = jdbc.query("""
             select worker_id, last_seen_at, last_poll_at, last_success_at, last_failure_code
@@ -59,7 +60,7 @@ public class InvitationDeliveryOperationsService {
             }, tenantId);
         return new QueueHealth(number(counts, "pending"), number(counts, "processing"),
             number(counts, "retry"), number(counts, "dead_letter"), number(counts, "delivered"),
-            number(counts, "cancelled"), decimal(counts, "avg_delivery_seconds"),
+            number(counts, "cancelled"), number(counts, "total_failures"), decimal(counts, "avg_delivery_seconds"),
             decimal(counts, "max_delivery_seconds"), failures, workers);
     }
 
@@ -153,7 +154,7 @@ public class InvitationDeliveryOperationsService {
     private double decimal(Map<String,Object> row, String key) { return ((Number) row.get(key)).doubleValue(); }
 
     public record QueueHealth(long pending, long processing, long retry, long deadLetter,
-        long delivered, long cancelled, double averageDeliverySeconds, double maxDeliverySeconds,
+        long delivered, long cancelled, long totalFailures, double averageDeliverySeconds, double maxDeliverySeconds,
         List<FailureCount> topFailureCodes, List<WorkerStatus> workers) {}
     public record FailureCount(String errorCode, long occurrences) {}
     public record WorkerStatus(String workerId, Instant lastSeenAt, Instant lastPollAt,
