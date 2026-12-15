@@ -11,7 +11,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  const [tab,setTab]=useState("reception"),[patientQuery,setPatientQuery]=useState(""),[patients,setPatients]=useState<Patient[]>([]),[patientId,setPatientId]=useState("");
  const [catalog,setCatalog]=useState<Item[]>([]),[appointments,setAppointments]=useState<Row[]>([]),[queue,setQueue]=useState<Row[]>([]);
  const [servicePoint,setServicePoint]=useState(points[0]?.id??""),[encounters,setEncounters]=useState<Row[]>([]),[encounterId,setEncounterId]=useState("");
- const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState('');
+ const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState(''),[policy,setPolicy]=useState<Row|null>(null);
  const [report,setReport]=useState<unknown>(null),[reconciliation,setReconciliation]=useState<unknown>(null),[draftNote,setDraftNote]=useState("");
  const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt], [availableSlots,setAvailableSlots]=useState<Row[]>([])=useState<Row|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
@@ -22,9 +22,9 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
    const results=await Promise.all([
     call<Item[]>(base+"/catalog"),
     call<Row[]>(base+"/appointments?from="+encodeURIComponent(from.toISOString())+"&to="+encodeURIComponent(to.toISOString())),
-    call<Row[]>(base+"/invoices"),call<Row[]>(base+"/follow-ups"),call<Row[]>(base+"/schedules")
+    call<Row[]>(base+"/invoices"),call<Row[]>(base+"/follow-ups"),call<Row[]>(base+"/schedules"),call<Row>(base+"/billing-policy")
    ]);
-   setCatalog(results[0]);setAppointments(results[1]);setInvoices(results[2]);setFollowups(results[3]);setSchedules(results[4]);
+   setCatalog(results[0]);setAppointments(results[1]);setInvoices(results[2]);setFollowups(results[3]);setSchedules(results[4]);setPolicy(results[5]);
    if(servicePoint)setQueue(await call<Row[]>(base+"/queue/"+servicePoint));
   }catch(e){setError(e instanceof Error?e.message:"Unable to load outpatient worklists.");}
   finally{setBusy(false);}
@@ -164,7 +164,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
 
   {tab==="billing"&&<div className="two-column">
    <section className="panel"><h3>Facility billing policy</h3><form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/billing-policy",{method:"PUT",body:JSON.stringify({defaultPolicy:d.get("defaultPolicy"),allowPostpaidOverride:d.get("allowPostpaidOverride")==="on",requirePaymentBeforeService:d.get("requirePaymentBeforeService")==="on",currency:"RWF"})});})}>
-    <label>Default policy<select name="defaultPolicy"><option>PREPAID</option><option>POSTPAID</option></select></label><label><input name="allowPostpaidOverride" type="checkbox"/> Allow authorized overrides</label><label><input name="requirePaymentBeforeService" type="checkbox" defaultChecked/> Require full payment before prepaid service</label><button className="primary">Save policy</button>
+    <label>Default policy<select key={String(policy?.default_policy??"PREPAID")} name="defaultPolicy" defaultValue={String(policy?.default_policy??"PREPAID")}><option>PREPAID</option><option>POSTPAID</option></select></label><label><input key={String(policy?.allow_postpaid_override??false)} name="allowPostpaidOverride" type="checkbox" defaultChecked={Boolean(policy?.allow_postpaid_override)}/> Allow authorized overrides</label><label><input key={String(policy?.require_payment_before_service??true)} name="requirePaymentBeforeService" type="checkbox" defaultChecked={policy?.require_payment_before_service===undefined?true:Boolean(policy.require_payment_before_service)}/> Require full payment before prepaid service</label><button className="primary">Save policy</button>
    </form>
    <h3>Create invoice</h3><form className="stack" onSubmit={e=>run(e,async d=>{if(!patientId)throw new Error("Select a patient.");const inv=await call<Row>(base+"/invoices",{method:"POST",body:JSON.stringify({patientId:patientId,encounterId:encounterId||null,billingPolicy:d.get("billingPolicy")||null,lines:[{serviceId:d.get("serviceId"),quantity:Number(d.get("quantity")||1)}]})});await call(base+"/invoices/"+inv.id+"/issue",{method:"POST"});})}>
     <label>Service<select name="serviceId">{catalog.map(s=><option key={s.id} value={s.id}>{s.display_name} · {s.default_price} {s.currency}</option>)}</select></label><label>Quantity<input name="quantity" type="number" min="0.001" step="0.001" defaultValue="1"/></label><label>Policy override<select name="billingPolicy"><option value="">Configured policy</option><option>PREPAID</option><option>POSTPAID</option></select></label><button className="primary" disabled={!patientId||!catalog.length}>Create and issue invoice</button>
