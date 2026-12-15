@@ -45,7 +45,7 @@ public class PatientService {
                and access.facility_id=? and access.access_status='ACTIVE'
               left join patient_identifiers i
                 on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.patient_id=p.id
-             where p.tenant_id=? and p.facility_id=? and p.record_status='ACTIVE'
+             where p.tenant_id=? and p.record_status='ACTIVE'
                and (
                  p.medical_record_number ilike ? or p.given_name ilike ? or p.middle_name ilike ?
                  or p.family_name ilike ? or concat_ws(' ',p.given_name,p.middle_name,p.family_name) ilike ?
@@ -57,7 +57,7 @@ public class PatientService {
                 rs.getObject("id", UUID.class), rs.getString("medical_record_number"),
                 rs.getString("given_name"), rs.getString("middle_name"), rs.getString("family_name"),
                 rs.getObject("date_of_birth", LocalDate.class), rs.getString("phone"), rs.getString("record_status")),
-            tenant(), facilityId, facilityId, "%" + term + "%", "%" + term + "%", "%" + term + "%",
+            tenant(), facilityId, "%" + term + "%", "%" + term + "%", "%" + term + "%",
             "%" + term + "%", "%" + term + "%", "%" + term + "%", "%" + term.toLowerCase(java.util.Locale.ROOT) + "%");
     }
 
@@ -73,16 +73,15 @@ public class PatientService {
         String phone = clean(input.phone());
 
         List<PatientSummary> possible = jdbc.query("""
-            select id,medical_record_number,given_name,middle_name,family_name,date_of_birth,phone,record_status
-              from patient_records
-             from patient_records p
+            select p.id,p.medical_record_number,p.given_name,p.middle_name,p.family_name,p.date_of_birth,p.phone,p.record_status
+              from patient_records p
               join patient_facility_access access
                 on access.tenant_id=p.tenant_id and access.patient_id=p.id
                and access.facility_id=? and access.access_status='ACTIVE'
              where p.tenant_id=? and p.record_status='ACTIVE'
                and (
-                 (date_of_birth is not distinct from ? and lower(given_name)=lower(?) and lower(family_name)=lower(?))
-                 or (? is not null and phone=?)
+                 (? is not null and p.date_of_birth=? and lower(p.given_name)=lower(?) and lower(p.family_name)=lower(?))
+                 or (? is not null and p.phone=?)
                )
              order by created_at
              limit 10
@@ -90,7 +89,7 @@ public class PatientService {
                 rs.getObject("id", UUID.class), rs.getString("medical_record_number"),
                 rs.getString("given_name"), rs.getString("middle_name"), rs.getString("family_name"),
                 rs.getObject("date_of_birth", LocalDate.class), rs.getString("phone"), rs.getString("record_status")),
-            facilityId, tenant, input.dateOfBirth(), given, family, phone, phone);
+            facilityId, tenant, input.dateOfBirth(), input.dateOfBirth(), given, family, phone, phone);
         if (!possible.isEmpty()) {
             throw new PossibleDuplicateException(possible);
         }
@@ -144,8 +143,8 @@ public class PatientService {
               tenant_id,facility_id,candidate_patient_id,possible_match_patient_id,match_basis
             )
             select ?,?,?,?,jsonb_build_array('MANUAL_REVIEW')
-             where exists(select 1 from patient_records where tenant_id=? and facility_id=? and id=? and record_status='ACTIVE')
-               and exists(select 1 from patient_records where tenant_id=? and facility_id=? and id=? and record_status='ACTIVE')
+             where exists(select 1 from patient_facility_access where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
+               and exists(select 1 from patient_facility_access where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
             returning id
             """, UUID.class, tenant(), facilityId, candidateId, possibleMatchId,
             tenant(), facilityId, candidateId, tenant(), facilityId, possibleMatchId);
