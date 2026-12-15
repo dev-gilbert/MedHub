@@ -4,7 +4,7 @@
 - React browser client integrated with Keycloak using Authorization Code Flow with PKCE S256.
 - Public SPA client; no browser client secret and no password/direct-access grant.
 - Spring Security validates JWT signature, issuer and API audience.
-- Local Keycloak realm import with the MedHub browser client and API audience mapper.
+- Local Keycloak realm import with the MedHub browser client, API audience mapper, TOTP policy and required TOTP enrollment action for new users.
 - Organization registration wizard using verified OIDC identity.
 - Organization overview, branch creation, department and service-point setup, administrator role lookup, invitation history and revocation, plus active-member listing and membership suspension/restoration.
 - Invitation acceptance handoff from email link to the authenticated API.
@@ -33,7 +33,7 @@ The SMTP adapter loads only in the worker profile and only when MEDHUB_INVITATIO
 SMTP secrets belong only in the worker secret store. Delivery remains at-least-once; SMTP cannot guarantee exactly-once email. The sender must never log raw invitation tokens or acceptance URLs.
 
 ## Production Keycloak requirements
-The committed realm import is for local development only. Create a production realm with exact HTTPS redirect URIs and web origins, exact issuer URL, PKCE S256, medhub-api audience mapper, verified email, enforced MFA (OTP or WebAuthn), brute-force protection, strong password policy, disabled self-registration, separate administrators, persistent encrypted database and tested backup/restore. Replace localhost callback URLs. Do not use wildcard production redirects. Configure trusted proxy and hostname settings correctly.
+The committed realm import is for local development only. It configures TOTP and makes TOTP enrollment a default required action for newly created users. Create a production realm with exact HTTPS redirect URIs and web origins, exact issuer URL, PKCE S256, medhub-api audience mapper, verified email, enforced MFA (OTP or WebAuthn), brute-force protection, strong password policy, disabled self-registration, separate administrators, persistent encrypted database and tested backup/restore. Replace localhost callback URLs. Do not use wildcard production redirects. Configure trusted proxy and hostname settings correctly.
 
 ## Ingress and deployment
 compose.production.yml is a deployment template. It expects managed PostgreSQL with separately provisioned migration, API and worker roles. Do not use the local role bootstrap script or its example passwords in production.
@@ -55,3 +55,7 @@ infra/nginx/medhub.conf applies a 5 requests/minute onboarding limit, a 30 reque
 - Obtain privacy, legal, clinical-safety and facility stakeholder sign-off.
 
 This phase is implementation scaffolding, not independent security certification, clinical validation, regulatory approval or production readiness. Use synthetic data only until all gates are complete.
+
+
+## Platform observability
+The API management listener exposes readiness/liveness health and Prometheus metrics on TCP 9090, separate from public REST traffic. Production Compose keeps this listener on the private container network; Prometheus is an optional profile bound to host loopback. Structured Logstash JSON is emitted to stdout. Alert rules, log retention/forwarding, distributed trace export and incident ownership still require deployment setup. See `infra/observability/README.md`.
