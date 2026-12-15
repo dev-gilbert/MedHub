@@ -51,6 +51,7 @@ public class OutpatientWorkflowService {
         String policy=oneOf(in.billingPolicy(),"PREPAID","POSTPAID");
         String category=oneOf(in.category(),"CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER");
         UUID tenant=tenant(), actor=actor();
+        if(in.departmentId()!=null) activeDepartment(facilityId,in.departmentId());
         UUID id=jdbc.queryForObject("""
             insert into service_catalog(tenant_id,facility_id,department_id,service_code,display_name,
               description,category,default_price,currency,billing_policy,requires_order,is_active,effective_from)
@@ -69,6 +70,7 @@ public class OutpatientWorkflowService {
         if(in.defaultPrice()==null || in.defaultPrice().signum()<0) throw new IllegalArgumentException("Service price cannot be negative");
         if(!StringUtils.hasText(in.changeReason())||in.changeReason().trim().length()<5)
             throw new IllegalArgumentException("A specific service/tariff change reason is required");
+        if(in.departmentId()!=null) activeDepartment(facilityId,in.departmentId());
         Map<String,Object> previous=jdbc.queryForMap("""
           select service_code,default_price,currency,billing_policy from service_catalog
            where tenant_id=? and facility_id=? and id=? and is_active=true
@@ -694,9 +696,16 @@ public class OutpatientWorkflowService {
         Integer version=jdbc.queryForObject("select coalesce(max(version_number),0)+1 from encounter_notes where tenant_id=? and encounter_id=? and note_type=?",
             Integer.class,tenant(),encounterId,type);
         if(in.amendsNoteId()!=null) {
-            String old=jdbc.queryForObject("select status from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and id=?",
-                String.class,tenant(),facilityId,encounterId,in.amendsNoteId());
-            if(!Set.of("SIGNED","AMENDED").contains(old)) throw new IllegalArgumentException("Only signed clinical content can be amended");
+            Map<String,Object> old=jdbc.queryForMap("select status,note_type,version_number from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and id=? for update",
+                tenant(),facilityId,encounterId,in.amendsNoteId());
+            if(!Set.of("SIGNED","AMENDED").contains(String.valueOf(old.get("status"))))
+                throw new IllegalArgumentException("Only signed clinical content can be amended");
+            if(!type.equals(old.get("note_type")))
+                throw new IllegalArgumentException("An amendment must preserve the original clinical note type");
+            Integer latestVersion=jdbc.queryForObject("select max(version_number) from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and note_type=?",
+                Integer.class,tenant(),facilityId,encounterId,type);
+            if(latestVersion==null||((Number)old.get("version_number")).intValue()!=latestVersion)
+                throw new IllegalStateException("Amend the latest signed note version to preserve a single amendment chain");
             if(!StringUtils.hasText(in.amendmentReason())||in.amendmentReason().trim().length()<5)
                 throw new IllegalArgumentException("A specific amendment reason is required");
         }
@@ -881,10 +890,12 @@ public class OutpatientWorkflowService {
                 priceOverrideCount++;
             }
             Map<String,Object> service=jdbc.queryForMap("""
-              select display_name,default_price,currency,billing_policy,is_active from service_catalog
+              select display_name,default_price,currency,billing_policy,is_active,requires_order from service_catalog
                where tenant_id=? and facility_id=? and id=?
               """,tenant,facilityId,line.serviceId());
             if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Cannot invoice an inactive service");
+            if(Boolean.TRUE.equals(service.get("requires_order"))&&line.orderId()==null)
+                throw new IllegalArgumentException("This catalog service requires a linked clinical order");
             if(!currency.equals(String.valueOf(service.get("currency")))) throw new IllegalArgumentException("Service and facility billing currencies must match");
             serviceRequiresPrepaid|="PREPAID".equals(service.get("billing_policy"));
             serviceRows.add(service);
@@ -1320,9 +1331,11 @@ public class OutpatientWorkflowService {
           select count(*) filter(where status='WAITING') as waiting,
             count(*) filter(where status='CALLED') as called,
             count(*) filter(where status='IN_SERVICE') as in_service,
-            coalesce(avg(extract(epoch from called_at-arrived_at)/60) filter(where called_at is not null),0) as average_wait_minutes
+            coalesce((select avg(extract(epoch from called_at-arrived_at)/60)
+              from queue_tickets called
+             where called.tenant_id=? and called.facility_id=? and called_at>=? and called_at<?),0) as average_wait_minutes
            from queue_tickets where tenant_id=? and facility_id=? and arrived_at>=? and arrived_at<?
-          """,tenant(),facilityId,from,to);
+          """,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
         Map<String,Object> encounterMetrics=jdbc.queryForMap("""
           select count(*) as total,count(*) filter(where status='COMPLETED') as completed,
             count(*) filter(where status in ('OPEN','IN_PROGRESS')) as active
@@ -1399,6 +1412,11 @@ public class OutpatientWorkflowService {
     }
 
     private void enforcePrepaidGate(UUID facilityId, UUID orderId) {
+        Map<String,Object> orderedService=jdbc.queryForMap("""
+          select s.billing_policy from clinical_orders o
+            join service_catalog s on s.tenant_id=o.tenant_id and s.facility_id=o.facility_id and s.id=o.service_id
+           where o.tenant_id=? and o.facility_id=? and o.id=?
+          """,tenant(),facilityId,orderId);
         List<Map<String,Object>> rows=jdbc.queryForList("""
           select i.billing_policy,i.status,i.amount_paid,i.total,coalesce(p.require_payment_before_service,true) as require_payment
             from invoice_lines l join invoices i on i.tenant_id=l.tenant_id and i.id=l.invoice_id
@@ -1409,8 +1427,7 @@ public class OutpatientWorkflowService {
           select require_payment_before_service from facility_billing_policies where tenant_id=? and facility_id=?
           """,tenant(),facilityId).stream().findFirst().map(x->Boolean.TRUE.equals(x.get("require_payment_before_service"))).orElse(true);
         if(rows.isEmpty()) {
-            String policy=jdbc.queryForList("select default_policy from facility_billing_policies where tenant_id=? and facility_id=?",
-              tenant(),facilityId).stream().findFirst().map(x->String.valueOf(x.get("default_policy"))).orElse("PREPAID");
+            String policy=String.valueOf(orderedService.get("billing_policy"));
             if(policy.equals("PREPAID")&&requirePayment) throw new IllegalStateException("Prepaid service requires an issued and fully paid invoice before service begins");
             return;
         }
