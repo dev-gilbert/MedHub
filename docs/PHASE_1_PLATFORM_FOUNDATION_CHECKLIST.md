@@ -72,7 +72,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ Facility administrator role template is created.
 - [x] ✓ Default General Services department and Reception service point are created.
 - [x] ✓ Additional branches/facilities can be created.
-- [x] ✓ Departments and service points can be created and activated/deactivated.
+- [x] ✓ Facilities, departments and service points can be activated/deactivated; the organization must retain at least one active facility.
 - [x] ✓ Organization overview and facility/department/service-point workspace in React.
 - [x] ✓ Browser onboarding wizard and Keycloak sign-in screen.\n- [x] ✓ Facility administrator portal is restricted to assigned branches; organization-wide branch creation and membership suspension controls are hidden and backend-denied.
 - [ ] ✗ Browser-based onboarding must be exercised end-to-end against a freshly imported Keycloak realm.
