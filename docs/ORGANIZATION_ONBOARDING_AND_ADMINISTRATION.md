@@ -64,6 +64,8 @@ All routes below require the normal authenticated tenant context, including `X-T
 | PATCH | `/api/v1/organization/facilities/{facilityId}/departments/{departmentId}/service-points/{servicePointId}/status` | `service_point.manage` |
 | GET | `/api/v1/organization/roles?facilityId={id}` | `role.read` at requested scope |
 | GET | `/api/v1/organization/invitations?facilityId={id}` | `membership.read` at requested scope |
+| GET | `/api/v1/organization/members` | organization-scoped `membership.read`, maximum 500 members |
+| PATCH | `/api/v1/organization/members/{membershipId}/status` | organization-scoped `membership.manage` |
 | POST | `/api/v1/organization/invitations` | `membership.invite` + `role.manage` at granted scope |
 | DELETE | `/api/v1/organization/invitations/{invitationId}` | organization-scoped `membership.manage` |
 
