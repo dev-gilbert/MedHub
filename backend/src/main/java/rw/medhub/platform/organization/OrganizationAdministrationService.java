@@ -203,6 +203,7 @@ public class OrganizationAdministrationService {
              where membership.tenant_id = ?
              group by membership.id, app_user.email, app_user.display_name, membership.membership_status
              order by app_user.email
+             limit 500
             """, (rs, n) -> new Member(rs.getObject("id", UUID.class), rs.getString("email"),
                 rs.getString("display_name"), rs.getString("membership_status"), rs.getString("roles")), tenant);
     }
