@@ -252,6 +252,8 @@ public class OutpatientWorkflowService {
     public void transitionQueue(UUID facilityId, UUID ticketId, QueueTransition in) {
         require(facilityId,"queue.manage");
         String target=oneOf(in.status(),"CALLED","WAITING","IN_SERVICE","COMPLETED","CANCELLED","LEFT");
+        if(Set.of("CANCELLED","LEFT").contains(target)&&!StringUtils.hasText(in.reason()))
+            throw new IllegalArgumentException("A reason is required when cancelling a queue ticket or marking the patient left");
         UUID tenant=tenant();
         Map<String,Object> row=lockRow("queue_tickets",facilityId,ticketId);
         String current=String.valueOf(row.get("status"));
@@ -259,9 +261,10 @@ public class OutpatientWorkflowService {
         int changed=jdbc.update("""
             update queue_tickets set status=?,called_at=case when ?='CALLED' then now() else called_at end,
               service_started_at=case when ?='IN_SERVICE' then now() else service_started_at end,
-              completed_at=case when ? in ('COMPLETED','CANCELLED','LEFT') then now() else completed_at end
+              completed_at=case when ? in ('COMPLETED','CANCELLED','LEFT') then now() else completed_at end,
+              cancellation_reason=case when ? in ('CANCELLED','LEFT') then ? else cancellation_reason end
              where tenant_id=? and facility_id=? and id=? and status=?
-            """,target,target,target,target,tenant,facilityId,ticketId,current);
+            """,target,target,target,target,target,in.reason(),tenant,facilityId,ticketId,current);
         if(changed!=1) throw new IllegalStateException("Queue ticket changed concurrently");
         UUID appointment=(UUID)row.get("appointment_id");
         if(appointment!=null&&target.equals("IN_SERVICE")) updateAppointmentFromQueue(facilityId,appointment,"IN_SERVICE");
@@ -821,6 +824,8 @@ public class OutpatientWorkflowService {
     public void transitionFollowUp(UUID facilityId, UUID taskId, FollowUpTransition in) {
         require(facilityId,"followup.manage");
         String target=oneOf(in.status(),"COMPLETED","CANCELLED");
+        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.note()))
+            throw new IllegalArgumentException("A cancellation reason is required");
         Map<String,Object> row=lockRow("follow_up_tasks",facilityId,taskId);
         String current=String.valueOf(row.get("status"));
         if(!Set.of("OPEN","OVERDUE").contains(current)) throw new IllegalStateException("Follow-up task is already closed");
@@ -1075,7 +1080,7 @@ public class OutpatientWorkflowService {
       UUID scheduleId,OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
     public record WalkInInput(UUID patientId,UUID departmentId,UUID servicePointId,String reason) {}
     public record AppointmentTransition(String status,String reason) {}
-    public record QueueTransition(String status) {}
+    public record QueueTransition(String status,String reason) {}
     public record TriageInput(UUID patientId,UUID appointmentId,UUID queueTicketId,BigDecimal temperatureC,
       Integer systolicBp,Integer diastolicBp,Integer pulseBpm,Integer respiratoryRate,
       BigDecimal oxygenSaturation,BigDecimal weightKg,BigDecimal heightCm,Integer painScore,
