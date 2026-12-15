@@ -193,6 +193,75 @@ public class OutpatientWorkflowService {
     }
 
     @Transactional
+    public void rescheduleAppointment(UUID facilityId,UUID appointmentId,RescheduleInput in) {
+        require(facilityId,"appointment.manage");
+        if(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5)
+            throw new IllegalArgumentException("A specific rescheduling reason is required");
+        Map<String,Object> current=lockRow("appointments",facilityId,appointmentId);
+        requirePatientAccess(facilityId,(UUID)current.get("patient_id"));
+        if(!Set.of("BOOKED","CONFIRMED").contains(String.valueOf(current.get("status"))))
+            throw new IllegalStateException("Only booked or confirmed appointments can be rescheduled");
+        AppointmentInput proposed=resolveScheduleDefaults(facilityId,new AppointmentInput(
+            (UUID)current.get("patient_id"),in.departmentId(),in.servicePointId(),in.providerUserId(),
+            in.scheduleId(),in.startsAt(),in.endsAt(),String.valueOf(current.get("reason")==null?"":current.get("reason"))));
+        validateAppointment(facilityId,proposed);
+        jdbc.update("""
+          update appointments set department_id=?,service_point_id=?,provider_user_id=?,schedule_id=?,
+            starts_at=?,ends_at=?,last_reschedule_reason=?,rescheduled_at=now(),rescheduled_by=?,updated_at=now()
+           where tenant_id=? and facility_id=? and id=?
+          """,proposed.departmentId(),proposed.servicePointId(),proposed.providerUserId(),proposed.scheduleId(),
+          proposed.startsAt(),proposed.endsAt(),in.reason().trim(),actor(),tenant(),facilityId,appointmentId);
+        audit.record("appointment.rescheduled","appointment",appointmentId.toString(),AuditEventService.Outcome.SUCCESS,
+          "RESCHEDULE_REASON_RECORDED",null,facilityId,Map.of("reason_length",in.reason().trim().length()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> availability(UUID facilityId,UUID scheduleId,LocalDate date) {
+        require(facilityId,"appointment.read");
+        Map<String,Object> schedule=jdbc.queryForMap("""
+          select resource_key,provider_user_id,service_point_id,weekday,starts_at,ends_at,slot_minutes,
+            effective_from,effective_until,timezone,booking_policy,max_concurrent,is_active
+           from provider_schedules where tenant_id=? and facility_id=? and id=?
+          """,tenant(),facilityId,scheduleId);
+        if(!Boolean.TRUE.equals(schedule.get("is_active"))) throw new IllegalStateException("Schedule is inactive");
+        ZoneId zone=ZoneId.of(String.valueOf(schedule.get("timezone")));
+        if(date==null||date.getDayOfWeek().getValue()%7!=((Number)schedule.get("weekday")).intValue())
+            throw new IllegalArgumentException("Date does not match the schedule weekday");
+        if(date.isBefore(((java.sql.Date)schedule.get("effective_from")).toLocalDate())||
+          (schedule.get("effective_until")!=null&&date.isAfter(((java.sql.Date)schedule.get("effective_until")).toLocalDate())))
+            throw new IllegalArgumentException("Date is outside the schedule effective period");
+        LocalTime start=((java.sql.Time)schedule.get("starts_at")).toLocalTime();
+        LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
+        int minutes=((Number)schedule.get("slot_minutes")).intValue();
+        int capacity=((Number)schedule.get("max_concurrent")).intValue();
+        boolean exclusive="EXCLUSIVE".equals(schedule.get("booking_policy"));
+        List<Map<String,Object>> slots=new ArrayList<>();
+        for(LocalDateTime local=date.atTime(start);local.plusMinutes(minutes).toLocalTime().compareTo(end)<=0;
+            local=local.plusMinutes(minutes)) {
+            OffsetDateTime from=local.atZoneSameInstant(zone).toOffsetDateTime();
+            OffsetDateTime to=local.plusMinutes(minutes).atZoneSameInstant(zone).toOffsetDateTime();
+            Integer booked=jdbc.queryForObject("""
+              select count(*) from appointments a
+                left join provider_schedules ps on ps.tenant_id=a.tenant_id
+                  and ps.facility_id=a.facility_id and ps.id=a.schedule_id
+               where a.tenant_id=? and a.facility_id=? and a.status in ('BOOKED','CONFIRMED','CHECKED_IN','IN_SERVICE')
+                 and a.starts_at<? and a.ends_at>?
+                 and ((?::uuid is not null and a.provider_user_id=?)
+                   or (?::text is not null and ps.resource_key=?)
+                   or (?::uuid is not null and a.service_point_id=?)
+                   or a.schedule_id=?)
+              """,Integer.class,tenant(),facilityId,to,from,schedule.get("provider_user_id"),schedule.get("provider_user_id"),
+              schedule.get("resource_key"),schedule.get("resource_key"),schedule.get("service_point_id"),
+              schedule.get("service_point_id"),scheduleId);
+            boolean available=exclusive?booked==0:booked<capacity;
+            slots.add(Map.of("startsAt",from,"endsAt",to,"available",available,
+                "remainingCapacity",Math.max(0,capacity-booked)));
+            if(slots.size()>100) throw new IllegalArgumentException("Schedule produces too many slots for one day");
+        }
+        return slots;
+    }
+
+    @Transactional
     public CheckInResult createWalkIn(UUID facilityId, WalkInInput in) {
         require(facilityId,"appointment.manage");
         requirePatientAccess(facilityId,in.patientId());
@@ -1163,6 +1232,8 @@ public class OutpatientWorkflowService {
     public record AppointmentInput(UUID patientId,UUID departmentId,UUID servicePointId,UUID providerUserId,
       UUID scheduleId,OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
     public record WalkInInput(UUID patientId,UUID departmentId,UUID servicePointId,String reason) {}
+    public record RescheduleInput(UUID departmentId,UUID servicePointId,UUID providerUserId,UUID scheduleId,
+      OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
     public record AppointmentTransition(String status,String reason) {}
     public record QueueTransition(String status,String reason) {}
     public record TriageInput(UUID patientId,UUID appointmentId,UUID queueTicketId,BigDecimal temperatureC,
