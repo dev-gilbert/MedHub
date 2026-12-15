@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: production
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
       DATABASE_URL: ${DATABASE_URL:?Set managed PostgreSQL JDBC URL}
       DATABASE_USERNAME: ${DATABASE_USERNAME:?Set restricted API DB role}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set API DB secret}
