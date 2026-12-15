@@ -966,12 +966,16 @@ public class OutpatientWorkflowService {
     public void reversePayment(UUID facilityId, UUID paymentId, PaymentReversal in) {
         require(facilityId,"payment.reverse");
         if(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5) throw new IllegalArgumentException("A reversal/refund reason is required");
-        String target=oneOf(in.status(),"REVERSED","REFUNDED");
+        String target=oneOf(in.status(),"REVERSED");
         Map<String,Object> payment=jdbc.queryForMap("""
           select id,invoice_id,amount,status from payments
            where tenant_id=? and facility_id=? and id=? for update
           """,tenant(),facilityId,paymentId);
-        if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only posted payments can be reversed or refunded");
+        if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only posted payments without refunds can be reversed");
+        BigDecimal alreadyRefunded=jdbc.queryForObject("select coalesce(sum(amount),0) from payment_refunds where tenant_id=? and payment_id=?",
+          BigDecimal.class,tenant(),paymentId);
+        if(alreadyRefunded!=null&&alreadyRefunded.signum()>0)
+            throw new IllegalStateException("A payment with refunds cannot be reversed; refund the remaining balance instead");
         jdbc.update("""
           update payments set status=?,reversal_reason=?,reversed_by=?,reversed_at=now()
            where tenant_id=? and facility_id=? and id=?
@@ -980,12 +984,15 @@ public class OutpatientWorkflowService {
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
         BigDecimal remaining=jdbc.queryForObject("""
           select coalesce(sum(amount),0) from payments
-           where tenant_id=? and facility_id=? and invoice_id=? and status='POSTED'
+           where tenant_id=? and facility_id=? and invoice_id=? and status in ('POSTED','REFUNDED')
           """,BigDecimal.class,tenant(),facilityId,invoiceId);
+        BigDecimal refunded=jdbc.queryForObject("select coalesce(sum(amount),0) from payment_refunds where tenant_id=? and facility_id=? and invoice_id=?",
+          BigDecimal.class,tenant(),facilityId,invoiceId);
+        BigDecimal netPaid=remaining.subtract(refunded);
         BigDecimal total=(BigDecimal)invoice.get("total");
-        String invoiceStatus=remaining.signum()==0?"ISSUED":remaining.compareTo(total)>=0?"PAID":"PARTIALLY_PAID";
+        String invoiceStatus=netPaid.signum()==0?"ISSUED":netPaid.compareTo(total)>=0?"PAID":"PARTIALLY_PAID";
         jdbc.update("update invoices set amount_paid=?,status=?,updated_at=now() where tenant_id=? and facility_id=? and id=?",
-            remaining,invoiceStatus,tenant(),facilityId,invoiceId);
+            netPaid,invoiceStatus,tenant(),facilityId,invoiceId);
         audit.record("payment."+target.toLowerCase(Locale.ROOT),"payment",paymentId.toString(),
             AuditEventService.Outcome.SUCCESS,"REASON_RECORDED",null,facilityId,
             Map.of("amount",payment.get("amount"),"reason",in.reason().trim()));
