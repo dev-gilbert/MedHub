@@ -34,6 +34,10 @@ AS $$
      LIMIT 100
 $$;
 
+GRANT CREATE ON SCHEMA public TO medhub_control_plane;
+ALTER FUNCTION medhub_list_identity_organizations(TEXT, TEXT) OWNER TO medhub_control_plane;
+REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
+
 REVOKE ALL ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT) TO medhub_app;
 
