@@ -67,16 +67,25 @@ public class OutpatientWorkflowService {
     public void updateCatalogItem(UUID facilityId, UUID serviceId, CatalogInput in) {
         require(facilityId,"catalog.manage");
         if(in.defaultPrice()==null || in.defaultPrice().signum()<0) throw new IllegalArgumentException("Service price cannot be negative");
+        if(!StringUtils.hasText(in.changeReason())||in.changeReason().trim().length()<5)
+            throw new IllegalArgumentException("A specific service/tariff change reason is required");
+        Map<String,Object> previous=jdbc.queryForMap("""
+          select service_code,default_price,currency,billing_policy from service_catalog
+           where tenant_id=? and facility_id=? and id=? and is_active=true
+          """,tenant(),facilityId,serviceId);
         int changed=jdbc.update("""
-            update service_catalog set department_id=?,display_name=?,description=?,category=?,
+            update service_catalog set department_id=?,service_code=?,display_name=?,description=?,category=?,
               default_price=?,currency=?,billing_policy=?,requires_order=?,updated_at=now()
              where tenant_id=? and facility_id=? and id=? and is_active=true
-            """,in.departmentId(),in.displayName().trim(),clean(in.description()),oneOf(in.category(),
+            """,in.departmentId(),in.serviceCode().trim(),in.displayName().trim(),clean(in.description()),oneOf(in.category(),
             "CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER"),in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
             currency(in.currency()),oneOf(in.billingPolicy(),"PREPAID","POSTPAID"),in.requiresOrder(),tenant(),facilityId,serviceId);
         if(changed!=1) throw new IllegalArgumentException("Active service catalog item was not found");
         audit.record("catalog.item.updated","service_catalog",serviceId.toString(),AuditEventService.Outcome.SUCCESS,
-            null,null,facilityId,Map.of());
+            "CHANGE_REASON_RECORDED",null,facilityId,Map.of("change_reason",in.changeReason().trim(),
+              "previous_service_code",previous.get("service_code"),"new_service_code",in.serviceCode().trim(),
+              "previous_price",previous.get("default_price"),"new_price",in.defaultPrice(),
+              "previous_billing_policy",previous.get("billing_policy"),"new_billing_policy",in.billingPolicy()));
     }
 
     @Transactional
