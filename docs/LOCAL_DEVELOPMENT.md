@@ -124,7 +124,18 @@ The trusted tenant enumerator is a database function executable only by `medhub_
 
 Run the worker as a separate process/deployment using the same application artifact but a distinct database connection identity. Set `DATABASE_USERNAME=medhub_worker` and `DATABASE_PASSWORD` from the worker secret store. Do not use these credentials in the public API deployment. The worker database role is intentionally limited to invitation/outbox tables and the tenant-enumeration function.
 
-The enumerator and restricted database role are implemented, but a complete worker runtime is not yet operational: there is no sender adapter, polling scheduler, deployment manifest, dead-letter review/replay interface or queue monitoring. Keep `MEDHUB_INVITATION_DELIVERY_ENABLED=false` until those components and provider credentials are reviewed and configured.
+The worker runtime now includes a non-web Spring profile, a disabled-by-default polling scheduler, bounded tenant polling and per-tenant expiry cleanup. The worker profile automatically selects the `medhub_worker` database credentials and disables Flyway, so the worker cannot run schema migrations. Scheduling requires both `MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED=true` and `MEDHUB_INVITATION_DELIVERY_ENABLED=true`; the dispatcher also requires a real `InvitationDeliverySender` adapter, which is not yet included. Keep both settings false until a provider adapter, production secrets and the worker deployment have been reviewed.
+
+To start the isolated worker process for local diagnostics (polling remains disabled):
+
+```bash
+cd backend
+SPRING_PROFILES_ACTIVE=worker mvn spring-boot:run
+```
+
+The worker profile is non-web, uses the worker database login by default and does not run Flyway. Do not set the worker credentials in the public API deployment. Once a sender adapter exists, enable both scheduler and delivery flags only in the dedicated worker deployment. The scheduler polls at a configurable fixed delay (default 5 seconds), processes at most 50 tenant IDs per poll and up to 25 deliveries per tenant batch, and isolates tenant failures so one failing tenant does not stop later tenants in the same poll. Each tenant's expired invitations and associated encrypted outbox payloads are cleaned up under that tenant's transaction context.
+
+Still outstanding: provider sender adapter and credentials, deployment manifest/process supervision, dead-letter review/replay interface, queue-age/failure/dead-letter monitoring and alerting, provider-specific idempotency and operational runbooks.
 
 The dispatcher is not exposed as a public API. A worker must obtain tenant IDs only through the trusted enumerator, establish and clear TenantContext for each tenant, claim bounded work with PostgreSQL SKIP LOCKED leases, perform provider I/O outside database transactions, then record delivery or retry state.
 
