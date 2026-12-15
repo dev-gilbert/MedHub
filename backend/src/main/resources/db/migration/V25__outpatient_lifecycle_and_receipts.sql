@@ -167,7 +167,7 @@ CREATE UNIQUE INDEX uq_active_appointment_queue
 INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
 SELECT r.tenant_id,r.id,p.permission_key
   FROM public.tenant_roles r
- CROSS JOIN unnest(ARRAY['catalog.read','catalog.manage','billing.policy.manage','report.read']::TEXT[]) p(permission_key)
+ CROSS JOIN unnest(ARRAY['catalog.read','catalog.manage','billing.policy.manage','schedule.manage','report.read']::TEXT[]) p(permission_key)
  WHERE r.role_key IN ('ORGANIZATION_OWNER','FACILITY_ADMIN')
 ON CONFLICT DO NOTHING;
 
@@ -177,7 +177,7 @@ BEGIN
   IF NEW.role_key='ORGANIZATION_OWNER' OR NEW.role_key='FACILITY_ADMIN' THEN
     INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
     SELECT NEW.tenant_id,NEW.id,p.permission_key FROM unnest(ARRAY[
-      'catalog.read','catalog.manage','billing.policy.manage','report.read'
+      'catalog.read','catalog.manage','billing.policy.manage','schedule.manage','report.read'
     ]::TEXT[]) p(permission_key) ON CONFLICT DO NOTHING;
     IF NEW.role_key='ORGANIZATION_OWNER' THEN
       INSERT INTO public.tenant_roles(tenant_id,role_key,display_name,description,scope,is_system_template,is_active)
