@@ -43,14 +43,14 @@ BEGIN
     SELECT NEW.tenant_id,NEW.id,p.permission_key
       FROM unnest(ARRAY[
         'role.assign.operational_templates','catalog.read','catalog.manage','schedule.manage',
-        'billing.policy.manage','appointment.read','patient.read','report.read','billing.read'
+        'billing.policy.manage','appointment.read','patient.read','patient.access.manage','patient.duplicate.review','report.read','billing.read'
       ]::TEXT[]) p(permission_key)
     ON CONFLICT DO NOTHING;
   ELSIF NEW.role_key='RECEPTIONIST' THEN
     INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
     SELECT NEW.tenant_id,NEW.id,p.permission_key
       FROM unnest(ARRAY[
-        'patient.read','patient.register','patient.identifier.manage',
+        'patient.read','patient.register','patient.identifier.manage','patient.duplicate.review',
         'appointment.read','appointment.manage','queue.manage','schedule.manage','catalog.read'
       ]::TEXT[]) p(permission_key)
     ON CONFLICT DO NOTHING;
@@ -121,12 +121,12 @@ BEGIN
       INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
       SELECT r.tenant_id,r.id,p.permission_key FROM unnest(ARRAY[
         'role.assign.operational_templates','catalog.read','catalog.manage','schedule.manage',
-        'billing.policy.manage','appointment.read','patient.read','report.read','billing.read'
+        'billing.policy.manage','appointment.read','patient.read','patient.access.manage','patient.duplicate.review','report.read','billing.read'
       ]::TEXT[]) p(permission_key) ON CONFLICT DO NOTHING;
     ELSIF r.role_key='RECEPTIONIST' THEN
       INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
       SELECT r.tenant_id,r.id,p.permission_key FROM unnest(ARRAY[
-        'patient.read','patient.register','patient.identifier.manage','appointment.read',
+        'patient.read','patient.register','patient.identifier.manage','patient.duplicate.review','appointment.read',
         'appointment.manage','queue.manage','schedule.manage','catalog.read'
       ]::TEXT[]) p(permission_key) ON CONFLICT DO NOTHING;
     ELSIF r.role_key='TRIAGE_NURSE' THEN
