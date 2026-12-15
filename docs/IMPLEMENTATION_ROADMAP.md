@@ -38,3 +38,22 @@ Document behavior and edge cases; enforce tenant/authorization; implement valida
 
 ## Launch checklist
 Customer/data processing agreements; approved hosting/data location; tenant setup; least-privilege staff access; migration reconciliation; training; patient communication; support; downtime and recovery; tested backups; security assessment; privacy and clinical sign-off; integration monitoring; incident contacts; go-live decision record.
+
+## Phase 1 engineering status (15 December 2026)
+
+Implemented on `phase-1/platform-foundation` and covered by the current draft PR:
+
+- Platform scaffolding, PostgreSQL/Flyway, CI and local development.
+- Tenant membership verification, transaction-local RLS, separate API/migrator/worker roles.
+- Database-backed organization/facility authorization and append-only audit.
+- Secure invitation acceptance, encrypted transactional delivery outbox, isolated worker, retries and operational dead-letter controls.
+- Verified-identity organization onboarding, first facility, organization owner, default department/service point, facility administrator role template and scoped organization administration APIs.
+
+Current Phase 1 exit gaps:
+- Configure a real OIDC provider and frontend browser client; frontend remains a shell.
+- Implement a real invitation email/SMS sender and provider-specific idempotency; delivery stays disabled.
+- Add platform-level abuse/rate limiting for public onboarding and production ingress controls.
+- Add organization/facility profile editing and a user-facing administration workspace.
+- Complete production deployment/secrets/monitoring, independent security review and operational recovery drills.
+
+Do not treat Phase 1 as production-ready or load real patient data. The next product slice is the outpatient MVP, but complete the Phase 1 exit gaps and obtain facility stakeholder review before clinical workflows.
