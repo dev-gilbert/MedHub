@@ -14,7 +14,7 @@
 - [x] ✓ Facility-aware foreign keys and explicit composite unique keys.
 - [x] ✓ Database constraints for core lifecycle values, observation ranges, amounts and identifier uniqueness.
 - [x] ✓ Database trigger prevents update/delete of signed or amended clinical notes.
-- [ ] ✗ V22 patient-facility access migration must pass PostgreSQL CI; schema has not yet been independently reviewed.
+- [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state.\n- [x] ✓ V23 adds a dedicated patient facility-access permission.\n- [ ] ✗ V22/V23 migrations must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
@@ -25,9 +25,11 @@
 - [x] ✓ Registration rejects likely exact demographic/phone duplicates and returns candidate records for human review.
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
 - [ ] ✗ Duplicate review decision, approval, escalation and merge API.
-- [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
-- [x] ✓ Patient frontend search and registration workspace integrated into facility portal.\n- [ ] ✗ Duplicate review decision, approval and merge screens.
-- [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.\n- [ ] ✗ Patient API PostgreSQL integration tests, access audit review and clinical records provenance tests.
+- [x] ✓ Explicit patient facility-access grant/revoke API with reason, facility authorization and active-work revocation guard.\n- [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
+- [x] ✓ Patient frontend search and registration workspace integrated into facility portal.
+- [ ] ✗ Duplicate review decision, approval and merge screens.
+- [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.
+- [ ] ✗ Patient API PostgreSQL integration tests, access audit review and clinical records provenance tests.
 
 ## 2.3 Scheduling and queue
 - [x] ✓ Database schema for schedules, appointments, walk-ins, check-in, queue lifecycle and concurrency indexes.
