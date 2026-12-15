@@ -87,11 +87,8 @@ GRANT INSERT (tenant_id, code, name, facility_type, status, address_line, distri
     ON facilities TO medhub_control_plane;
 GRANT SELECT (id) ON facilities TO medhub_control_plane;
 
-GRANT INSERT (identity_issuer, identity_subject, email, display_name)
-    ON app_users TO medhub_control_plane;
+GRANT INSERT ON app_users TO medhub_control_plane;
 GRANT SELECT (id, identity_issuer, identity_subject, status)
-    ON app_users TO medhub_control_plane;
-GRANT UPDATE (email, display_name, updated_at)
     ON app_users TO medhub_control_plane;
 
 GRANT INSERT (tenant_id, user_id, membership_status)
@@ -201,12 +198,13 @@ BEGIN
     INSERT INTO public.app_users (identity_issuer, identity_subject, email, display_name)
     VALUES (btrim(p_identity_issuer), btrim(p_identity_subject),
             lower(btrim(p_identity_email)), nullif(btrim(p_identity_display_name), ''))
-    ON CONFLICT (identity_issuer, identity_subject)
-    DO UPDATE SET email = EXCLUDED.email,
-                  display_name = coalesce(EXCLUDED.display_name, public.app_users.display_name),
-                  updated_at = now()
-      WHERE public.app_users.status = 'ACTIVE'
-    RETURNING id INTO new_user_id;
+    ON CONFLICT (identity_issuer, identity_subject) DO NOTHING;
+
+    SELECT app_user.id INTO new_user_id
+      FROM public.app_users app_user
+     WHERE app_user.identity_issuer = btrim(p_identity_issuer)
+       AND app_user.identity_subject = btrim(p_identity_subject)
+       AND app_user.status = 'ACTIVE';
 
     IF new_user_id IS NULL THEN
         RAISE EXCEPTION 'Authenticated account is not eligible for organization onboarding'
