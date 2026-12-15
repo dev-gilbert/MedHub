@@ -64,10 +64,10 @@ All routes below require the normal authenticated tenant context, including `X-T
 | PATCH | `/api/v1/organization/facilities/{facilityId}/departments/{departmentId}/service-points/{servicePointId}/status` | `service_point.manage` |
 | GET | `/api/v1/organization/roles?facilityId={id}` | `role.read` at requested scope |
 | GET | `/api/v1/organization/invitations?facilityId={id}` | `membership.read` at requested scope |
-| GET | `/api/v1/organization/members` | organization-scoped `membership.read`, maximum 500 members |
+| GET | `/api/v1/organization/members?facilityId={id}` | `membership.read` at organization or facility scope, maximum 500 members |
 | PATCH | `/api/v1/organization/members/{membershipId}/status` | organization-scoped `membership.manage` |
 | POST | `/api/v1/organization/invitations` | `membership.invite` + `role.manage` at granted scope |
-| DELETE | `/api/v1/organization/invitations/{invitationId}` | organization-scoped `membership.manage` |
+| DELETE | `/api/v1/organization/invitations/{invitationId}` | `membership.manage` at the invitation's organization/facility scope |
 
 Facility codes and department/service-point codes are unique within their owning scope. Codes are normalized to uppercase. Status values are `ACTIVE` or `INACTIVE`. Facility type, department type and service-point type are allow-listed by API validation and database constraints.
 
@@ -79,11 +79,11 @@ Created for the first verified OIDC identity. Organization-scoped. Includes orga
 
 ### FACILITY_ADMIN
 
-Created as a facility-scoped role template. It can administer the assigned facility, its departments and service points, and invite users within its own facility scope. It does not receive organization-wide settings, organization-wide facility creation or organization-wide membership management.
+Created as a facility-scoped role template. It can view the parent organization profile, administer the assigned facility, its departments and service points, list members in its assigned facility, and invite or revoke invitations only within that facility. Its `membership.manage` permission is facility-scoped and cannot suspend a tenant-wide membership. It does not receive organization-wide facility creation or organization-wide membership management.
 
 The first owner is automatically made a member of the initial facility. When the owner creates additional facilities, active organization-wide role holders are automatically added as facility members so their organization-wide authority can operate at the new branch. Facility-scoped users are not automatically added to unrelated facilities.
 
-Organization owners can list current members and suspend or restore eligible memberships. The operation cannot target the acting user's own membership, cannot reactivate a revoked membership, and prevents suspending the final active organization owner. Every change is audited. Additional administrators are invited through the existing invitation lifecycle. The inviter must possess every permission included in the selected role at the target scope. The invitee cannot choose or alter the role, facility or tenant during acceptance. Verified OIDC email matching and one-time token acceptance remain mandatory.
+Organization owners can list all organization members and suspend or restore eligible memberships. Facility administrators can list members attached to their assigned facility and manage only invitations within that facility; they cannot suspend a tenant-wide membership. The operation cannot target the acting user's own membership, cannot reactivate a revoked membership, and prevents suspending the final active organization owner. Every change is audited. Additional administrators are invited through the existing invitation lifecycle. The inviter must possess every permission included in the selected role at the target scope. The invitee cannot choose or alter the role, facility or tenant during acceptance. Verified OIDC email matching and one-time token acceptance remain mandatory.
 
 ## Data model
 
@@ -125,3 +125,6 @@ Manual release checks not covered by these automated tests:
 - [ ] Sign in through a freshly imported Keycloak realm in a real browser and complete TOTP enrollment.
 - [ ] Verify the production Keycloak realm enforces MFA and verified email.
 - [ ] Complete browser-based onboarding against a real configured Keycloak issuer.
+
+
+Facility administrator authorization is scope-aware in both the API and portal. The role catalog is filtered to facility-scoped roles for a facility administrator; member lists and invitation history are restricted to the selected assigned facility. The UI hides organization-wide branch creation and tenant-wide membership suspension controls for facility-only administrators. The database migration backfills the facility role template and ensures future onboarding-created templates receive the same narrow permissions.
