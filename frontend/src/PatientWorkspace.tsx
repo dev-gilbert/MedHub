@@ -16,7 +16,8 @@ type ApiCall = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
 export default function PatientWorkspace({ facilityId, call }: { facilityId: string; call: ApiCall }) {
   const [query, setQuery] = useState('');
-  const [patients, setPatients] = useState<Patient[]>([]);\n  const [duplicateCandidates, setDuplicateCandidates] = useState<Patient[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [duplicateCandidates, setDuplicateCandidates] = useState<Patient[]>([]);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
