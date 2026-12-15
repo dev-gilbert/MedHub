@@ -135,10 +135,35 @@ SPRING_PROFILES_ACTIVE=worker mvn spring-boot:run
 
 The worker profile is non-web, uses the worker database login by default and does not run Flyway. Do not set the worker credentials in the public API deployment. Once a sender adapter exists, enable both scheduler and delivery flags only in the dedicated worker deployment. The scheduler polls at a configurable fixed delay (default 5 seconds), processes at most 50 tenant IDs per poll and up to 25 deliveries per tenant batch, and isolates tenant failures so one failing tenant does not stop later tenants in the same poll. Each tenant's expired invitations and associated encrypted outbox payloads are cleaned up under that tenant's transaction context.
 
-Still outstanding: provider sender adapter and credentials, deployment manifest/process supervision, dead-letter review/replay interface, queue-age/failure/dead-letter monitoring and alerting, provider-specific idempotency and operational runbooks.
+Still outstanding: provider sender adapter and credentials, deployment manifest/process supervision, external metrics export and alerting, provider-specific idempotency and provider-specific recovery runbooks.
 
 The dispatcher is not exposed as a public API. A worker must obtain tenant IDs only through the trusted enumerator, establish and clear TenantContext for each tenant, claim bounded work with PostgreSQL SKIP LOCKED leases, perform provider I/O outside database transactions, then record delivery or retry state.
 
 Retries use bounded exponential backoff (30 seconds initially, capped at 6 hours) and a default maximum of eight attempts. Delivery is at-least-once: a provider may receive duplicate sends if a worker crashes after sending but before recording success. Use the outbox idempotency key where the provider supports it. Never log raw invitation tokens, full acceptance URLs, provider response bodies or exception messages.
 
 For key rotation, set `MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64` and `MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION` to the new active key, and retain old decryption keys in `MEDHUB_INVITATION_DELIVERY_PREVIOUS_KEYS` using semicolon-separated version=base64 entries. Remove an old key only after confirming no retained outbox ciphertext references that version. The previous-key setting must be injected through the secret manager in deployed environments.
+
+## Invitation delivery operations (Phase 1.8)
+
+The tenant-authenticated API exposes operational views under `/api/v1/operations/invitation-delivery`:
+
+- `GET /health`: queue counts (pending, processing, retry, dead-letter, delivered, cancelled), average/maximum successful delivery latency, top safe failure codes and worker heartbeat status.
+- `GET /dead-letters?limit=50`: bounded dead-letter inspection. The response deliberately excludes recipient addresses, invitation tokens, ciphertext, provider response bodies and exception messages.
+- `POST /dead-letters/{id}/replay`: requires `invitation.delivery.replay`. Replay is allowed only when the invitation remains PENDING and unexpired and encrypted payload is retained. It resets the attempt counter and queues an immediate retry.
+- `POST /{id}/cancel`: requires `invitation.delivery.cancel`. Cancellation erases encrypted payload and clears any lease. A provider call already in flight cannot be recalled; the dispatcher must still treat invitation state as authoritative before recording success.
+
+Queue inspection requires `invitation.operations.read`. Grant these permissions only to designated operational roles. Replay and cancellation are separate permissions. Every replay/cancellation attempt is appended to the tenant audit log with a safe reason code and outbox identifier, never the token or recipient.
+
+Dead-letter payloads remain AES-GCM encrypted and bound to tenant/outbox/invitation identifiers so authorized replay is possible. They are not exposed by operational endpoints. Expiry, cancellation, successful delivery and invitation acceptance erase the ciphertext. Keep encryption keys available for all retained ciphertext versions; key retirement must account for dead-letter records too.
+
+The worker writes a tenant-scoped heartbeat while processing a tenant returned by the trusted work enumerator. A heartbeat older than 30 seconds is reported as stale. This is a tenant-work heartbeat, not proof that a worker process is globally dead: when a tenant has no eligible work, no heartbeat is written for that tenant. Queue age and worker heartbeat data are available through the health endpoint; external alerting/metrics export still needs deployment integration.
+
+Suggested operational response:
+1. Inspect queue health and the safe failure-code breakdown.
+2. Review the dead-letter's invitation expiry and attempts. Do not request or expose the original token.
+3. Resolve the provider/configuration cause before replaying.
+4. Replay only while the invitation is still pending and unexpired; otherwise cancel and issue a new invitation through the normal authorized flow.
+5. Confirm the item leaves DEAD_LETTER and reaches DELIVERED or a new safe failure state.
+6. Record incident context outside sensitive payloads and verify that no recipient/token/provider response was copied into logs.
+
+Delivery remains at-least-once. A crash after provider acceptance but before the database success update can result in duplicate delivery. Provider idempotency must be implemented and tested by the eventual sender adapter. These operations do not activate a sender or enable the worker by default.
