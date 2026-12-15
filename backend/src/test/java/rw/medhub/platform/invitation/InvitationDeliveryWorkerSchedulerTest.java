@@ -17,6 +17,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,7 +54,7 @@ class InvitationDeliveryWorkerSchedulerTest {
 
         assertEquals(3, scheduler.pollOnce());
         verify(enumerator).findTenantsWithWork(20);
-        verify(operations).heartbeat("worker-test", true, null);
+        verify(operations, times(2)).heartbeat("worker-test", true, null);
         verify(dispatcher).dispatchTenantBatch(firstTenant, "worker-test", 15);
         verify(dispatcher).dispatchTenantBatch(secondTenant, "worker-test", 15);
         verify(outbox).cleanupExpired(firstTenant);
