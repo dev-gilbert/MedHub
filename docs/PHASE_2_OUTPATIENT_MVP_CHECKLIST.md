@@ -15,7 +15,8 @@
 - [x] ✓ Database constraints for core lifecycle values, observation ranges, amounts and identifier uniqueness.
 - [x] ✓ Database trigger prevents update/delete of signed or amended clinical notes.
 - [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state; PostgreSQL CI passed in run #644.
-- [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.\n- [x] ✓ V24 seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding.
+- [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.
+- [ ] ✗ V24 trigger seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding; awaiting branch-head CI.
 - [ ] ✗ V24 role-permission trigger migration must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
