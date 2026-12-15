@@ -36,6 +36,12 @@ public class OrganizationAdministrationController {
             request.district(),request.province(),request.phone(),request.email()));
     }
 
+    @PatchMapping("/facilities/{facilityId}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void facilityStatus(@PathVariable UUID facilityId, @Valid @RequestBody StatusRequest request) {
+        admin.facilityStatus(facilityId, request.status());
+    }
+
     @GetMapping("/facilities/{facilityId}/departments")
     public List<OrganizationAdministrationService.Department> departments(@PathVariable UUID facilityId) {
         return admin.departments(facilityId);
