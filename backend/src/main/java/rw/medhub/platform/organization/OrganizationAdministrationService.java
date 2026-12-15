@@ -224,8 +224,11 @@ public class OrganizationAdministrationService {
         var jwt = jwtAuth.getToken();
         String issuer = jwt.getIssuer() == null ? null : jwt.getIssuer().toString();
         String subject = jwt.getSubject();
+        // Serialize organization membership administration so two concurrent owner
+        // suspensions cannot both pass the final-owner check.
+        jdbc.queryForObject("select id from organizations where id = ? for update", UUID.class, tenant);
         String currentStatus = jdbc.queryForObject("""
-            select membership_status from tenant_memberships where tenant_id = ? and id = ?
+            select membership_status from tenant_memberships where tenant_id = ? and id = ? for update
             """, String.class, tenant, membershipId);
         if (!List.of("ACTIVE", "SUSPENDED").contains(currentStatus)) {
             throw new IllegalArgumentException("Only active or suspended memberships can be managed");
