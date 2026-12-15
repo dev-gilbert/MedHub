@@ -18,6 +18,17 @@ Create a synthetic patient in Facility A. Grant explicit Facility B access only 
 
 Use separate browser sessions/tokens for each role. Record the commit SHA, test date, tester, facility, role, request/response correlation ID and result. Never copy clinical content into test evidence.
 
+## 1A. Outpatient role templates and assignment authority
+
+1. Complete organization onboarding and verify the facility has active Receptionist, Triage Nurse, Clinician, Cashier/Billing Officer and Clinical Governance Lead templates.
+2. As organization owner, invite a clinician and a clinical governance lead using the explicit clinical/governance template appointment permissions. Confirm the owner does not receive clinical permissions merely by appointing those roles.
+3. As facility administrator, invite a receptionist and cashier. Confirm operational template assignment succeeds.
+4. As facility administrator, attempt to appoint a clinician or clinical governance lead. Confirm 403 and no invitation is created.
+5. Attempt to grant a custom role containing a permission the inviter does not hold. Confirm the permission-ceiling check rejects it.
+6. Accept invitations using verified OIDC email and verify only the stored role/facility grant is applied.
+
+Expected evidence: seeded role templates, exact role assignment, inviter authorization decision and invitation audit events.
+
 ## 2. Reception, appointments and queue
 
 1. Search by MRN, name, phone and identifier before registration. Confirm exact matches are returned.
