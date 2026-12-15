@@ -55,7 +55,7 @@ All routes below require the normal authenticated tenant context, including `X-T
 |---|---|---|
 | GET | `/api/v1/organization` | `organization.read` |
 | GET | `/api/v1/organization/facilities` | `facility.read` for each returned facility |
-| POST | `/api/v1/organization/facilities` | organization-scoped `facility.manage` |
+| POST | `/api/v1/organization/facilities` | organization-scoped `facility.manage` |\n| PATCH | `/api/v1/organization/facilities/{facilityId}/status` | `facility.manage` at the facility scope; organization must retain one active facility |
 | GET | `/api/v1/organization/facilities/{facilityId}/departments` | `department.read` |
 | POST | `/api/v1/organization/facilities/{facilityId}/departments` | `department.manage` |
 | PATCH | `/api/v1/organization/facilities/{facilityId}/departments/{departmentId}/status` | `department.manage` |
@@ -69,7 +69,7 @@ All routes below require the normal authenticated tenant context, including `X-T
 | POST | `/api/v1/organization/invitations` | `membership.invite` + `role.manage` at granted scope |
 | DELETE | `/api/v1/organization/invitations/{invitationId}` | `membership.manage` at the invitation's organization/facility scope |
 
-Facility codes and department/service-point codes are unique within their owning scope. Codes are normalized to uppercase. Status values are `ACTIVE` or `INACTIVE`. Facility type, department type and service-point type are allow-listed by API validation and database constraints.
+Facility codes and department/service-point codes are unique within their owning scope. Codes are normalized to uppercase. Facility, department and service-point status values are `ACTIVE` or `INACTIVE`. A facility cannot be deactivated if it is the organization's last active facility. Facility administrators can reactivate an inactive assigned facility, but an inactive facility cannot be used for department/service-point operations. Facility type, department type and service-point type are allow-listed by API validation and database constraints.
 
 ## Default roles
 
