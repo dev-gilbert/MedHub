@@ -33,7 +33,7 @@ public class SmtpInvitationDeliverySender implements InvitationDeliverySender {
 
     @Override
     public void send(InvitationDeliveryMessage message) {
-        String acceptanceUrl = publicBaseUrl + "/?invite="
+        String acceptanceUrl = publicBaseUrl + "/#invite="
                 + URLEncoder.encode(message.rawToken(), StandardCharsets.UTF_8);
         SimpleMailMessage mail = new SimpleMailMessage();
         mail.setFrom(from);
