@@ -589,7 +589,7 @@ public class OutpatientWorkflowService {
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
         if(!Set.of("ISSUED","PARTIALLY_PAID").contains(String.valueOf(invoice.get("status"))))
             throw new IllegalStateException("Only issued, unpaid invoices can accept payment");
-        if(!Objects.equals(invoice.get("currency"),currency(in.currency()==null?String.valueOf(invoice.get("currency")):in.getCurrency())))
+        if(!Objects.equals(invoice.get("currency"),currency(in.currency()==null?String.valueOf(invoice.get("currency")):in.currency())))
             throw new IllegalArgumentException("Payment currency must match the invoice currency");
         BigDecimal total=(BigDecimal)invoice.get("total");
         BigDecimal paid=(BigDecimal)invoice.get("amount_paid");
