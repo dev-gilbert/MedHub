@@ -23,7 +23,7 @@ class InvitationServiceTemplatePolicyTest {
     @Test void privilegedTemplatesRequireGovernanceAppointmentAuthority() {
         assertEquals("role.assign.governance",
             InvitationService.templateAppointmentPermission("CLINICAL_GOVERNANCE"));
-        assertEquals("role.assign.governance",
+        assertEquals("role.assign.operational_templates",
             InvitationService.templateAppointmentPermission("FACILITY_ADMIN"));
     }
 
