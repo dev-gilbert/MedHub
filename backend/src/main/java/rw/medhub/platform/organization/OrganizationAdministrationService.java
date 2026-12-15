@@ -223,6 +223,12 @@ public class OrganizationAdministrationService {
         var jwt = jwtAuth.getToken();
         String issuer = jwt.getIssuer() == null ? null : jwt.getIssuer().toString();
         String subject = jwt.getSubject();
+        String currentStatus = jdbc.queryForObject("""
+            select membership_status from tenant_memberships where tenant_id = ? and id = ?
+            """, String.class, tenant, membershipId);
+        if (!List.of("ACTIVE", "SUSPENDED").contains(currentStatus)) {
+            throw new IllegalArgumentException("Only active or suspended memberships can be managed");
+        }
         UUID targetUser = jdbc.queryForObject("""
             select user_id from tenant_memberships where tenant_id = ? and id = ?
             """, UUID.class, tenant, membershipId);
@@ -241,11 +247,13 @@ public class OrganizationAdministrationService {
                         on membership.tenant_id = assignment.tenant_id and membership.id = assignment.membership_id
                       join tenant_roles role
                         on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
+                      join app_users app_user on app_user.id = membership.user_id
                      where assignment.tenant_id = ?
                        and assignment.membership_id <> ?
                        and assignment.facility_id is null
                        and assignment.revoked_at is null
                        and membership.membership_status = 'ACTIVE'
+                       and app_user.status = 'ACTIVE'
                        and role.is_active = true
                        and upper(role.role_key) = 'ORGANIZATION_OWNER'
                 )
@@ -256,6 +264,7 @@ public class OrganizationAdministrationService {
                     join tenant_roles role on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
                     where assignment.tenant_id = ? and assignment.membership_id = ?
                       and assignment.facility_id is null and assignment.revoked_at is null
+                      and role.is_active = true
                       and upper(role.role_key) = 'ORGANIZATION_OWNER'
                 )
                 """, Boolean.class, tenant, membershipId);
