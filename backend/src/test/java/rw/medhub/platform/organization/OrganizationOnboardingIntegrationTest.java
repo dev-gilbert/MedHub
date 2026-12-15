@@ -163,7 +163,7 @@ class OrganizationOnboardingIntegrationTest {
         Jwt facilityAdminJwt = Jwt.withTokenValue("synthetic-facility-admin-token")
             .header("alg", "none").issuer(issuer).subject(facilityAdminSubject).build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(facilityAdminJwt));
-        assertEquals(result.organizationId(), administration.profile().id());
+        assertEquals(result.organizationId(), administration.profile(extraFacility.id()).id());
         assertEquals(1, administration.facilities().size());
         assertEquals(extraFacility.id(), administration.facilities().getFirst().id());
         assertTrue(administration.roles(extraFacility.id()).stream()
