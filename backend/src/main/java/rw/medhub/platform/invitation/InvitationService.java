@@ -52,11 +52,6 @@ public class InvitationService {
     @Transactional
     public IssuedInvitation create(String invitedEmail, UUID roleId, UUID facilityId) {
         UUID tenantId = requireTenant();
-        if (!authorization.hasPermission(null, "membership.invite")
-                || !authorization.hasPermission(null, "role.manage")) {
-            throw new SecurityException("membership.invite and role.manage permissions are required");
-        }
-
         String normalizedEmail = normalizeEmail(invitedEmail);
         if (roleId == null) {
             throw new IllegalArgumentException("An approved role is required for every invitation");
@@ -69,6 +64,11 @@ public class InvitationService {
                    and id = ?
                    and is_active = true
                 """, String.class, tenantId, roleId);
+        UUID authorizationFacilityId = "FACILITY".equals(roleScope) ? facilityId : null;
+        if (!authorization.hasPermission(authorizationFacilityId, "membership.invite")
+                || !authorization.hasPermission(authorizationFacilityId, "role.manage")) {
+            throw new SecurityException("membership.invite and role.manage permissions are required for the invitation scope");
+        }
 
         if ("ORGANIZATION".equals(roleScope) && facilityId != null) {
             throw new IllegalArgumentException("Organization-scoped roles cannot target a facility");
