@@ -201,6 +201,7 @@ public class InvitationDeliveryOutbox {
                        lease_owner = null,
                        lease_expires_at = null,
                        last_error_code = ?,
+                       failure_count = failure_count + 1,
                        updated_at = now()
                  where tenant_id = ? and id = ?
                    and status = 'PROCESSING' and lease_owner = ?
