@@ -899,9 +899,12 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> orders(UUID facilityId, UUID encounterId) {
         require(facilityId,"order.read");
         return jdbc.queryForList("""
-          select o.id,o.order_number,o.encounter_id,o.patient_id,o.service_id,s.service_code,
-            s.display_name,o.status,o.priority_code,o.clinical_indication,o.ordered_at,o.completed_at
-           from clinical_orders o join service_catalog s on s.tenant_id=o.tenant_id and s.id=o.service_id
+          select o.id,o.order_number,o.encounter_id,o.patient_id,o.service_id,v.service_code,
+            v.display_name,o.service_version_id,v.version_number,v.default_price,v.currency,v.billing_policy,
+            o.status,o.priority_code,o.clinical_indication,o.ordered_at,o.completed_at
+           from clinical_orders o join service_catalog_versions v
+             on v.tenant_id=o.tenant_id and v.facility_id=o.facility_id
+            and v.service_id=o.service_id and v.id=o.service_version_id
            join patient_facility_access pfa on pfa.tenant_id=o.tenant_id and pfa.facility_id=o.facility_id
              and pfa.patient_id=o.patient_id and pfa.access_status='ACTIVE'
           where o.tenant_id=? and o.facility_id=? and (? is null or o.encounter_id=?)
