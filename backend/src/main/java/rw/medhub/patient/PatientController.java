@@ -59,11 +59,11 @@ public class PatientController {
         patients.grantFacilityAccess(facilityId, patientId, request.targetFacilityId(), request.reason());
     }
 
-    @PostMapping("/{patientId}/facility-access/{targetFacilityId}/revoke")
+    @PostMapping("/{patientId}/facility-access/revoke")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revokeFacilityAccess(@PathVariable UUID targetFacilityId, @PathVariable UUID patientId,
+    public void revokeFacilityAccess(@PathVariable UUID facilityId, @PathVariable UUID patientId,
             @Valid @RequestBody RevokeFacilityAccessRequest request) {
-        patients.revokeFacilityAccess(targetFacilityId, patientId, request.reason());
+        patients.revokeFacilityAccess(facilityId, patientId, request.reason());
     }
 
     @ExceptionHandler(PatientService.PossibleDuplicateException.class)
