@@ -16,7 +16,7 @@ type ApiCall = <T,>(path: string, init?: RequestInit) => Promise<T>;
 
 export default function PatientWorkspace({ facilityId, call }: { facilityId: string; call: ApiCall }) {
   const [query, setQuery] = useState('');
-  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);\n  const [duplicateCandidates, setDuplicateCandidates] = useState<Patient[]>([]);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaving(true); setError(''); setMessage('');
+    setSaving(true); setError(''); setMessage(''); setDuplicateCandidates([]);
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const payload = Object.fromEntries(form.entries());
@@ -50,7 +50,16 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
       setMessage(`Patient registered. Medical record number: ${created.medicalRecordNumber}`);
       formElement.reset();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Patient registration failed. Review possible duplicates before retrying.');
+      const detail = e instanceof Error ? e.message : '';
+      try {
+        const parsed = JSON.parse(detail) as { code?: string; message?: string; candidates?: Patient[] };
+        if (parsed.code === 'POSSIBLE_DUPLICATES_REQUIRE_REVIEW') {
+          setDuplicateCandidates(parsed.candidates ?? []);
+          setError(parsed.message ?? 'Potential duplicate records require human review.');
+        } else setError(detail || 'Patient registration failed.');
+      } catch {
+        setError(detail || 'Patient registration failed. Review possible duplicates before retrying.');
+      }
     } finally { setSaving(false); }
   }
 
@@ -88,6 +97,14 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
     </div>
     {message && <p className="notice" role="status">{message}</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    {duplicateCandidates.length > 0 && <section className="panel">
+      <p className="eyebrow">Duplicate review required</p><h2>Potential existing matches</h2>
+      <p className="lead">Do not register another record until an authorized records officer has reviewed these candidates. If one is the same person, continue with that existing record.</p>
+      <div className="list">{duplicateCandidates.map(candidate => <article className="list-row" key={candidate.id}>
+        <div className="split-heading"><strong>{candidate.familyName}, {candidate.givenName} {candidate.middleName ?? ''}</strong><span>{candidate.medicalRecordNumber}</span></div>
+        <small>{candidate.dateOfBirth ?? 'Date of birth not recorded'} · {candidate.phone ?? 'No phone'}</small>
+      </article>)}</div>
+    </section>}
     <section className="panel">
       <div className="split-heading"><div><p className="eyebrow">Facility patient index</p><h2>Search results</h2></div><span>{patients.length} records</span></div>
       {patients.length === 0 ? <p className="lead">Search for an existing patient to begin.</p> : <div className="list">
