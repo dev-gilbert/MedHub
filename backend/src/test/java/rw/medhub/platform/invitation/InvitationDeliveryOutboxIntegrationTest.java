@@ -155,7 +155,14 @@ class InvitationDeliveryOutboxIntegrationTest {
                          where tenant_id = ? and id = ?
                         """, tenantId, deadLetterOutboxId[0]);
                 assertEquals("DEAD_LETTER", deadLetter.get("status"));
-                assertEquals(0, ((Number) deadLetter.get("payload_size")).intValue());
+                assertTrue(((Number) deadLetter.get("payload_size")).intValue() > 0);
+                byte[] retainedCiphertext = (byte[]) jdbcTemplate.queryForObject(
+                        "select payload_ciphertext from invitation_delivery_outbox where tenant_id = ? and id = ?",
+                        byte[].class, tenantId, deadLetterOutboxId[0]);
+                assertEquals(secondToken, outbox.decryptToken(tenantId, deadLetterOutboxId[0],
+                        deadLetterInvitationId[0], retainedCiphertext,
+                        jdbcTemplate.queryForObject("select encryption_key_version from invitation_delivery_outbox where tenant_id = ? and id = ?",
+                                String.class, tenantId, deadLetterOutboxId[0])));
             });
         } finally {
             transactions.executeWithoutResult(status -> {
