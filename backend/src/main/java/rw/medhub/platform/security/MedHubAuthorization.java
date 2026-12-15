@@ -79,7 +79,7 @@ public class MedHubAuthorization {
                         and facility_membership.membership_id = membership.id
                   )
                   and (
-                      ? in ('facility.read', 'facility.manage')
+                      ? in ('facility.read', 'facility.manage', 'organization.read', 'role.read', 'membership.read', 'membership.manage')
                       or exists (
                           select 1 from facilities facility
                            where facility.tenant_id = assignment.tenant_id
