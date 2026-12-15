@@ -1,6 +1,6 @@
 -- Phase 1.9: trusted organization onboarding and facility configuration.
--- The API runtime may execute the onboarding capability, but cannot write the
--- global organization/identity bootstrap tables directly outside the function.
+-- The onboarding API uses a narrowly scoped database capability owned by a
+-- non-login role. The public API must not expose generic organization writes.
 
 ALTER TABLE organizations
     ADD COLUMN registration_number VARCHAR(100),
@@ -255,7 +255,7 @@ BEGIN
         'role.read', 'role.manage',
         'department.read', 'department.manage',
         'service_point.read', 'service_point.manage'
-      ]::TEXT[]) AS permission_key;
+      ]::TEXT[]) AS granted(permission_key);
 
     INSERT INTO public.membership_role_assignments (
         tenant_id, membership_id, role_id, facility_id
