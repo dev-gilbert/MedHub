@@ -167,4 +167,8 @@ Suggested operational response:
 6. Record incident context outside sensitive payloads and verify that no recipient/token/provider response was copied into logs.
 
 Delivery remains at-least-once. A crash after provider acceptance but before the database success update can result in duplicate delivery. Provider idempotency must be implemented and tested by the eventual sender adapter. These operations do not activate a sender or enable the worker by default.
-\n\n## Keycloak and administrator email\n\nThe frontend uses the Keycloak browser client with Authorization Code + PKCE S256. It does not contain a client secret or use the password grant. The local SMTP invitation adapter is worker-only and disabled by default. See docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md for provider configuration and production security gates.\n
+
+
+## Keycloak and administrator email
+
+The frontend uses the Keycloak browser client with Authorization Code + PKCE S256. It does not contain a client secret or use the password grant. The local SMTP invitation adapter is worker-only and disabled by default. See docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md for provider configuration and production security gates.
