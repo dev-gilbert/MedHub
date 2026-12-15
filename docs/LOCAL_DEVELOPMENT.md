@@ -97,8 +97,8 @@ npm run build
 
 ## Important limitations
 - This is an engineering scaffold, not a usable or production-ready HIMS.
-- Keycloak is included for local development. Production must use a separately hardened Keycloak realm with HTTPS issuer, exact redirect URIs, API audience, verified email, enforced MFA, brute-force protection, backup/restore and restricted administration. Without a configured OIDC issuer, protected API routes fail closed.
-- Tenant selection is checked against active membership and transaction-local PostgreSQL RLS context is applied by the custom transaction manager. Database-backed role/permission checks and append-only audit foundations exist; protected administration endpoints and broader clinical authorization tests remain outstanding.
+- Keycloak is included for local development. The local Keycloak realm configures TOTP policy and requires new users to enroll an authenticator. Production must use a separately hardened Keycloak realm with HTTPS issuer, exact redirect URIs, API audience, verified email, enforced MFA, brute-force protection, backup/restore and restricted administration. Without a configured OIDC issuer, protected API routes fail closed.
+- Tenant selection is checked against active membership and transaction-local PostgreSQL RLS context is applied by the custom transaction manager. Database-backed role/permission checks, organization/facility administration endpoints and append-only audit foundations exist. Facility-scope and cross-tenant integration tests cover the current platform authorization boundary; broader clinical authorization tests belong to later clinical modules.
 - Invitation acceptance requires a real OIDC issuer, a verified email claim and a one-time token. The API runtime role resolves token hashes through a narrowly scoped function and cannot directly read the private capability or rate-limit tables.
 - Configure `MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET` with a random secret of at least 32 characters outside local development. Rotate it through the deployment secret manager. The example fallback is for local development only.
 - The acceptance endpoint rate-limits by HMAC-fingerprinted remote IP and token hash (defaults: 30 attempts per IP and 5 per token per 15 minutes). `HttpServletRequest.getRemoteAddr()` is used; do not blindly trust caller-supplied forwarding headers. Configure an ingress/WAF rate limit and a trusted-proxy strategy for deployments behind a reverse proxy.
@@ -124,7 +124,7 @@ The trusted tenant enumerator is a database function executable only by `medhub_
 
 Run the worker as a separate process/deployment using the same application artifact but a distinct database connection identity. Set `DATABASE_USERNAME=medhub_worker` and `DATABASE_PASSWORD` from the worker secret store. Do not use these credentials in the public API deployment. The worker database role is intentionally limited to invitation/outbox tables and the tenant-enumeration function.
 
-The worker runtime now includes a non-web Spring profile, a disabled-by-default polling scheduler, bounded tenant polling and per-tenant expiry cleanup. The worker profile automatically selects the `medhub_worker` database credentials and disables Flyway, so the worker cannot run schema migrations. Scheduling requires both `MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED=true` and `MEDHUB_INVITATION_DELIVERY_ENABLED=true`; the dispatcher also requires a real `InvitationDeliverySender` adapter, which is not yet included. Keep both settings false until a provider adapter, production secrets and the worker deployment have been reviewed.
+The worker runtime now includes a non-web Spring profile, a disabled-by-default polling scheduler, bounded tenant polling and per-tenant expiry cleanup. The worker profile automatically selects the `medhub_worker` database credentials and disables Flyway, so the worker cannot run schema migrations. Scheduling requires both `MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED=true` and `MEDHUB_INVITATION_DELIVERY_ENABLED=true`; the worker includes an SMTP `InvitationDeliverySender` adapter. SMTP credentials and a verified sender must be configured before enabling it. Keep both settings false until a provider adapter, production secrets and the worker deployment have been reviewed.
 
 To start the isolated worker process for local diagnostics (polling remains disabled):
 
@@ -135,7 +135,7 @@ SPRING_PROFILES_ACTIVE=worker mvn spring-boot:run
 
 The worker profile is non-web, uses the worker database login by default and does not run Flyway. Do not set the worker credentials in the public API deployment. Once a sender adapter exists, enable both scheduler and delivery flags only in the dedicated worker deployment. The scheduler polls at a configurable fixed delay (default 5 seconds), processes at most 50 tenant IDs per poll and up to 25 deliveries per tenant batch, and isolates tenant failures so one failing tenant does not stop later tenants in the same poll. Each tenant's expired invitations and associated encrypted outbox payloads are cleaned up under that tenant's transaction context.
 
-Still outstanding: provider sender adapter and credentials, deployment manifest/process supervision, external metrics export and alerting, provider-specific idempotency and provider-specific recovery runbooks.
+Still outstanding: production SMTP credentials and sender verification, production worker supervision, alert rules/receivers, distributed trace export, provider-specific idempotency and provider-specific recovery runbooks.
 
 The dispatcher is not exposed as a public API. A worker must obtain tenant IDs only through the trusted enumerator, establish and clear TenantContext for each tenant, claim bounded work with PostgreSQL SKIP LOCKED leases, perform provider I/O outside database transactions, then record delivery or retry state.
 
@@ -172,3 +172,10 @@ Delivery remains at-least-once. A crash after provider acceptance but before the
 ## Keycloak and administrator email
 
 The frontend uses the Keycloak browser client with Authorization Code + PKCE S256. It does not contain a client secret or use the password grant. The local SMTP invitation adapter is worker-only and disabled by default. See docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md for provider configuration and production security gates.
+
+
+## Platform observability baseline
+
+The API serves its public REST API on port 8080 and its management listener on port 9090. The management listener binds to 127.0.0.1 by default for local development. It exposes health/readiness/liveness and Prometheus metrics. In production Compose, the management listener binds to the container network only and is not routed through public Nginx ingress.
+
+Run the optional Prometheus scraper with `docker compose -f compose.production.yml --profile observability up -d prometheus`. Prometheus binds to 127.0.0.1:9091 on the host by default. See `infra/observability/README.md`. Spring Boot emits structured Logstash JSON console logs. Central log retention, alert rules/receivers, distributed tracing export and on-call ownership remain deployment responsibilities.
