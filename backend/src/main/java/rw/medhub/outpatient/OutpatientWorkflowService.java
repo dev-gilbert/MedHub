@@ -861,6 +861,107 @@ public class OutpatientWorkflowService {
     }
 
     @Transactional
+    public RefundResult refundPayment(UUID facilityId,UUID paymentId,RefundInput in) {
+        require(facilityId,"payment.reverse");
+        if(in.amount()==null||in.amount().signum()<=0||in.amount().scale()>2||
+          !StringUtils.hasText(in.reason())||in.reason().trim().length()<5||
+          !StringUtils.hasText(in.idempotencyKey())||in.idempotencyKey().length()>120)
+            throw new IllegalArgumentException("Refund requires a positive amount, reason and idempotency key");
+        UUID tenant=tenant();
+        List<Map<String,Object>> existing=jdbc.queryForList("""
+          select r.id,r.invoice_id,r.payment_id,r.amount,r.refund_number,rr.receipt_number
+            from payment_refunds r left join payment_refund_receipts rr
+              on rr.tenant_id=r.tenant_id and rr.refund_id=r.id
+           where r.tenant_id=? and r.idempotency_key=?
+          """,tenant,in.idempotencyKey().trim());
+        if(!existing.isEmpty()) {
+            Map<String,Object> old=existing.get(0);
+            if(!Objects.equals(old.get("payment_id"),paymentId)||
+              ((BigDecimal)old.get("amount")).compareTo(in.amount())!=0)
+                throw new IllegalStateException("Refund idempotency key was already used for a different operation");
+            return new RefundResult((UUID)old.get("id"),String.valueOf(old.get("refund_number")),
+              old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
+        }
+        Map<String,Object> payment=jdbc.queryForMap("""
+          select id,invoice_id,amount,currency,status from payments
+           where tenant_id=? and facility_id=? and id=? for update
+          """,tenant,facilityId,paymentId);
+        if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only a posted payment can be refunded");
+        Map<String,Object> invoice=lockRow("invoices",facilityId,(UUID)payment.get("invoice_id"));
+        if(!Objects.equals(invoice.get("currency"),currency(in.currency()==null?String.valueOf(payment.get("currency")):in.currency())))
+            throw new IllegalArgumentException("Refund currency must match the original payment");
+        BigDecimal original=(BigDecimal)payment.get("amount");
+        BigDecimal refunded=jdbc.queryForObject("select coalesce(sum(amount),0) from payment_refunds where tenant_id=? and payment_id=?",
+            BigDecimal.class,tenant,paymentId);
+        if(in.amount().compareTo(original.subtract(refunded))>0)
+            throw new IllegalArgumentException("Refund exceeds the unrefunded payment amount");
+        UUID actor=actor();
+        String refundNumber=nextNumber(facilityId,"RFD");
+        UUID refund=jdbc.queryForObject("""
+          insert into payment_refunds(tenant_id,facility_id,invoice_id,payment_id,refund_number,
+            amount,currency,reason,external_reference,idempotency_key,refunded_by)
+          values(?,?,?,?,?,?,?,?,?,?,?) returning id
+          """,UUID.class,tenant,facilityId,payment.get("invoice_id"),paymentId,refundNumber,
+          in.amount().setScale(2,RoundingMode.UNNECESSARY),payment.get("currency"),in.reason().trim(),
+          clean(in.externalReference()),in.idempotencyKey().trim(),actor);
+        BigDecimal refundedAfter=refunded.add(in.amount()).setScale(2,RoundingMode.HALF_UP);
+        if(refundedAfter.compareTo(original)==0) {
+            jdbc.update("""
+              update payments set status='REFUNDED',reversal_reason=?,reversed_by=?,reversed_at=now()
+               where tenant_id=? and facility_id=? and id=? and status='POSTED'
+              """,in.reason().trim(),actor,tenant,facilityId,paymentId);
+        }
+        BigDecimal collections=jdbc.queryForObject("""
+          select coalesce(sum(amount),0) from payments
+           where tenant_id=? and facility_id=? and invoice_id=? and status in ('POSTED','REFUNDED')
+          """,BigDecimal.class,tenant,facilityId,payment.get("invoice_id"));
+        BigDecimal totalRefunds=jdbc.queryForObject("""
+          select coalesce(sum(amount),0) from payment_refunds
+           where tenant_id=? and facility_id=? and invoice_id=?
+          """,BigDecimal.class,tenant,facilityId,payment.get("invoice_id"));
+        BigDecimal netPaid=collections.subtract(totalRefunds).setScale(2,RoundingMode.HALF_UP);
+        BigDecimal invoiceTotal=(BigDecimal)invoice.get("total");
+        String invoiceStatus=netPaid.signum()==0?"ISSUED":netPaid.compareTo(invoiceTotal)>=0?"PAID":"PARTIALLY_PAID";
+        jdbc.update("update invoices set amount_paid=?,status=?,updated_at=now() where tenant_id=? and facility_id=? and id=?",
+            netPaid,invoiceStatus,tenant,facilityId,payment.get("invoice_id"));
+        String receiptNumber=nextNumber(facilityId,"RFR");
+        jdbc.update("""
+          insert into payment_refund_receipts(tenant_id,facility_id,refund_id,receipt_number,issued_by,receipt_snapshot)
+          values(?,?,?,?,?,jsonb_build_object('invoice_number',?,'payment_number',?,'refund_number',?,
+            'amount',?,'currency',?,'reason',?))
+          """,tenant,facilityId,refund,receiptNumber,actor,invoice.get("invoice_number"),
+          payment.get("payment_number"),refundNumber,in.amount(),payment.get("currency"),in.reason().trim());
+        audit.record("payment.refunded","payment_refund",refund.toString(),AuditEventService.Outcome.SUCCESS,
+          "REFUND_REASON_RECORDED",null,facilityId,Map.of("amount",in.amount(),"currency",payment.get("currency")));
+        return new RefundResult(refund,refundNumber,receiptNumber,false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> paymentRefunds(UUID facilityId,UUID paymentId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForList("""
+          select r.id,r.refund_number,r.amount,r.currency,r.reason,r.external_reference,r.refunded_at,
+            rr.receipt_number
+           from payment_refunds r left join payment_refund_receipts rr
+             on rr.tenant_id=r.tenant_id and rr.facility_id=r.facility_id and rr.refund_id=r.id
+          where r.tenant_id=? and r.facility_id=? and r.payment_id=? order by r.refunded_at
+          """,tenant(),facilityId,paymentId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String,Object> refundReceipt(UUID facilityId,UUID refundId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForMap("""
+          select r.receipt_number,r.issued_at,r.receipt_snapshot,p.payment_number,
+            f.refund_number,f.amount,f.currency,f.reason,f.external_reference,f.refunded_at
+           from payment_refund_receipts r join payment_refunds f
+             on f.tenant_id=r.tenant_id and f.facility_id=r.facility_id and f.id=r.refund_id
+           join payments p on p.tenant_id=f.tenant_id and p.facility_id=f.facility_id and p.id=f.payment_id
+          where r.tenant_id=? and r.facility_id=? and f.id=?
+          """,tenant(),facilityId,refundId);
+    }
+
+    @Transactional
     public void reversePayment(UUID facilityId, UUID paymentId, PaymentReversal in) {
         require(facilityId,"payment.reverse");
         if(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5) throw new IllegalArgumentException("A reversal/refund reason is required");
@@ -1130,7 +1231,7 @@ public class OutpatientWorkflowService {
     }
 
     private Map<String,Object> lockRow(String table, UUID facilityId, UUID id) {
-        if(!Set.of("appointments","queue_tickets","encounters","encounter_notes","clinical_orders","invoices","follow_up_tasks").contains(table))
+        if(!Set.of("appointments","queue_tickets","encounters","encounter_notes","clinical_orders","invoices","follow_up_tasks","payments").contains(table))
             throw new IllegalArgumentException("Unsupported resource");
         return jdbc.queryForMap("select * from "+table+" where tenant_id=? and facility_id=? and id=? for update",
             tenant(),facilityId,id);
@@ -1254,6 +1355,8 @@ public class OutpatientWorkflowService {
     public record InvoiceInput(UUID patientId,UUID encounterId,String billingPolicy,List<InvoiceLineInput> lines) {}
     public record PaymentInput(BigDecimal amount,String currency,String method,String externalReference,String idempotencyKey) {}
     public record PaymentReversal(String status,String reason) {}
+    public record RefundInput(BigDecimal amount,String currency,String reason,String externalReference,String idempotencyKey) {}
+    public record RefundResult(UUID refundId,String refundNumber,String receiptNumber,boolean replayed) {}
     public record FollowUpInput(UUID patientId,UUID encounterId,OffsetDateTime dueAt,String taskType,
       String instructions,UUID assignedTo) {}
     public record FollowUpTransition(String status,String note) {}
