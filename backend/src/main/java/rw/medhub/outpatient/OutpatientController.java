@@ -279,7 +279,7 @@ public class OutpatientController {
 
     public record CatalogRequest(@NotBlank @Size(max=60) String serviceCode,@NotBlank @Size(max=180) String displayName,
       @Size(max=4000) String description,@NotBlank String category,@NotNull @DecimalMin("0.00") BigDecimal defaultPrice,
-      @Pattern(regexp="^[A-Za-z]{3}$") String currency,@NotBlank String billingPolicy,UUID departmentId,boolean requiresOrder,
+      @Pattern(regexp="^[A-Za-z]{3}$") String currency,String billingPolicy,UUID departmentId,boolean requiresOrder,
       @Size(max=2000) String changeReason) {
         OutpatientWorkflowService.CatalogInput toInput(){return new OutpatientWorkflowService.CatalogInput(
           departmentId,serviceCode,displayName,description,category,defaultPrice,currency,billingPolicy,requiresOrder,changeReason);}
