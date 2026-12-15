@@ -154,6 +154,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
       <label>Price<input name="defaultPrice" type="number" min="0" step="0.01" defaultValue={Number(s.default_price)} required/></label>
       <label>Billing policy<select name="billingPolicy" defaultValue={s.billing_policy}><option>PREPAID</option><option>POSTPAID</option></select></label>
       <label>Department<select name="departmentId"><option value="">None</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <label>Change reason<input name="changeReason" minLength={5} required placeholder="Why is the tariff/service being changed?"/></label>
       <button className="primary">Save service</button>
      </form></details>
     </article>)}</div>
