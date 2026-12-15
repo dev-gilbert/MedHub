@@ -176,6 +176,16 @@ public class InvitationAcceptanceService {
                     values (?, ?, ?)
                     on conflict (tenant_id, facility_id, membership_id) do nothing
                     """, invitation.tenantId(), invitation.facilityId(), membershipId);
+        } else if ("ORGANIZATION".equals(roleScope)) {
+            // Organization-wide administrators must be facility members wherever
+            // their organization-wide permissions are expected to apply.
+            jdbcTemplate.update("""
+                    insert into facility_memberships (tenant_id, facility_id, membership_id)
+                    select tenant_id, id, ?
+                      from facilities
+                     where tenant_id = ? and status = 'ACTIVE'
+                    on conflict (tenant_id, facility_id, membership_id) do nothing
+                    """, membershipId, invitation.tenantId());
         }
 
         jdbcTemplate.update("""
