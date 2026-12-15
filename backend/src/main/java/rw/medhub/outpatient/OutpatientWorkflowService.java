@@ -1060,6 +1060,24 @@ public class OutpatientWorkflowService {
           """,tenant(),facilityId,patientId,patientId);
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> invoiceLines(UUID facilityId,UUID invoiceId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForList("""
+          select l.id,l.service_id,l.service_version_id,v.version_number,v.service_code,
+            l.order_id,l.description,l.quantity,l.unit_price,l.line_total,
+            l.price_override_reason,l.price_overridden_by
+           from invoice_lines l join invoices i
+             on i.tenant_id=l.tenant_id and i.facility_id=? and i.id=l.invoice_id
+           join patient_facility_access pfa on pfa.tenant_id=i.tenant_id and pfa.facility_id=i.facility_id
+             and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
+           left join service_catalog_versions v on v.tenant_id=l.tenant_id
+             and v.service_id=l.service_id and v.id=l.service_version_id
+          where l.tenant_id=? and l.invoice_id=?
+          order by l.created_at,l.id
+          """,facilityId,tenant(),invoiceId);
+    }
+
     @Transactional
     public PaymentResult collectPayment(UUID facilityId, UUID invoiceId, PaymentInput in) {
         require(facilityId,"payment.collect");
