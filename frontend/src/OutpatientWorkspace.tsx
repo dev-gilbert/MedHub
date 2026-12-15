@@ -13,7 +13,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  const [servicePoint,setServicePoint]=useState(points[0]?.id??""),[encounters,setEncounters]=useState<Row[]>([]),[encounterId,setEncounterId]=useState("");
  const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState(''),[policy,setPolicy]=useState<Row|null>(null);
  const [report,setReport]=useState<unknown>(null),[reconciliation,setReconciliation]=useState<unknown>(null),[draftNote,setDraftNote]=useState("");
- const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt]=useState<Row|null>(null),[availableSlots,setAvailableSlots]=useState<Row[]>([]);
+ const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt]=useState<Row|null>(null),[refunds,setRefunds]=useState<Row[]>([]),[selectedPaymentId,setSelectedPaymentId]=useState(''),[refundReceipt,setRefundReceipt]=useState<Row|null>(null),[availableSlots,setAvailableSlots]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{
   setBusy(true);setError("");
@@ -47,6 +47,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  async function loadClinicalRecords(){if(!encounterId)return;const [n,d]=await Promise.all([call<Row[]>(base+"/encounters/"+encounterId+"/notes"),call<Row[]>(base+"/encounters/"+encounterId+"/diagnoses")]);setNotes(n);setDiagnoses(d);}
  async function loadTriage(){setTriageRows(await call<Row[]>(base+"/triage?patientId="+patientId));}
  async function loadInvoicePayments(id:string){setSelectedInvoiceId(id);setInvoicePayments(await call<Row[]>(base+"/invoices/"+id+"/payments"));}
+ async function loadPaymentRefunds(id:string){setSelectedPaymentId(id);setRefunds(await call<Row[]>(base+"/payments/"+id+"/refunds"));}
  async function transition(path:string,status:string,reason?:string){
   try{setBusy(true);await call(path,{method:"PATCH",body:JSON.stringify({status,reason})});await load();setMessage("Workflow status updated.");}
   catch(x){setError(x instanceof Error?x.message:"State transition failed.");}finally{setBusy(false);}
@@ -176,9 +177,15 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
     </form>}
    </article>)}</div>
    {invoicePayments.map(p=><article className="list-row" key={String(p.id)}><strong>{String(p.payment_number)} · {String(p.status)}</strong><small>{String(p.currency)} {String(p.amount)} · {String(p.method)} · {String(p.receipt_number??"No receipt")}</small><button className="quiet" onClick={async()=>{try{setReceipt(await call<Row>(base+"/payments/"+p.id+"/receipt"));}catch(e){setError(String(e));}}}>View receipt</button>
+     {p.status==="POSTED"&&<form className="stack" onSubmit={e=>run(e,async d=>{const r=await call<Row>(base+"/payments/"+p.id+"/refunds",{method:"POST",body:JSON.stringify({amount:Number(d.get("amount")),currency:p.currency,reason:d.get("reason"),externalReference:d.get("externalReference")||null,idempotencyKey:crypto.randomUUID()})});setMessage("Refund "+String(r.refundNumber)+" recorded. Refund receipt "+String(r.receiptNumber));await loadPaymentRefunds(String(p.id));})}>
+      <label>Refund amount<input name="amount" type="number" min="0.01" max={Math.max(0,Number(p.amount)-Number(p.refunded_amount??0))} step="0.01" required/></label><label>Reason<textarea name="reason" minLength={5} required/></label><label>External refund reference<input name="externalReference" maxLength={160}/></label><button className="quiet">Record partial/full refund</button>
+     </form>}
+     <button className="quiet" onClick={()=>void loadPaymentRefunds(String(p.id))}>Refund history</button>
      {p.status==="POSTED"&&<form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/payments/"+p.id+"/reverse",{method:"POST",body:JSON.stringify({status:d.get("status"),reason:d.get("reason")})});await loadInvoicePayments(selectedInvoiceId);})}>
       <label>Reversal type<select name="status"><option>REVERSED</option><option>REFUNDED</option></select></label><label>Reason<textarea name="reason" required minLength={5}/></label><button className="quiet">Reverse / refund payment</button>
      </form>}</article>)}
+   {refunds.length>0&&<section className="panel"><h4>Refund history · {selectedPaymentId}</h4>{refunds.map(r=><article className="list-row" key={String(r.id)}><strong>{String(r.refund_number)} · {String(r.currency)} {String(r.amount)}</strong><small>{String(r.reason)} · {String(r.refunded_at)} · {String(r.receipt_number)}</small><button className="quiet" onClick={async()=>{try{setRefundReceipt(await call<Row>(base+"/refunds/"+r.id+"/receipt"));}catch(e){setError(String(e));}}}>View refund receipt</button></article>)}</section>}
+   {refundReceipt&&<section className="panel receipt-print"><div className="split-heading"><h4>Refund receipt {String(refundReceipt.receipt_number)}</h4><button className="quiet" onClick={()=>window.print()}>Print refund receipt</button></div><p>Original payment: {String(refundReceipt.payment_number)}</p><p>Refund: {String(refundReceipt.refund_number)}</p><p>Amount: {String(refundReceipt.currency)} {String(refundReceipt.amount)}</p><p>Reason: {String(refundReceipt.reason)}</p><pre>{JSON.stringify(refundReceipt.receipt_snapshot,null,2)}</pre></section>}
    {receipt&&<section className="panel receipt-print"><div className="split-heading"><div><p className="eyebrow">Payment receipt</p><h4>{String(receipt.receipt_number??"Receipt")}</h4></div><button className="quiet" onClick={()=>window.print()}>Print receipt</button></div>
     <p><strong>Invoice:</strong> {String(receipt.invoice_number)}</p><p><strong>Payment:</strong> {String(receipt.payment_number)}</p>
     <p><strong>Amount:</strong> {String(receipt.currency)} {String(receipt.amount)}</p><p><strong>Method:</strong> {String(receipt.method)}</p>
