@@ -1066,8 +1066,8 @@ public class OutpatientWorkflowService {
               day.isBefore(LocalDate.parse(String.valueOf(schedule.get("effective_from"))))||
               (schedule.get("effective_until")!=null&&day.isAfter(LocalDate.parse(String.valueOf(schedule.get("effective_until"))))))
                 throw new IllegalArgumentException("Appointment is outside the schedule's effective day");
-            LocalTime start=((java.sql.Time)schedule.get("starts_at")).toLocalTime();
-            LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
+            LocalTime start=LocalTime.parse(String.valueOf(schedule.get("starts_at")));
+            LocalTime end=LocalTime.parse(String.valueOf(schedule.get("ends_at")));
             LocalTime slotStart=local.toLocalTime();
             LocalDateTime localEnd=in.endsAt().atZoneSameInstant(zone).toLocalDateTime();
             int slotMinutes=((Number)schedule.get("slot_minutes")).intValue();
