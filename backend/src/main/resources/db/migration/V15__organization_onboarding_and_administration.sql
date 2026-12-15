@@ -237,7 +237,7 @@ BEGIN
         'role.read', 'role.manage', 'audit.read',
         'department.read', 'department.manage',
         'service_point.read', 'service_point.manage'
-      ]::TEXT[]) AS permission_key;
+      ]::TEXT[]) AS granted(permission_key);
 
     INSERT INTO public.tenant_roles (
         tenant_id, role_key, display_name, description, scope, is_system_template, is_active
