@@ -398,11 +398,14 @@ public class OutpatientWorkflowService {
                 jdbc.update("""
                   update appointments set status='CANCELLED',cancellation_reason=?,updated_at=now()
                    where tenant_id=? and facility_id=? and id=?
-                  """,target.equals("LEFT")?"PATIENT_LEFT_QUEUE":"QUEUE_CANCELLED",tenant,facilityId,appointment);
+                  """,in.reason().trim(),tenant,facilityId,appointment);
             }
         }
         audit.record("queue."+target.toLowerCase(Locale.ROOT),"queue_ticket",ticketId.toString(),
-            AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("from",current,"to",target));
+            AuditEventService.Outcome.SUCCESS,Set.of("CANCELLED","LEFT").contains(target)?"REASON_RECORDED":null,null,facilityId,
+            Set.of("CANCELLED","LEFT").contains(target)
+                ?Map.of("from",current,"to",target,"reason",in.reason().trim())
+                :Map.of("from",current,"to",target));
     }
 
     @Transactional
@@ -882,6 +885,7 @@ public class OutpatientWorkflowService {
                 old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
         }
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        requirePatientAccess(facilityId,(UUID)invoice.get("patient_id"));
         if(!Set.of("ISSUED","PARTIALLY_PAID").contains(String.valueOf(invoice.get("status"))))
             throw new IllegalStateException("Only issued, unpaid invoices can accept payment");
         if(!Objects.equals(invoice.get("currency"),currency(in.currency()==null?String.valueOf(invoice.get("currency")):in.currency())))
@@ -959,6 +963,7 @@ public class OutpatientWorkflowService {
           """,tenant,facilityId,paymentId);
         if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only a posted payment can be refunded");
         Map<String,Object> invoice=lockRow("invoices",facilityId,(UUID)payment.get("invoice_id"));
+        requirePatientAccess(facilityId,(UUID)invoice.get("patient_id"));
         if(!Objects.equals(invoice.get("currency"),currency(in.currency()==null?String.valueOf(payment.get("currency")):in.currency())))
             throw new IllegalArgumentException("Refund currency must match the original payment");
         BigDecimal original=(BigDecimal)payment.get("amount");
@@ -1052,6 +1057,7 @@ public class OutpatientWorkflowService {
           """,target,in.reason().trim(),actor(),tenant(),facilityId,paymentId);
         UUID invoiceId=(UUID)payment.get("invoice_id");
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        requirePatientAccess(facilityId,(UUID)invoice.get("patient_id"));
         BigDecimal remaining=jdbc.queryForObject("""
           select coalesce(sum(amount),0) from payments
            where tenant_id=? and facility_id=? and invoice_id=? and status in ('POSTED','REFUNDED')
@@ -1077,6 +1083,8 @@ public class OutpatientWorkflowService {
            from payment_receipts r join payments p
              on p.tenant_id=r.tenant_id and p.facility_id=r.facility_id and p.id=r.payment_id
            join invoices i on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.id=p.invoice_id
+          join patient_facility_access pfa on pfa.tenant_id=i.tenant_id and pfa.facility_id=i.facility_id
+            and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
           where r.tenant_id=? and r.facility_id=? and p.id=?
           """,tenant(),facilityId,paymentId);
     }
