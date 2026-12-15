@@ -33,7 +33,8 @@ The product is intended for commercial use by multiple independent healthcare or
 | [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |
 | [Phase 2 outpatient MVP](docs/PHASE_2_OUTPATIENT_MVP.md) | Module contracts, workflows, ownership, state, security and exit gates |
 | [Phase 2 checklist](docs/PHASE_2_OUTPATIENT_MVP_CHECKLIST.md) | Implementation status and remaining outpatient release gates |
-| [Phase 2 UAT](docs/PHASE_2_OUTPATIENT_UAT.md) | Synthetic end-to-end test protocol, reconciliation and sign-off |\n| [Phase 2 metric dictionary](docs/PHASE_2_METRIC_DICTIONARY.md) | Operational and financial metric definitions, date bases and interpretation |
+| [Phase 2 UAT](docs/PHASE_2_OUTPATIENT_UAT.md) | Synthetic end-to-end test protocol, reconciliation and sign-off |
+| [Phase 2 metric dictionary](docs/PHASE_2_METRIC_DICTIONARY.md) | Operational and financial metric definitions, date bases and interpretation |
 | [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
