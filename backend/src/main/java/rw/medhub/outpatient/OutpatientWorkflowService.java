@@ -1013,19 +1013,27 @@ public class OutpatientWorkflowService {
             coalesce(sum(i.total) filter(where i.status not in ('VOID','DRAFT')),0) as invoiced_total,
             coalesce(sum(i.amount_paid) filter(where i.status not in ('VOID','DRAFT')),0) as invoice_paid_total,
             (select coalesce(sum(p.amount),0) from payments p where p.tenant_id=?
-              and p.facility_id=? and p.status='POSTED' and p.received_at>=? and p.received_at<?)
-              as posted_payment_total
+              and p.facility_id=? and p.status in ('POSTED','REFUNDED') and p.received_at>=? and p.received_at<?)
+              as posted_collection_total,
+            (select coalesce(sum(r.amount),0) from payment_refunds r where r.tenant_id=?
+              and r.facility_id=? and r.refunded_at>=? and r.refunded_at<?) as refund_total
            from invoices i where i.tenant_id=? and i.facility_id=?
              and i.created_at>=? and i.created_at<?
-          """,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
+          """,tenant(),facilityId,from,to,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
+        totals.put("net_cash_received",((BigDecimal)totals.get("posted_collection_total")).subtract((BigDecimal)totals.get("refund_total")));
         List<Map<String,Object>> discrepancies=jdbc.queryForList("""
           select i.id,i.invoice_number,i.status,i.total,i.amount_paid,
-            coalesce(sum(p.amount) filter(where p.status='POSTED'),0) as posted_payments
-           from invoices i left join payments p
-             on p.tenant_id=i.tenant_id and p.facility_id=i.facility_id and p.invoice_id=i.id
+            (select coalesce(sum(p.amount),0) from payments p where p.tenant_id=i.tenant_id
+              and p.facility_id=i.facility_id and p.invoice_id=i.id and p.status in ('POSTED','REFUNDED')) as collections,
+            (select coalesce(sum(r.amount),0) from payment_refunds r where r.tenant_id=i.tenant_id
+              and r.facility_id=i.facility_id and r.invoice_id=i.id) as refunds
+           from invoices i
           where i.tenant_id=? and i.facility_id=? and i.created_at>=? and i.created_at<?
-          group by i.id,i.invoice_number,i.status,i.total,i.amount_paid
-          having i.amount_paid<>coalesce(sum(p.amount) filter(where p.status='POSTED'),0)
+            and i.amount_paid <>
+              (select coalesce(sum(p.amount),0) from payments p where p.tenant_id=i.tenant_id
+                and p.facility_id=i.facility_id and p.invoice_id=i.id and p.status in ('POSTED','REFUNDED'))
+              -(select coalesce(sum(r.amount),0) from payment_refunds r where r.tenant_id=i.tenant_id
+                and r.facility_id=i.facility_id and r.invoice_id=i.id)
           order by i.invoice_number
           """,tenant(),facilityId,from,to);
         return Map.of("totals",totals,"discrepancies",discrepancies,"reconciled",discrepancies.isEmpty());
