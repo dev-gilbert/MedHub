@@ -200,6 +200,10 @@ public class OutpatientController {
     public Map<String,UUID> invoice(@PathVariable UUID facilityId,@Valid @RequestBody InvoiceRequest r) {
         return Map.of("id",workflows.createInvoice(facilityId,r.toInput()));
     }
+    @GetMapping("/invoices/{invoiceId}/lines")
+    public List<Map<String,Object>> invoiceLines(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
+        return workflows.invoiceLines(facilityId,invoiceId);
+    }
     @PostMapping("/invoices/{invoiceId}/issue")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void issueInvoice(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
