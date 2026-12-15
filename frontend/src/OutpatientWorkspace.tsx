@@ -179,7 +179,11 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
      {p.status==="POSTED"&&<form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/payments/"+p.id+"/reverse",{method:"POST",body:JSON.stringify({status:d.get("status"),reason:d.get("reason")})});await loadInvoicePayments(selectedInvoiceId);})}>
       <label>Reversal type<select name="status"><option>REVERSED</option><option>REFUNDED</option></select></label><label>Reason<textarea name="reason" required minLength={5}/></label><button className="quiet">Reverse / refund payment</button>
      </form>}</article>)}
-   {receipt&&<section className="panel"><h4>Issued receipt</h4><pre>{JSON.stringify(receipt,null,2)}</pre></section>}
+   {receipt&&<section className="panel receipt-print"><div className="split-heading"><div><p className="eyebrow">Payment receipt</p><h4>{String(receipt.receipt_number??"Receipt")}</h4></div><button className="quiet" onClick={()=>window.print()}>Print receipt</button></div>
+    <p><strong>Invoice:</strong> {String(receipt.invoice_number)}</p><p><strong>Payment:</strong> {String(receipt.payment_number)}</p>
+    <p><strong>Amount:</strong> {String(receipt.currency)} {String(receipt.amount)}</p><p><strong>Method:</strong> {String(receipt.method)}</p>
+    <p><strong>Status:</strong> {String(receipt.status)}</p><p><strong>Issued:</strong> {String(receipt.issued_at)}</p>
+    <small>Immutable receipt snapshot</small><pre>{JSON.stringify(receipt.receipt_snapshot,null,2)}</pre></section>}
   </section></div>}
 
   {tab==="followup"&&<div className="two-column"><section className="panel"><h3>Create follow-up</h3><form className="stack" onSubmit={e=>run(e,async d=>{if(!patientId)throw new Error("Select a patient.");await call(base+"/follow-ups",{method:"POST",body:JSON.stringify({patientId:patientId,encounterId:encounterId||null,dueAt:new Date(String(d.get("dueAt"))).toISOString(),taskType:d.get("taskType"),instructions:d.get("instructions")})});})}>
