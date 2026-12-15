@@ -919,13 +919,13 @@ public class OutpatientWorkflowService {
         if(in.lines()==null||in.lines().isEmpty()||in.lines().size()>100)
             throw new IllegalArgumentException("An invoice must contain 1–100 lines");
         UUID tenant=tenant(),actor=actor();
-        String facilityDefault="PREPAID", currency="RWF";
+        String currency="RWF";
         List<Map<String,Object>> facilityPolicy=jdbc.queryForList("""
-          select default_policy,allow_postpaid_override,currency from facility_billing_policies
+          select allow_postpaid_override,currency from facility_billing_policies
            where tenant_id=? and facility_id=?
           """,tenant,facilityId);
         boolean allowOverride=!facilityPolicy.isEmpty()&&Boolean.TRUE.equals(facilityPolicy.get(0).get("allow_postpaid_override"));
-        if(!facilityPolicy.isEmpty()){facilityDefault=String.valueOf(facilityPolicy.get(0).get("default_policy"));currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
+        if(!facilityPolicy.isEmpty()){currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
         List<Map<String,Object>> serviceRows=new ArrayList<>();
         boolean serviceRequiresPrepaid=false;
         int priceOverrideCount=0;
@@ -968,10 +968,13 @@ public class OutpatientWorkflowService {
             serviceRequiresPrepaid|="PREPAID".equals(service.get("billing_policy"));
             serviceRows.add(service);
         }
-        String effectiveDefault=serviceRequiresPrepaid?"PREPAID":facilityDefault;
+        String effectiveDefault=serviceRequiresPrepaid?"PREPAID":"POSTPAID";
         String selected=StringUtils.hasText(in.billingPolicy())?oneOf(in.billingPolicy(),"PREPAID","POSTPAID"):effectiveDefault;
-        if(!selected.equals(effectiveDefault)&&(!allowOverride||!authorization.hasPermission(facilityId,"billing.policy.manage")))
-            throw new org.springframework.security.access.AccessDeniedException("Billing policy override is not permitted");
+        if(!selected.equals(effectiveDefault)) {
+            boolean downgradesPrepaid=effectiveDefault.equals("PREPAID")&&selected.equals("POSTPAID");
+            if(!authorization.hasPermission(facilityId,"billing.policy.manage")||(downgradesPrepaid&&!allowOverride))
+                throw new org.springframework.security.access.AccessDeniedException("Billing policy override is not permitted");
+        }
         if(in.encounterId()!=null) {
             Map<String,Object> enc=lockRow("encounters",facilityId,in.encounterId());
             if(!Objects.equals(enc.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Encounter belongs to another patient");
@@ -992,10 +995,12 @@ public class OutpatientWorkflowService {
             BigDecimal lineTotal=price.multiply(line.quantity()).setScale(2,RoundingMode.HALF_UP);
             total=total.add(lineTotal);
             jdbc.update("""
-              insert into invoice_lines(tenant_id,invoice_id,service_id,service_version_id,order_id,description,quantity,unit_price,line_total)
-              values(?,?,?,?,?,?,?,?,?)
+              insert into invoice_lines(tenant_id,invoice_id,service_id,service_version_id,order_id,description,quantity,unit_price,line_total,
+                price_override_reason,price_overridden_by)
+              values(?,?,?,?,?,?,?,?,?,?,?)
               """,tenant,invoice,line.serviceId(),service.get("service_version_id"),line.orderId(),
-              String.valueOf(service.get("display_name")),line.quantity(),price.setScale(2,RoundingMode.HALF_UP),lineTotal);
+              String.valueOf(service.get("display_name")),line.quantity(),price.setScale(2,RoundingMode.HALF_UP),lineTotal,
+              line.unitPrice()==null?null:line.priceOverrideReason().trim(),line.unitPrice()==null?null:actor);
         }
         jdbc.update("update invoices set subtotal=?,total=?,updated_at=now() where tenant_id=? and id=?",
             total,total,tenant,invoice);
