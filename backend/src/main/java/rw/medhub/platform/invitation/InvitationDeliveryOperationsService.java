@@ -47,6 +47,25 @@ public class InvitationDeliveryOperationsService {
              group by coalesce(last_error_code, 'UNKNOWN')
              order by sum(failure_count) desc, error_code asc limit 10
             """, (rs, n) -> new FailureCount(rs.getString("error_code"), rs.getLong("occurrences")), tenantId);
+        Boolean dueWork = jdbc.queryForObject("""
+            select exists (
+                select 1
+                  from invitation_delivery_outbox outbox
+                  join tenant_invitations invitation
+                    on invitation.tenant_id = outbox.tenant_id and invitation.id = outbox.invitation_id
+                 where outbox.tenant_id = ? and invitation.status = 'PENDING'
+                   and (invitation.expires_at <= now()
+                     or (invitation.expires_at > now() and (
+                         (outbox.status in ('PENDING', 'RETRY') and outbox.next_attempt_at <= now())
+                         or (outbox.status = 'PROCESSING' and outbox.lease_expires_at <= now())
+                     )))
+            )
+            """, Boolean.class, tenantId);
+        Instant latestHeartbeat = jdbc.queryForObject(
+            "select max(last_seen_at) from invitation_worker_heartbeats where tenant_id = ?",
+            (rs, n) -> rs.getTimestamp(1) == null ? null : rs.getTimestamp(1).toInstant(), tenantId);
+        boolean workerStale = Boolean.TRUE.equals(dueWork)
+            && (latestHeartbeat == null || latestHeartbeat.isBefore(Instant.now().minusSeconds(30)));
         List<WorkerStatus> workers = jdbc.query("""
             select worker_id, last_seen_at, last_poll_at, last_success_at, last_failure_code
               from invitation_worker_heartbeats where tenant_id = ?
@@ -56,12 +75,13 @@ public class InvitationDeliveryOperationsService {
                 return new WorkerStatus(rs.getString("worker_id"), seen,
                     rs.getTimestamp("last_poll_at") == null ? null : rs.getTimestamp("last_poll_at").toInstant(),
                     rs.getTimestamp("last_success_at") == null ? null : rs.getTimestamp("last_success_at").toInstant(),
-                    rs.getString("last_failure_code"), seen.isBefore(Instant.now().minusSeconds(30)));
+                    rs.getString("last_failure_code"), Boolean.TRUE.equals(dueWork)
+                        && seen.isBefore(Instant.now().minusSeconds(30)));
             }, tenantId);
         return new QueueHealth(number(counts, "pending"), number(counts, "processing"),
             number(counts, "retry"), number(counts, "dead_letter"), number(counts, "delivered"),
             number(counts, "cancelled"), number(counts, "total_failures"), decimal(counts, "avg_delivery_seconds"),
-            decimal(counts, "max_delivery_seconds"), failures, workers);
+            decimal(counts, "max_delivery_seconds"), workerStale, failures, workers);
     }
 
     @Transactional(readOnly = true)
@@ -154,7 +174,7 @@ public class InvitationDeliveryOperationsService {
     private double decimal(Map<String,Object> row, String key) { return ((Number) row.get(key)).doubleValue(); }
 
     public record QueueHealth(long pending, long processing, long retry, long deadLetter,
-        long delivered, long cancelled, long totalFailures, double averageDeliverySeconds, double maxDeliverySeconds,
+        long delivered, long cancelled, long totalFailures, double averageDeliverySeconds, double maxDeliverySeconds, boolean workerStale,
         List<FailureCount> topFailureCodes, List<WorkerStatus> workers) {}
     public record FailureCount(String errorCode, long occurrences) {}
     public record WorkerStatus(String workerId, Instant lastSeenAt, Instant lastPollAt,
