@@ -331,7 +331,7 @@ public class OutpatientWorkflowService {
 
     @Transactional(readOnly = true)
     public List<Map<String,Object>> triageObservations(UUID facilityId, UUID patientId) {
-        require(facilityId,"triage.record");
+        require(facilityId,"triage.read");
         return jdbc.queryForList("""
           select t.id,t.patient_id,t.appointment_id,t.queue_ticket_id,t.recorded_by,t.observed_at,
             temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,oxygen_saturation,
@@ -347,7 +347,7 @@ public class OutpatientWorkflowService {
 
     @Transactional
     public void acknowledgeTriageHandoff(UUID facilityId,UUID observationId) {
-        require(facilityId,"triage.record");
+        require(facilityId,"triage.handoff.acknowledge");
         Map<String,Object> row=jdbc.queryForMap("""
           select patient_id,handoff_to,handoff_acknowledged_at from triage_observations
            where tenant_id=? and facility_id=? and id=? for update
