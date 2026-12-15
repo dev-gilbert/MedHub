@@ -29,7 +29,8 @@ The product is intended for commercial use by multiple independent healthcare or
 | [UI/UX specification](docs/UI_UX_SPECIFICATION.md) | Navigation, design system and screen behavior |
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
-| [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |\n| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
+| [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
+| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
 
@@ -72,4 +73,8 @@ MedHub is software infrastructure, not a substitute for clinical judgment, facil
 ## Organization onboarding and administration
 
 Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provisioning, initial organization-owner and facility-administrator role templates, default General Services/Reception setup, and tenant-scoped facility/department/service-point administration. See [`docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md). A browser onboarding/admin UI is still pending OIDC frontend integration; the current frontend remains a shell.
-\n\n## Phase 1.10 identity and administration portal\n\nThe React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).\n
+
+
+## Phase 1.10 identity and administration portal
+
+The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
