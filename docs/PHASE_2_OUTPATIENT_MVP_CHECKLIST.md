@@ -17,7 +17,7 @@
 - [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state; PostgreSQL CI passed in run #644.
 - [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.
 - [x] ✓ V24 trigger seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding; PostgreSQL CI passed in run #662.
-- [ ] ✗ V24 role-permission trigger migration must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
+- [ ] ✗ Independent schema and authorization design review for the new MPI/facility-access and role-template migrations.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
