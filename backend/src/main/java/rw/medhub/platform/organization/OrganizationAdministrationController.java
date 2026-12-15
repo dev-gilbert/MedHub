@@ -83,6 +83,15 @@ public class OrganizationAdministrationController {
         return admin.roles(facilityId);
     }
 
+    @GetMapping("/members")
+    public List<OrganizationAdministrationService.Member> members() { return admin.members(); }
+
+    @PatchMapping("/members/{membershipId}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void membershipStatus(@PathVariable UUID membershipId, @Valid @RequestBody StatusRequest request) {
+        admin.membershipStatus(membershipId, request.status());
+    }
+
     @GetMapping("/invitations")
     public List<OrganizationAdministrationService.Invitation> invitations(
             @RequestParam(required=false) UUID facilityId) {
