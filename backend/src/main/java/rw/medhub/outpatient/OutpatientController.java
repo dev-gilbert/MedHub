@@ -268,8 +268,8 @@ public class OutpatientController {
       OutpatientWorkflowService.OrderInput toInput(){return new OutpatientWorkflowService.OrderInput(serviceId,priorityCode,clinicalIndication);}
     }
     public record InvoiceLineRequest(@NotNull UUID serviceId,UUID orderId,@NotNull @DecimalMin(value="0.001") BigDecimal quantity,
-      @DecimalMin("0.00") BigDecimal unitPrice) {
-      OutpatientWorkflowService.InvoiceLineInput toInput(){return new OutpatientWorkflowService.InvoiceLineInput(serviceId,orderId,quantity,unitPrice);}
+      @DecimalMin("0.00") BigDecimal unitPrice,@Size(max=2000) String priceOverrideReason) {
+      OutpatientWorkflowService.InvoiceLineInput toInput(){return new OutpatientWorkflowService.InvoiceLineInput(serviceId,orderId,quantity,unitPrice,priceOverrideReason);}
     }
     public record InvoiceRequest(@NotNull UUID patientId,UUID encounterId,String billingPolicy,
       @NotEmpty @Size(max=100) List<@Valid InvoiceLineRequest> lines) {
