@@ -184,6 +184,95 @@ public class OrganizationAdministrationService {
     }
     @Transactional public void revokeInvitation(UUID id) { invitations.revoke(id); }
 
+    @Transactional(readOnly = true)
+    public List<Member> members() {
+        require(null, "membership.read");
+        UUID tenant = tenant();
+        return jdbc.query("""
+            select membership.id, app_user.email, app_user.display_name,
+                   membership.membership_status,
+                   coalesce(string_agg(distinct role.display_name, ', '), '') as roles
+              from tenant_memberships membership
+              join app_users app_user on app_user.id = membership.user_id
+              left join membership_role_assignments assignment
+                on assignment.tenant_id = membership.tenant_id
+               and assignment.membership_id = membership.id
+               and assignment.revoked_at is null
+              left join tenant_roles role
+                on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
+             where membership.tenant_id = ?
+             group by membership.id, app_user.email, app_user.display_name, membership.membership_status
+             order by app_user.email
+            """, (rs, n) -> new Member(rs.getObject("id", UUID.class), rs.getString("email"),
+                rs.getString("display_name"), rs.getString("membership_status"), rs.getString("roles")), tenant);
+    }
+
+    @Transactional
+    public void membershipStatus(UUID membershipId, String requestedStatus) {
+        require(null, "membership.manage");
+        UUID tenant = tenant();
+        String next = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("ACTIVE", "SUSPENDED").contains(next)) {
+            throw new IllegalArgumentException("Membership status must be ACTIVE or SUSPENDED");
+        }
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (!(authentication instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwtAuth)) {
+            throw new SecurityException("Authenticated OIDC identity required");
+        }
+        var jwt = jwtAuth.getToken();
+        String issuer = jwt.getIssuer() == null ? null : jwt.getIssuer().toString();
+        String subject = jwt.getSubject();
+        UUID targetUser = jdbc.queryForObject("""
+            select user_id from tenant_memberships where tenant_id = ? and id = ?
+            """, UUID.class, tenant, membershipId);
+        UUID actorUser = jdbc.queryForObject("""
+            select id from app_users where identity_issuer = ? and identity_subject = ? and status = 'ACTIVE'
+            """, UUID.class, issuer, subject);
+        if (targetUser.equals(actorUser)) {
+            throw new IllegalArgumentException("You cannot suspend or change your own membership");
+        }
+        if ("SUSPENDED".equals(next)) {
+            Boolean isLastOwner = jdbc.queryForObject("""
+                select not exists (
+                    select 1
+                      from membership_role_assignments assignment
+                      join tenant_memberships membership
+                        on membership.tenant_id = assignment.tenant_id and membership.id = assignment.membership_id
+                      join tenant_roles role
+                        on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
+                     where assignment.tenant_id = ?
+                       and assignment.membership_id <> ?
+                       and assignment.facility_id is null
+                       and assignment.revoked_at is null
+                       and membership.membership_status = 'ACTIVE'
+                       and role.is_active = true
+                       and upper(role.role_key) = 'ORGANIZATION_OWNER'
+                )
+                """, Boolean.class, tenant, membershipId);
+            Boolean targetIsOwner = jdbc.queryForObject("""
+                select exists (
+                    select 1 from membership_role_assignments assignment
+                    join tenant_roles role on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
+                    where assignment.tenant_id = ? and assignment.membership_id = ?
+                      and assignment.facility_id is null and assignment.revoked_at is null
+                      and upper(role.role_key) = 'ORGANIZATION_OWNER'
+                )
+                """, Boolean.class, tenant, membershipId);
+            if (Boolean.TRUE.equals(isLastOwner) && Boolean.TRUE.equals(targetIsOwner)) {
+                throw new IllegalStateException("The organization must retain at least one active owner");
+            }
+        }
+        if (jdbc.update("""
+            update tenant_memberships set membership_status = ?
+             where tenant_id = ? and id = ?
+            """, next, tenant, membershipId) != 1) {
+            throw new IllegalArgumentException("Membership not found");
+        }
+        audit.record("membership.status_changed", "tenant_membership", membershipId.toString(),
+                AuditEventService.Outcome.SUCCESS, null, null, null, Map.of("membership_status", next));
+    }
+
     private Facility facility(UUID id) {
         UUID t=tenant();
         return jdbc.queryForObject("""
@@ -247,4 +336,5 @@ public class OrganizationAdministrationService {
     public record ServicePoint(UUID id,UUID facilityId,UUID departmentId,String code,String name,String servicePointType,String status){}
     public record Role(UUID id,String roleKey,String displayName,String description,String scope,boolean systemTemplate){}
     public record Invitation(UUID id,String email,String status,java.time.Instant expiresAt,String roleKey,UUID facilityId){}
+    public record Member(UUID id,String email,String displayName,String membershipStatus,String roles){}
 }
