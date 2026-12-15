@@ -22,6 +22,7 @@
 - [x] ✓ V34 guarded reasoned invoice voiding; V35 stores tariff override reason and actor.
 - [x] ✓ V36 adds reasoned encounter cancellation and protects linked queue/appointment consistency.
 - [x] ✓ V37 adds action-specific encounter and order transition permissions.
+- [x] ✓ V38 seeds receptionist, triage nurse, clinician and cashier system role templates; system-template appointment requires explicit scoped assignment authority.
 - [ ] ✗ Independent schema and authorization design review for MPI, triage governance, tariff versioning and financial ledger migrations.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
