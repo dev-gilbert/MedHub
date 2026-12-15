@@ -238,8 +238,8 @@ public class OutpatientWorkflowService {
         List<Map<String,Object>> slots=new ArrayList<>();
         for(LocalDateTime local=date.atTime(start);local.plusMinutes(minutes).toLocalTime().compareTo(end)<=0;
             local=local.plusMinutes(minutes)) {
-            OffsetDateTime from=local.atZoneSameInstant(zone).toOffsetDateTime();
-            OffsetDateTime to=local.plusMinutes(minutes).atZoneSameInstant(zone).toOffsetDateTime();
+            OffsetDateTime from=local.atZone(zone).toOffsetDateTime();
+            OffsetDateTime to=local.plusMinutes(minutes).atZone(zone).toOffsetDateTime();
             Integer booked=jdbc.queryForObject("""
               select count(*) from appointments a
                 left join provider_schedules ps on ps.tenant_id=a.tenant_id
