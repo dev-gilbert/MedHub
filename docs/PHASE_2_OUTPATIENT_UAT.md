@@ -138,6 +138,10 @@ Metric definitions:
 | Signed note update/delete | Database rejects mutation |
 | Amendment of a non-latest note version or with a different note type | Rejected; no branching amendment chain |
 | Triage protocol self-approval | Database rejects approval |
+| Encounter cancellation without reason | 400; no state change |
+| Direct appointment/queue cancellation with active encounter | 409; cancel the encounter first |
+| Encounter attending clinician outside facility | Rejected; no encounter created |
+| Order transition without its action-specific permission | 403; no state change |
 | Mutation of an approved triage protocol | Database rejects mutation |
 | Triage patient/queue/appointment mismatch | Rejected; no observation write |
 | Handoff acknowledgement by a non-recipient | 403; no acknowledgement |
