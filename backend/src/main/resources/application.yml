@@ -45,15 +45,21 @@ medhub:
     oidc:
       issuer-uri: ${MEDHUB_OIDC_ISSUER_URI:}
       audience: ${MEDHUB_OIDC_AUDIENCE:medhub-api}
+    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
+    invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
+    invitation-rate-limit-ip-limit: ${MEDHUB_INVITATION_RATE_LIMIT_IP_LIMIT:30}
+    invitation-rate-limit-token-limit: ${MEDHUB_INVITATION_RATE_LIMIT_TOKEN_LIMIT:5}
+    invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION:local-v1}
+    invitation-delivery-previous-keys: ${MEDHUB_INVITATION_DELIVERY_PREVIOUS_KEYS:}
+  worker:
+    database-username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
+    database-password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
   invitation:
     smtp:
       enabled: ${MEDHUB_INVITATION_SMTP_ENABLED:false}
       from: ${MEDHUB_INVITATION_FROM:invitations@example.invalid}
       public-base-url: ${MEDHUB_PUBLIC_BASE_URL:http://localhost:5173}
-  worker:
-    database-username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
-    database-password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
-  invitation:
     delivery:
       enabled: ${MEDHUB_INVITATION_DELIVERY_ENABLED:false}
     worker:
@@ -63,15 +69,6 @@ medhub:
       initial-delay-ms: ${MEDHUB_INVITATION_WORKER_INITIAL_DELAY_MS:10000}
       tenant-batch-size: ${MEDHUB_INVITATION_WORKER_TENANT_BATCH_SIZE:50}
       delivery-batch-size: ${MEDHUB_INVITATION_WORKER_DELIVERY_BATCH_SIZE:25}
-  security:
-    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
-    invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
-    invitation-rate-limit-ip-limit: ${MEDHUB_INVITATION_RATE_LIMIT_IP_LIMIT:30}
-    invitation-rate-limit-token-limit: ${MEDHUB_INVITATION_RATE_LIMIT_TOKEN_LIMIT:5}
-    invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
-    invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION:local-v1}
-    invitation-delivery-previous-keys: ${MEDHUB_INVITATION_DELIVERY_PREVIOUS_KEYS:}
-
 ---
 spring:
   config:
