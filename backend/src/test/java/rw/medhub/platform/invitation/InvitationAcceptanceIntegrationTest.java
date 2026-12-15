@@ -98,8 +98,10 @@ class InvitationAcceptanceIntegrationTest {
 
             SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
 
-            assertEquals(InvitationAcceptanceService.AcceptanceResult.ACCEPTED,
-                    acceptanceService.accept(rawToken, jwt, remoteAddress));
+            InvitationAcceptanceService.AcceptanceOutcome outcome =
+                    acceptanceService.acceptDetailed(rawToken, jwt, remoteAddress);
+            assertEquals(InvitationAcceptanceService.AcceptanceResult.ACCEPTED, outcome.result());
+            assertEquals(tenantId, outcome.tenantId());
             assertNull(TenantContext.getTenantId());
 
             assertEquals(InvitationAcceptanceService.AcceptanceResult.INVALID,
