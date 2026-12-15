@@ -1431,7 +1431,7 @@ public class OutpatientWorkflowService {
         require(facilityId,"followup.manage");
         markOverdueFollowUps(facilityId);
         if(StringUtils.hasText(status)) oneOf(status,"OPEN","OVERDUE","COMPLETED","CANCELLED");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select f.id,f.patient_id,p.medical_record_number,p.given_name,p.family_name,
             f.encounter_id,f.due_at,f.task_type,f.instructions,f.status,f.assigned_to,
             f.completed_at,f.completion_note
@@ -1441,6 +1441,8 @@ public class OutpatientWorkflowService {
           where f.tenant_id=? and f.facility_id=? and (? is null or f.status=?)
           order by f.due_at limit 500
           """,tenant(),facilityId,clean(status),clean(status));
+        auditRead("outpatient.followups.read","follow_up_task",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
