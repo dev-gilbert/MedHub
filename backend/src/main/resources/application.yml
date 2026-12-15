@@ -36,6 +36,13 @@ medhub:
   invitation:
     delivery:
       enabled: ${MEDHUB_INVITATION_DELIVERY_ENABLED:false}
+    worker:
+      scheduler-enabled: ${MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED:false}
+      worker-id: ${MEDHUB_INVITATION_WORKER_ID:medhub-invitation-worker}
+      poll-interval-ms: ${MEDHUB_INVITATION_WORKER_POLL_INTERVAL_MS:5000}
+      initial-delay-ms: ${MEDHUB_INVITATION_WORKER_INITIAL_DELAY_MS:10000}
+      tenant-batch-size: ${MEDHUB_INVITATION_WORKER_TENANT_BATCH_SIZE:50}
+      delivery-batch-size: ${MEDHUB_INVITATION_WORKER_DELIVERY_BATCH_SIZE:25}
   security:
     invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
     invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
@@ -71,3 +78,8 @@ spring:
       on-profile: worker
   main:
     web-application-type: none
+  datasource:
+    username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
+    password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
+  flyway:
+    enabled: false
