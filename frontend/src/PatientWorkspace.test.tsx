@@ -15,6 +15,6 @@ describe('PatientWorkspace', () => {
     expect(html).toContain('Search records');
     expect(html).toContain('Given name');
     expect(html).toContain('Family name');
-    expect(html).toContain('Search before registering');
+    expect(html).toContain('Search by medical record number');
   });
 });
