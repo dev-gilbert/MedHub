@@ -32,6 +32,7 @@ class InvitationDeliveryWorkerSchedulerTest {
         InvitationWorkTenantEnumerator enumerator = mock(InvitationWorkTenantEnumerator.class);
         InvitationDeliveryDispatcher dispatcher = mock(InvitationDeliveryDispatcher.class);
         InvitationDeliveryOutbox outbox = mock(InvitationDeliveryOutbox.class);
+        InvitationDeliveryOperationsService operations = mock(InvitationDeliveryOperationsService.class);
         UUID firstTenant = UUID.randomUUID();
         UUID secondTenant = UUID.randomUUID();
 
@@ -48,10 +49,11 @@ class InvitationDeliveryWorkerSchedulerTest {
         }).when(outbox).cleanupExpired(secondTenant);
 
         InvitationDeliveryWorkerScheduler scheduler = new InvitationDeliveryWorkerScheduler(
-                enumerator, dispatcher, outbox, "worker-test", 20, 15);
+                enumerator, dispatcher, outbox, operations, "worker-test", 20, 15);
 
         assertEquals(3, scheduler.pollOnce());
         verify(enumerator).findTenantsWithWork(20);
+        verify(operations).heartbeat("worker-test", true, null);
         verify(dispatcher).dispatchTenantBatch(firstTenant, "worker-test", 15);
         verify(dispatcher).dispatchTenantBatch(secondTenant, "worker-test", 15);
         verify(outbox).cleanupExpired(firstTenant);
@@ -73,7 +75,7 @@ class InvitationDeliveryWorkerSchedulerTest {
         when(dispatcher.dispatchTenantBatch(healthyTenant, "worker-test", 10)).thenReturn(1);
 
         InvitationDeliveryWorkerScheduler scheduler = new InvitationDeliveryWorkerScheduler(
-                enumerator, dispatcher, outbox, "worker-test", 10, 10);
+                enumerator, dispatcher, outbox, operations, "worker-test", 10, 10);
 
         assertEquals(1, scheduler.pollOnce());
         verify(outbox, never()).cleanupExpired(failedTenant);
@@ -87,11 +89,13 @@ class InvitationDeliveryWorkerSchedulerTest {
                 mock(InvitationWorkTenantEnumerator.class),
                 mock(InvitationDeliveryDispatcher.class),
                 mock(InvitationDeliveryOutbox.class),
+                mock(InvitationDeliveryOperationsService.class),
                 "worker-test", 101, 10));
         assertThrows(IllegalArgumentException.class, () -> new InvitationDeliveryWorkerScheduler(
                 mock(InvitationWorkTenantEnumerator.class),
                 mock(InvitationDeliveryDispatcher.class),
                 mock(InvitationDeliveryOutbox.class),
+                mock(InvitationDeliveryOperationsService.class),
                 "worker-test", 10, 0));
     }
 }
