@@ -6,7 +6,7 @@
 - Spring Security validates JWT signature, issuer and API audience.
 - Local Keycloak realm import with the MedHub browser client and API audience mapper.
 - Organization registration wizard using verified OIDC identity.
-- Organization overview, branch creation, department and service-point setup, administrator role lookup, invitation history and revocation.
+- Organization overview, branch creation, department and service-point setup, administrator role lookup, invitation history and revocation, plus active-member listing and membership suspension/restoration.
 - Invitation acceptance handoff from email link to the authenticated API.
 - SMTP invitation sender isolated to the worker profile.
 - Container build files, ingress rate limits and production Compose template.
@@ -45,7 +45,7 @@ infra/nginx/medhub.conf applies a 5 requests/minute onboarding limit, a 30 reque
 - Verify PKCE, state/nonce, logout and token refresh in supported browsers.
 - Enforce MFA and verified email in the production realm.
 - Verify tenant membership and PostgreSQL RLS prevent cross-tenant access.
-- Verify facility administrators cannot access unrelated facilities.
+- Verify facility administrators cannot access unrelated facilities.\n- Verify self-suspension is blocked, revoked memberships cannot be reactivated through the admin endpoint, and the last active organization owner cannot be suspended.
 - Verify onboarding abuse limits and ingress proxy trust.
 - Verify invitation tokens are single-use, expiry-bound, never logged, and accepted only by the matching verified email.
 - Verify SMTP credentials exist only in worker runtime and SMTP TLS is enforced.
