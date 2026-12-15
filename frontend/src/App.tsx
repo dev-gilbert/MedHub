@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { getAccessToken, identityConfigured, initializeIdentity, keycloak } from './identity';
+import { captureInvitationFragment } from './invitation';
 
 type Row = { id:string; name:string; code:string; status?:string; [key:string]:unknown };
 type Role = { id:string; displayName:string; scope:string };
