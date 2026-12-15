@@ -136,11 +136,15 @@ public class InvitationService {
     @Transactional
     public void revoke(UUID invitationId) {
         UUID tenantId = requireTenant();
-        if (!authorization.hasPermission(null, "membership.manage")) {
-            throw new SecurityException("membership.manage permission is required");
-        }
         if (invitationId == null) {
             throw new IllegalArgumentException("Invitation ID is required");
+        }
+        UUID facilityId = jdbcTemplate.queryForObject("""
+                select invited_facility_id from tenant_invitations
+                 where tenant_id = ? and id = ?
+                """, UUID.class, tenantId, invitationId);
+        if (!authorization.hasPermission(facilityId, "membership.manage")) {
+            throw new SecurityException("membership.manage permission is required at the invitation scope");
         }
 
         int updated = jdbcTemplate.update("""
@@ -148,8 +152,9 @@ public class InvitationService {
                    set status = 'REVOKED', revoked_at = now()
                  where tenant_id = ?
                    and id = ?
+                   and invited_facility_id is not distinct from ?
                    and status = 'PENDING'
-                """, tenantId, invitationId);
+                """, tenantId, invitationId, facilityId);
         if (updated != 1) {
             throw new IllegalArgumentException("Pending invitation was not found");
         }
@@ -175,7 +180,7 @@ public class InvitationService {
                 AuditEventService.Outcome.SUCCESS,
                 null,
                 null,
-                null,
+                facilityId,
                 Map.of("invitation_status", "REVOKED"));
     }
 
