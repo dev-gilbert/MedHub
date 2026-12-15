@@ -24,7 +24,7 @@ ON CONFLICT DO NOTHING;
 
 -- PostgreSQL truncates generated long FK names at NAMEDATALEN. Discover and
 -- drop only constraints that reference patient_records on these patient tables.
-DO $migration$
+DO $$
 DECLARE item RECORD;
 BEGIN
   FOR item IN
@@ -49,11 +49,8 @@ BEGIN
   LOOP
     EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', item.table_name, item.conname);
   END LOOP;
-END $migration$;
+END $$;
 
-
--- PostgreSQL truncates generated long FK names at NAMEDATALEN. Discover and
--- drop only constraints that reference patient_records on these patient tables.
 -- Replace origin-facility-only patient references with tenant identity plus an
 -- explicit active facility-access relationship.
 
