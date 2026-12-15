@@ -111,16 +111,17 @@ public class OutpatientWorkflowService {
     }
 
     @Transactional
-    public void setCatalogStatus(UUID facilityId,UUID serviceId,String status) {
+    public void setCatalogStatus(UUID facilityId,UUID serviceId,String status,String reason) {
         require(facilityId,"catalog.manage");
         String target=oneOf(status,"ACTIVE","INACTIVE");
+        if(!StringUtils.hasText(reason)||reason.trim().length()<5) throw new IllegalArgumentException("Catalog status change reason is required");
         int changed=jdbc.update("""
           update service_catalog set is_active=?,updated_at=now()
            where tenant_id=? and facility_id=? and id=?
           """,target.equals("ACTIVE"),tenant(),facilityId,serviceId);
         if(changed!=1) throw new IllegalArgumentException("Service catalog item was not found");
         audit.record("catalog.item."+target.toLowerCase(Locale.ROOT),"service_catalog",serviceId.toString(),
-          AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of());
+          AuditEventService.Outcome.SUCCESS,"STATUS_CHANGE_REASON_RECORDED",null,facilityId,Map.of("reason",reason.trim()));
     }
 
     @Transactional(readOnly = true)
