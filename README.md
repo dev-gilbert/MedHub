@@ -77,4 +77,4 @@ Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provi
 
 ## Phase 1.10 identity and administration portal
 
-The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
+The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation, active member listing and membership suspension/restoration. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
