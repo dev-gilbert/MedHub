@@ -37,17 +37,19 @@ Expected evidence: appointment and queue state history, unique ticket/appointmen
 
 ## 3. Triage, escalation and handoff
 
-1. Record temperature, blood pressure, pulse, respiratory rate, oxygen saturation, height, weight, pain score and an approved protocol code/version.
-2. Submit out-of-range values and systolic pressure less than or equal to diastolic pressure. Confirm validation rejection.
-3. Confirm the application does not compute acuity, diagnose or independently recommend treatment.
-4. Record a facility-governed acuity code manually.
-5. Attempt escalation without the dedicated permission. Confirm HTTP 403.
-6. Escalate with a documented reason and active facility handoff recipient. Confirm an incomplete handoff (missing recipient) is rejected.
-7. Sign in as the assigned recipient and acknowledge the handoff. Confirm actor and timestamp are recorded.
-8. Attempt a second acknowledgement or a change to an acknowledged handoff. Confirm rejection.
-9. Verify the triage observation remains visible in its patient's facility-scoped history.
+1. Sign in as the facility's Clinical Governance Lead and draft a protocol with code, version, display name, effective dates, approved acuity-code list and governance reason.
+2. Sign in as a different Clinical Governance Lead and approve the draft. Confirm the author cannot approve their own draft and the database rejects self-approval.
+3. Attempt to edit an approved protocol's code, version, acuity list or effective dates. Confirm the database rejects the mutation. Retire a superseded protocol with a reason and confirm retired protocols cannot be used.
+4. Record temperature, blood pressure, pulse, respiratory rate, oxygen saturation, height, weight and pain score using an approved, effective protocol and one of its acuity codes.
+5. Submit out-of-range values, an unknown acuity code and systolic pressure less than or equal to diastolic pressure. Confirm validation rejection.
+6. Confirm the application does not calculate acuity, diagnose or independently recommend treatment.
+7. Attempt escalation without the dedicated permission. Confirm HTTP 403.
+8. Escalate with a documented reason and active facility handoff recipient. Confirm an incomplete handoff (missing recipient) is rejected.
+9. Sign in as the assigned recipient and acknowledge the handoff. Confirm actor and timestamp are recorded. A different user must not acknowledge another recipient's handoff.
+10. Attempt a second acknowledgement or a change to an acknowledged handoff. Confirm rejection.
+11. Verify the triage observation remains visible in its patient's facility-scoped history.
 
-Expected evidence: observation, protocol version, escalation reason, recipient, acknowledgement actor/time and audit events. Clinical governance must approve the protocol and acuity use before real care.
+Expected evidence: protocol draft, independent approver, immutable approved definition, observation, protocol version, clinician-assigned acuity, escalation reason, recipient, acknowledgement actor/time and audit events. Clinical governance must approve the protocol and acuity use before real care.
 
 ## 4. Encounter, notes, diagnoses and orders
 
@@ -83,7 +85,7 @@ Expected evidence: encounter state, note versions and amendment chain, diagnosis
 
 Expected evidence: invoice/line snapshots, payment idempotency, receipt, reversal reason, reconciliation totals and audit events. Payment gateway integration is not part of this UAT and remains disabled until a signed partner contract, sandbox and callback/reconciliation specification exist.
 
-## 6. Follow-up and operational reporting
+## 6. Follow-up and operational reporting\n\nUse the [Phase 2 metric dictionary](PHASE_2_METRIC_DICTIONARY.md) to interpret report numerator/denominator, event time, current-state behavior, currency and date boundaries.
 
 1. Create follow-up for a patient/encounter with due time, task type, instructions and optional assignee.
 2. Attempt to assign a user outside the facility. Confirm rejection.
