@@ -16,14 +16,14 @@
 - [x] ✓ Database trigger prevents update/delete of signed or amended clinical notes.
 - [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state; PostgreSQL CI passed in run #644.
 - [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.
-- [ ] ✗ V24 trigger seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding; awaiting branch-head CI.
+- [x] ✓ V24 trigger seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding; PostgreSQL CI passed in run #662.
 - [ ] ✗ V24 role-permission trigger migration must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
 
 ## 2.2 Patient administration / MPI
-- [x] ✓ Facility-scoped patient search API with name, MRN, phone and identifier search.
+- [x] ✓ Facility-scoped patient search API with name, MRN, phone and identifier search; searches are audited without persisting search terms.
 - [x] ✓ Patient registration API with server-generated facility MRN and normalized optional identifier.
 - [x] ✓ Registration rejects likely exact demographic/phone duplicates and returns candidate records for human review.
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
