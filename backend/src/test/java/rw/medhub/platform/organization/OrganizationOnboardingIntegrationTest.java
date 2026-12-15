@@ -78,8 +78,8 @@ class OrganizationOnboardingIntegrationTest {
                 """, result.organizationId(), managerRoleId);
             jdbc.update("""
                 insert into tenant_role_permissions (tenant_id, role_id, permission_key)
-                values (?, ?, 'membership.manage')
-                """, result.organizationId(), managerRoleId);
+                values (?, ?, 'membership.manage'), (?, ?, 'membership.read')
+                """, result.organizationId(), managerRoleId, result.organizationId(), managerRoleId);
             jdbc.update("""
                 insert into membership_role_assignments (tenant_id, membership_id, role_id, facility_id)
                 select ?, id, ?, null from tenant_memberships where tenant_id = ? and user_id = ?
