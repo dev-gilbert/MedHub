@@ -78,8 +78,8 @@ public class OutpatientController {
     }
     @PatchMapping("/queue/{ticketId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void queueTransition(@PathVariable UUID facilityId,@PathVariable UUID ticketId,@Valid @RequestBody StatusRequest r) {
-        workflows.transitionQueue(facilityId,ticketId,new OutpatientWorkflowService.QueueTransition(r.status()));
+    public void queueTransition(@PathVariable UUID facilityId,@PathVariable UUID ticketId,@Valid @RequestBody StatusReasonRequest r) {
+        workflows.transitionQueue(facilityId,ticketId,new OutpatientWorkflowService.QueueTransition(r.status(),r.reason()));
     }
 
     @GetMapping("/triage")
