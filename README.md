@@ -30,7 +30,8 @@ The product is intended for commercial use by multiple independent healthcare or
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
 | [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
-| [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |\n| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
+| [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |
+| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
 
