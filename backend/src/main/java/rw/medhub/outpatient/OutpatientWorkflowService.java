@@ -1018,6 +1018,29 @@ public class OutpatientWorkflowService {
             null,null,facilityId,Map.of("total",invoice.get("total"),"billing_policy",invoice.get("billing_policy")));
     }
 
+    @Transactional
+    public void voidInvoice(UUID facilityId,UUID invoiceId,String reason) {
+        require(facilityId,"billing.manage");
+        if(!StringUtils.hasText(reason)||reason.trim().length()<5)
+            throw new IllegalArgumentException("A specific invoice void reason is required");
+        Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        if(!Set.of("DRAFT","ISSUED").contains(String.valueOf(invoice.get("status"))))
+            throw new IllegalStateException("Only draft or unpaid issued invoices can be voided");
+        if(((BigDecimal)invoice.get("amount_paid")).signum()>0)
+            throw new IllegalStateException("An invoice with any collected amount cannot be voided; reconcile or refund its payment");
+        Integer payments=jdbc.queryForObject("""
+          select count(*) from payments where tenant_id=? and facility_id=? and invoice_id=?
+          """,Integer.class,tenant(),facilityId,invoiceId);
+        if(payments!=null&&payments>0)
+            throw new IllegalStateException("An invoice with payment ledger entries cannot be voided");
+        jdbc.update("""
+          update invoices set status='VOID',voided_by=?,voided_at=now(),void_reason=?,updated_at=now()
+           where tenant_id=? and facility_id=? and id=? and status in ('DRAFT','ISSUED')
+          """,actor(),reason.trim(),tenant(),facilityId,invoiceId);
+        audit.record("invoice.voided","invoice",invoiceId.toString(),AuditEventService.Outcome.SUCCESS,
+          "VOID_REASON_RECORDED",null,facilityId,Map.of("reason",reason.trim(),"invoice_number",invoice.get("invoice_number")));
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String,Object>> invoices(UUID facilityId, UUID patientId) {
         require(facilityId,"billing.read");
