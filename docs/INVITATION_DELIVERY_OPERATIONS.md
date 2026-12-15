@@ -57,7 +57,7 @@ Acceptance, revocation and expiry also cancel associated dead-letter records and
 
 ## Worker heartbeat and stale detection
 
-The worker writes a tenant-scoped heartbeat while processing a tenant returned by the trusted work enumerator. A last-seen timestamp older than 30 seconds is labelled stale. This is an observation of worker activity for that tenant, not a definitive global process-health signal. A tenant with no eligible delivery work may have no recent heartbeat. Use infrastructure process health and deployment monitoring as the authoritative global worker liveness check.
+The worker writes a tenant-scoped heartbeat while processing a tenant returned by the trusted work enumerator. A worker is labelled stale only when the tenant has due/reclaimable work and its latest heartbeat is absent or older than 30 seconds. This is an observation of worker activity for that tenant, not a definitive global process-health signal. A tenant with no eligible delivery work may have no recent heartbeat. Use infrastructure process health and deployment monitoring as the authoritative global worker liveness check.
 
 The worker must remain a separate non-web process using the `medhub_worker` database identity. It must never use API credentials. Keep `MEDHUB_INVITATION_DELIVERY_ENABLED` and `MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED` false until a real sender adapter, secrets and deployment controls have been reviewed.
 
