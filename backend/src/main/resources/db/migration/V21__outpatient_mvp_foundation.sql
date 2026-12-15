@@ -9,16 +9,6 @@
 ALTER TABLE service_points
   ADD CONSTRAINT uq_service_points_tenant_facility_id UNIQUE (tenant_id,facility_id,id),
   ADD CONSTRAINT uq_service_points_tenant_facility_department_id UNIQUE (tenant_id,facility_id,department_id,id);
-ALTER TABLE provider_schedules
-  ADD CONSTRAINT uq_provider_schedules_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
-ALTER TABLE appointments
-  ADD CONSTRAINT uq_appointments_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
-ALTER TABLE queue_tickets
-  ADD CONSTRAINT uq_queue_tickets_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
-ALTER TABLE encounters
-  ADD CONSTRAINT uq_encounters_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
-ALTER TABLE invoices
-  ADD CONSTRAINT uq_invoices_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
 
 
 CREATE TABLE numbering_sequences (
@@ -241,6 +231,8 @@ CREATE TABLE provider_schedules (
     CHECK (effective_until IS NULL OR effective_until >= effective_from)
 );
 
+ALTER TABLE provider_schedules ADD CONSTRAINT uq_provider_schedules_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+
 CREATE TABLE appointments (
     id UUID NOT NULL DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
@@ -272,6 +264,7 @@ CREATE TABLE appointments (
     CHECK (ends_at > starts_at),
     CHECK ((status <> 'CANCELLED') OR cancellation_reason IS NOT NULL)
 );
+ALTER TABLE appointments ADD CONSTRAINT uq_appointments_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
 CREATE INDEX idx_appointments_worklist ON appointments(tenant_id,facility_id,starts_at,status);
 CREATE INDEX idx_appointments_patient ON appointments(tenant_id,patient_id,starts_at DESC);
 
@@ -297,6 +290,7 @@ CREATE TABLE queue_tickets (
     FOREIGN KEY (tenant_id,facility_id,service_point_id) REFERENCES service_points(tenant_id,facility_id,id),
     UNIQUE (tenant_id,facility_id,service_point_id,ticket_number)
 );
+ALTER TABLE queue_tickets ADD CONSTRAINT uq_queue_tickets_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
 CREATE INDEX idx_queue_active ON queue_tickets(tenant_id,facility_id,service_point_id,arrived_at)
  WHERE status IN ('WAITING','CALLED','IN_SERVICE');
 
@@ -353,6 +347,7 @@ CREATE TABLE encounters (
     UNIQUE (tenant_id,facility_id,encounter_number),
     CHECK ((status IN ('COMPLETED','CANCELLED')) = (ended_at IS NOT NULL))
 );
+ALTER TABLE encounters ADD CONSTRAINT uq_encounters_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
 CREATE INDEX idx_encounter_patient ON encounters(tenant_id,patient_id,started_at DESC);
 
 CREATE TABLE encounter_notes (
@@ -451,6 +446,8 @@ CREATE TABLE invoices (
     CHECK (amount_paid <= total),
     CHECK ((status IN ('DRAFT','VOID') AND issued_at IS NULL) OR (status NOT IN ('DRAFT','VOID') AND issued_at IS NOT NULL))
 );
+
+ALTER TABLE invoices ADD CONSTRAINT uq_invoices_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
 
 CREATE TABLE invoice_lines (
     id UUID NOT NULL DEFAULT gen_random_uuid(),
