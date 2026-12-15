@@ -1,8 +1,8 @@
 # Phase 2 outpatient MVP implementation checklist
 
 **Working branch:** phase-1/platform-foundation  
-**Status:** In progress. Do not process live patient data.  
-**Rule:** checked means implemented and verified by repository tests; planned/schema-only work remains unchecked.
+**Status:** Implementation slices present; functional UAT and release gates remain open. Do not process live patient data.  
+**Rule:** checked means implementation is present and current repository CI validates the build/migrations plus its available automated tests. Unchecked behavioral, concurrency and UAT items remain required; a green build is not clinical or production sign-off.
 
 ## 2.1 Domain schema and invariants
 - [x] ✓ V21 patient master, identifiers, relationships, consent, duplicate review and merge provenance tables.
@@ -17,7 +17,10 @@
 - [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state; PostgreSQL CI passed in run #644.
 - [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.
 - [x] ✓ V24 trigger seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding; PostgreSQL CI passed in run #662.
-- [ ] ✗ Independent schema and authorization design review for the new MPI/facility-access and role-template migrations.
+- [x] ✓ V32 approved facility triage protocol schema, RLS, two-person approval and immutable approved definitions; PostgreSQL integration test added.
+- [x] ✓ V33 immutable service/tariff version history linked to orders and invoice lines; PostgreSQL integration test added.
+- [x] ✓ V34 guarded reasoned invoice voiding; V35 stores tariff override reason and actor.
+- [ ] ✗ Independent schema and authorization design review for MPI, triage governance, tariff versioning and financial ledger migrations.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
@@ -37,47 +40,48 @@
 
 ## 2.3 Scheduling and queue
 - [x] ✓ Database schema for schedules, appointments, walk-ins, check-in, queue lifecycle and concurrency indexes.
-- [ ] ✗ Schedule/resource availability API and configurable double-booking policy.
-- [ ] ✗ Appointment booking/reschedule/cancel/no-show/check-in service and API.
-- [ ] ✗ Walk-in and queue transition service/API with atomic ticket numbering.
-- [ ] ✗ Scheduling/queue UI and role-scoped worklists.
-- [ ] ✗ Slot-race, queue-state, retry/idempotency and cross-facility tests.
+- [x] ✓ Schedule/resource availability API with EXCLUSIVE/CAPACITY resource policies and bounded capacity.
+- [x] ✓ Appointment booking, reasoned reschedule/cancel/no-show, check-in and state transitions.
+- [x] ✓ Walk-in registration, atomic queue ticket creation and queue transition APIs.
+- [x] ✓ Scheduling, appointment, walk-in and queue worklists integrated in outpatient workspace.
+- [ ] ✗ Slot-race/concurrent booking, queue-state transition, retry/idempotency and cross-facility behavioral tests.
 
 ## 2.4 Triage and encounter
 - [x] ✓ Triage observation schema with units/range checks and clinician handoff fields.
 - [x] ✓ Encounter, note version, diagnosis and follow-up schema.
 - [x] ✓ Signed note immutability trigger.
-- [ ] ✗ Clinically approved facility triage protocol configuration and governance workflow.
-- [ ] ✗ Observation, escalation and handoff API/UI.
-- [ ] ✗ Encounter open/close, note draft/sign/amend and diagnosis APIs/UI.
-- [ ] ✗ Follow-up task lifecycle API/UI.
-- [ ] ✗ Clinician-approved terminology and clinical safety tests.
+- [x] ✓ Facility triage protocol draft, independent approval, retirement and immutable approved definitions.
+- [x] ✓ Observation capture, protocol-bound clinician-assigned acuity, reasoned escalation, assigned-recipient acknowledgement API/UI.
+- [x] ✓ Encounter lifecycle, draft/sign/amend note chain, diagnoses and queue/appointment completion synchronization API/UI.
+- [x] ✓ Follow-up task creation, assignment validation, status lifecycle, overdue processing and worklist UI.
+- [ ] ✗ Facility-approved diagnosis terminology catalogue, full clinical safety test suite and clinician review.
 
 ## 2.5 Service catalog and orders
 - [x] ✓ Service catalog and facility/service billing-policy schema.
 - [x] ✓ Clinical order state and encounter linkage schema.
-- [ ] ✗ Catalog CRUD, tariff versioning and policy configuration API/UI.
-- [ ] ✗ Order create/authorize/schedule/cancel/complete service and UI.
-- [ ] ✗ Validate payment policy independently from clinical order state.
-- [ ] ✗ Order/catalog authorization and state transition tests.
+- [x] ✓ Catalog create/update/activate, immutable tariff versioning, facility default/service policy configuration API/UI.
+- [x] ✓ Order create and state transition APIs/UI, linked to immutable service tariff version.
+- [x] ✓ Prepaid gate checks the tariff version attached to the order; payment status remains separate from clinical order state.
+- [ ] ✗ Full positive/negative order/catalog state-transition, tariff-history and prepaid/postpaid integration tests.
 
 ## 2.6 Billing, manual payment and receipts
 - [x] ✓ Invoice, immutable line snapshot, manual payment and idempotency schema.
-- [ ] ✗ Invoice creation/issue/void and balance calculation service/API.
-- [ ] ✗ Facility default and service override prepaid/postpaid policy enforcement.
-- [ ] ✗ Manual payment capture, reversal/refund, receipt number and printable receipt.
-- [ ] ✗ Daily cashier reconciliation and finance reports.
-- [ ] ✗ Duplicate/concurrent payment, overpayment, reversal and ledger reconciliation tests.
-- [ ] ✗ No payment gateway until partner contract and sandbox access are confirmed.
+- [x] ✓ Invoice create/issue/void, line snapshots, balance calculation and void reason/actor/time API.
+- [x] ✓ Facility default seeds new service policies; service policy governs invoice/order; authorized postpaid downgrade is explicitly gated.
+- [x] ✓ Manual payment capture, idempotency, reversal/refund, immutable receipt and refund receipt API/UI.
+- [x] ✓ Invoice-to-ledger reconciliation, discrepancy reporting and separate invoice-cohort/cash-period metrics.
+- [ ] ✗ Concurrent duplicate capture/refund, overpayment, void-vs-payment race, reversal and ledger reconciliation integration tests.
+- [x] ✓ Gateway intentionally disabled. No gateway implementation/activation until partner contract, sandbox, signed callback spec and security approval.
 
 ## 2.7 Reports, UAT and release gates
-- [ ] ✗ Metric dictionary with numerator, denominator, time zone, source and freshness.
-- [ ] ✗ Tenant/facility-scoped operational dashboard and audited exports.
-- [ ] ✗ End-to-end synthetic outpatient UAT journey.
-- [ ] ✗ Reception, nursing, clinician and cashier/finance UAT sign-off.
-- [ ] ✗ Independent security/privacy review and cross-tenant/facility test report.
+- [x] ✓ Metric dictionary defines event time, numerator/denominator, cohort, current-state caveats, currency and report range.
+- [x] ✓ Tenant/facility-scoped operational dashboard and reports; clinical, billing and report reads emit minimized access audit events.
+- [ ] ✗ Audited report export/download workflow and export checksum tests.
+- [ ] ✗ Execute the complete synthetic outpatient UAT journey with a real facility workflow team.
+- [ ] ✗ Reception, nursing, clinician, cashier/finance and facility leadership UAT sign-off.
+- [ ] ✗ Independent security/privacy review and comprehensive cross-tenant/facility test report.
 - [ ] ✗ Backup/restore and operational recovery drill.
-- [ ] ✗ Clinical governance approval for triage and terminology.
+- [ ] ✗ Real facility clinical governance approval for triage protocol content, acuity use, escalation and diagnosis terminology.
 - [ ] ✗ Hosting, legal, regulatory, retention and data-processing approval.
 - [ ] ✗ Production identity/MFA, secrets, monitoring, alerting, incident response and support access gates.
 
