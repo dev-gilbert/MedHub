@@ -53,7 +53,10 @@ public class OutpatientWorkflowService {
         if(!StringUtils.hasText(in.serviceCode()) || !StringUtils.hasText(in.displayName()))
             throw new IllegalArgumentException("Service code and display name are required");
         if(in.defaultPrice()==null || in.defaultPrice().signum()<0) throw new IllegalArgumentException("Service price cannot be negative");
-        String policy=oneOf(in.billingPolicy(),"PREPAID","POSTPAID");
+        String policy=StringUtils.hasText(in.billingPolicy())
+            ?oneOf(in.billingPolicy(),"PREPAID","POSTPAID")
+            :jdbc.queryForList("select default_policy from facility_billing_policies where tenant_id=? and facility_id=?",
+                tenant(),facilityId).stream().findFirst().map(x->String.valueOf(x.get("default_policy"))).orElse("PREPAID");
         String category=oneOf(in.category(),"CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER");
         UUID tenant=tenant(), actor=actor();
         if(in.departmentId()!=null) activeDepartment(facilityId,in.departmentId());
@@ -105,7 +108,8 @@ public class OutpatientWorkflowService {
         String serviceCode=in.serviceCode().trim().toUpperCase(Locale.ROOT);
         String category=oneOf(in.category(),"CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER");
         String currency=currency(in.currency());
-        String policy=oneOf(in.billingPolicy(),"PREPAID","POSTPAID");
+        String policy=StringUtils.hasText(in.billingPolicy())
+            ?oneOf(in.billingPolicy(),"PREPAID","POSTPAID"):String.valueOf(previous.get("billing_policy"));
         BigDecimal price=in.defaultPrice().setScale(2,RoundingMode.HALF_UP);
         jdbc.update("""
           insert into service_catalog_versions(tenant_id,facility_id,service_id,version_number,service_code,
@@ -126,7 +130,7 @@ public class OutpatientWorkflowService {
             "CHANGE_REASON_RECORDED",null,facilityId,Map.of("change_reason",in.changeReason().trim(),
               "previous_service_code",previous.get("service_code"),"new_service_code",in.serviceCode().trim().toUpperCase(Locale.ROOT),
               "previous_price",previous.get("default_price"),"new_price",in.defaultPrice(),
-              "previous_billing_policy",previous.get("billing_policy"),"new_billing_policy",in.billingPolicy(),
+              "previous_billing_policy",previous.get("billing_policy"),"new_billing_policy",policy,
               "new_version",nextVersion));
     }
 
