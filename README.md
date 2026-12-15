@@ -30,7 +30,7 @@ The product is intended for commercial use by multiple independent healthcare or
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
 | [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
-| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
+| [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |\n| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
 
@@ -52,7 +52,7 @@ Validate dependency versions, hosting, residency, cost and operational capacity 
 
 **Phase 1 platform foundation is in progress on branch `phase-1/platform-foundation`.** The branch now includes repository conventions, Spring Boot and React/TypeScript scaffolds, PostgreSQL migrations, separate local migration/runtime database roles, conditional OIDC JWT validation, active tenant-membership verification, request tenant context, transaction-local PostgreSQL RLS context, a health endpoint, integration tests and CI against PostgreSQL.
 
-The backend has integration coverage for tenant-scoped row visibility, cross-tenant write rejection and active membership checks. This is still an engineering foundation, not a usable or production-ready clinical system. A local Keycloak realm and browser OIDC client are included. Production MFA policy, production realm configuration, operational email credentials, independent security review, patient workflows and clinical workflows remain outstanding. CI results must be green for the latest branch head before merge.
+The backend has integration coverage for tenant-scoped row visibility, cross-tenant write rejection and active membership checks. This is still an engineering foundation, not a usable or production-ready clinical system. A local Keycloak realm and browser OIDC client are included. The local Keycloak realm now defines TOTP enrollment for new users. A Prometheus metrics endpoint, structured logs, health probes and optional private-network Prometheus scraper are included. Real browser Keycloak/TOTP smoke testing, production MFA enforcement, managed secrets, alerting/trace export, production infrastructure and independent security review remain release gates. Patient and clinical workflows are deliberately not part of Phase 1. CI results must be green for the latest branch head before merge.
 
 ## Development principles
 
@@ -77,4 +77,4 @@ Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provi
 
 ## Phase 1.10 identity and administration portal
 
-The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation, active member listing and membership suspension/restoration. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
+The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation, active member listing and membership suspension/restoration. See the [Phase 1 platform foundation checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) for implementation and release status. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
