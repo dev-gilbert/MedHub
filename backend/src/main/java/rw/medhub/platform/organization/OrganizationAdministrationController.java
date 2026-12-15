@@ -84,7 +84,7 @@ public class OrganizationAdministrationController {
     }
 
     @GetMapping("/members")
-    public List<OrganizationAdministrationService.Member> members() { return admin.members(); }
+    public List<OrganizationAdministrationService.Member> members(@RequestParam(required=false) UUID facilityId) { return admin.members(facilityId); }
 
     @PatchMapping("/members/{membershipId}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
