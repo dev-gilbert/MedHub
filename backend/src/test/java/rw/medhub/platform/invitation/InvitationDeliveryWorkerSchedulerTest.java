@@ -66,6 +66,7 @@ class InvitationDeliveryWorkerSchedulerTest {
         InvitationWorkTenantEnumerator enumerator = mock(InvitationWorkTenantEnumerator.class);
         InvitationDeliveryDispatcher dispatcher = mock(InvitationDeliveryDispatcher.class);
         InvitationDeliveryOutbox outbox = mock(InvitationDeliveryOutbox.class);
+        InvitationDeliveryOperationsService operations = mock(InvitationDeliveryOperationsService.class);
         UUID failedTenant = UUID.randomUUID();
         UUID healthyTenant = UUID.randomUUID();
 
