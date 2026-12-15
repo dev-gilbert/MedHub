@@ -41,7 +41,7 @@ public class InvitationDeliveryOperationsService {
               from invitation_delivery_outbox where tenant_id = ?
             """, tenantId);
         List<FailureCount> failures = jdbc.query("""
-            select coalesce(last_error_code, 'UNKNOWN') as error_code, count(*) as occurrences
+            select coalesce(last_error_code, 'UNKNOWN') as error_code, sum(failure_count) as occurrences
               from invitation_delivery_outbox
              where tenant_id = ? and failure_count > 0
              group by coalesce(last_error_code, 'UNKNOWN')
@@ -90,7 +90,7 @@ public class InvitationDeliveryOperationsService {
         int changed = jdbc.update("""
             update invitation_delivery_outbox outbox
                set status = 'RETRY', attempt_count = 0, next_attempt_at = now(),
-                   lease_owner = null, lease_expires_at = null, last_error_code = null,
+                   lease_owner = null, lease_expires_at = null,
                    payload_erased_at = null, updated_at = now()
               from tenant_invitations invitation
              where outbox.tenant_id = ? and outbox.id = ?
