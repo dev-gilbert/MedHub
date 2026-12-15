@@ -40,6 +40,9 @@ public class PatientService {
             select distinct p.id,p.medical_record_number,p.given_name,p.middle_name,p.family_name,
                    p.date_of_birth,p.phone,p.record_status
               from patient_records p
+              join patient_facility_access access
+                on access.tenant_id=p.tenant_id and access.patient_id=p.id
+               and access.facility_id=? and access.access_status='ACTIVE'
               left join patient_identifiers i
                 on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.patient_id=p.id
              where p.tenant_id=? and p.facility_id=? and p.record_status='ACTIVE'
@@ -54,7 +57,7 @@ public class PatientService {
                 rs.getObject("id", UUID.class), rs.getString("medical_record_number"),
                 rs.getString("given_name"), rs.getString("middle_name"), rs.getString("family_name"),
                 rs.getObject("date_of_birth", LocalDate.class), rs.getString("phone"), rs.getString("record_status")),
-            tenant(), facilityId, "%" + term + "%", "%" + term + "%", "%" + term + "%",
+            tenant(), facilityId, facilityId, "%" + term + "%", "%" + term + "%", "%" + term + "%",
             "%" + term + "%", "%" + term + "%", "%" + term + "%", "%" + term.toLowerCase(java.util.Locale.ROOT) + "%");
     }
 
@@ -72,7 +75,11 @@ public class PatientService {
         List<PatientSummary> possible = jdbc.query("""
             select id,medical_record_number,given_name,middle_name,family_name,date_of_birth,phone,record_status
               from patient_records
-             where tenant_id=? and facility_id=? and record_status='ACTIVE'
+             from patient_records p
+              join patient_facility_access access
+                on access.tenant_id=p.tenant_id and access.patient_id=p.id
+               and access.facility_id=? and access.access_status='ACTIVE'
+             where p.tenant_id=? and p.record_status='ACTIVE'
                and (
                  (date_of_birth is not distinct from ? and lower(given_name)=lower(?) and lower(family_name)=lower(?))
                  or (? is not null and phone=?)
@@ -83,7 +90,7 @@ public class PatientService {
                 rs.getObject("id", UUID.class), rs.getString("medical_record_number"),
                 rs.getString("given_name"), rs.getString("middle_name"), rs.getString("family_name"),
                 rs.getObject("date_of_birth", LocalDate.class), rs.getString("phone"), rs.getString("record_status")),
-            tenant, facilityId, input.dateOfBirth(), given, family, phone, phone);
+            facilityId, tenant, input.dateOfBirth(), given, family, phone, phone);
         if (!possible.isEmpty()) {
             throw new PossibleDuplicateException(possible);
         }
@@ -101,6 +108,11 @@ public class PatientService {
             phone, clean(input.email()), clean(input.addressLine()), clean(input.district()),
             clean(input.province()), input.countryCode() == null ? "RW" : input.countryCode().toUpperCase(java.util.Locale.ROOT),
             input.preferredLanguage() == null ? "en" : input.preferredLanguage(), actor);
+
+        jdbc.update("""
+            insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
+            values(?,?,?,?,'REGISTRATION')
+            """, tenant, facilityId, id, actor);
 
         if (input.identifierType() != null && !input.identifierType().isBlank()) {
             String value = input.identifierValue() == null ? "" : input.identifierValue().trim();
