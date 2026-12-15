@@ -56,7 +56,7 @@ class OrganizationOnboardingIntegrationTest {
         TenantContext.setTenantId(result.organizationId());
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        assertEquals(1, administration.members().size());
+        assertEquals(1, administration.members(null).size());
         assertThrows(IllegalArgumentException.class,
             () -> administration.membershipStatus(result.ownerMembershipId(), "SUSPENDED"));
 
@@ -95,7 +95,7 @@ class OrganizationOnboardingIntegrationTest {
             () -> administration.membershipStatus(result.ownerMembershipId(), "SUSPENDED"));
         assertThrows(IllegalArgumentException.class,
             () -> administration.membershipStatus(managerMembershipId, "SUSPENDED"));
-        assertEquals(2, administration.members().size());
+        assertEquals(2, administration.members(null).size());
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
         tx.executeWithoutResult(status -> {
             assertEquals(1, jdbc.queryForObject(
