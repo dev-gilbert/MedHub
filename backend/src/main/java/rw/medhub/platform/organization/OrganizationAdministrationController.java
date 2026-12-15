@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -115,9 +116,6 @@ public class OrganizationAdministrationController {
         @NotBlank @Pattern(regexp="^(RECEPTION|TRIAGE|CONSULTATION|LABORATORY|IMAGING|PHARMACY|CASHIER|OTHER)$") String servicePointType) {}
     public record StatusRequest(@NotBlank @Pattern(regexp="^(ACTIVE|INACTIVE)$") String status) {}
     public record InvitationRequest(@Email @NotBlank @Size(max=320) String email,
-        @NotBlank String roleId, String facilityId) {
-        public UUID roleId() { return UUID.fromString(roleId); }
-        public UUID facilityId() { return facilityId == null || facilityId.isBlank() ? null : UUID.fromString(facilityId); }
-    }
+        @NotNull UUID roleId, UUID facilityId) {}
     public record InvitationResponse(UUID id,String email,java.time.Instant expiresAt) {}
 }
