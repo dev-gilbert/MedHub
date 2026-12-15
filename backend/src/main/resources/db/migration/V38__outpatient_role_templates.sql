@@ -3,7 +3,7 @@
 -- than requiring the inviter to personally hold every clinical/financial power.
 
 INSERT INTO public.permission_catalog(permission_key,description) VALUES
- ('role.assign.operational_templates','Assign approved receptionist and cashier role templates'),
+ ('role.assign.operational_templates','Assign approved facility administrator, receptionist and cashier role templates'),
  ('role.assign.clinical_templates','Appoint approved triage and clinician role templates'),
  ('role.assign.governance','Appoint facility administrators and clinical governance leads'),
  ('catalog.read','View the facility service catalog'),
