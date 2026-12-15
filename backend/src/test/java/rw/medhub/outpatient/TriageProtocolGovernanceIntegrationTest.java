@@ -84,7 +84,7 @@ class TriageProtocolGovernanceIntegrationTest {
               """,String.class,tenant,facility,protocol)));
 
             TenantContext.setTenantId(UUID.randomUUID());
-            assertEquals(0,tx.execute(status->jdbc.queryForObject("""
+            assertEquals(Integer.valueOf(0),tx.execute(status->jdbc.queryForObject("""
               select count(*) from facility_triage_protocols where id=?
               """,Integer.class,protocol)));
         } finally {
