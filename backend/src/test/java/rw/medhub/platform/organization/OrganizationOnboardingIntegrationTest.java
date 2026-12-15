@@ -133,6 +133,55 @@ class OrganizationOnboardingIntegrationTest {
             extraFacility.id());
         assertNotNull(invitation.id());
         assertEquals("facility-admin@example.test", invitation.email());
+
+        UUID facilityAdminUserId = UUID.randomUUID();
+        String facilityAdminSubject = "facility-admin-" + UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("""
+                insert into app_users (id, identity_issuer, identity_subject, email, status)
+                values (?, ?, ?, ?, 'ACTIVE')
+                """, facilityAdminUserId, issuer, facilityAdminSubject,
+                "facility-admin-" + UUID.randomUUID() + "@example.test");
+            jdbc.update("""
+                insert into tenant_memberships (tenant_id, user_id, membership_status)
+                values (?, ?, 'ACTIVE')
+                """, result.organizationId(), facilityAdminUserId);
+            UUID facilityAdminMembershipId = jdbc.queryForObject("""
+                select id from tenant_memberships where tenant_id = ? and user_id = ?
+                """, UUID.class, result.organizationId(), facilityAdminUserId);
+            jdbc.update("""
+                insert into facility_memberships (tenant_id, facility_id, membership_id)
+                values (?, ?, ?)
+                """, result.organizationId(), extraFacility.id(), facilityAdminMembershipId);
+            jdbc.update("""
+                insert into membership_role_assignments (tenant_id, membership_id, role_id, facility_id)
+                values (?, ?, ?, ?)
+                """, result.organizationId(), facilityAdminMembershipId,
+                roles.stream().filter(role -> role.roleKey().equals("FACILITY_ADMIN")).findFirst().orElseThrow().id(),
+                extraFacility.id());
+        });
+        Jwt facilityAdminJwt = Jwt.withTokenValue("synthetic-facility-admin-token")
+            .header("alg", "none").issuer(issuer).subject(facilityAdminSubject).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(facilityAdminJwt));
+        assertEquals(result.organizationId(), administration.profile().id());
+        assertEquals(1, administration.facilities().size());
+        assertEquals(extraFacility.id(), administration.facilities().getFirst().id());
+        assertTrue(administration.roles(extraFacility.id()).stream()
+            .allMatch(role -> role.scope().equals("FACILITY")));
+        assertEquals(2, administration.members(extraFacility.id()).size());
+        assertFalse(administration.members(extraFacility.id()).getFirst().canManageMemberships());
+        assertThrows(SecurityException.class, () -> administration.departments(result.facilityId()));
+        assertThrows(SecurityException.class,
+            () -> administration.membershipStatus(result.ownerMembershipId(), "SUSPENDED"));
+        assertThrows(SecurityException.class, () -> administration.createFacility(
+            new OrganizationAdministrationService.FacilityInput("DENIED", "Denied Branch", "CLINIC",
+                null, null, null, null, null)));
+        var scopedInvitation = administration.invite("another-admin@example.test",
+            administration.roles(extraFacility.id()).stream()
+                .filter(role -> role.roleKey().equals("FACILITY_ADMIN")).findFirst().orElseThrow().id(),
+            extraFacility.id());
+        administration.revokeInvitation(scopedInvitation.id());
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
     }
 
     @Test
