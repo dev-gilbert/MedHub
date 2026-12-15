@@ -63,8 +63,16 @@ public class OrganizationAdministrationService {
             insert into facility_memberships(tenant_id,facility_id,membership_id)
             select distinct assignment.tenant_id, ?, assignment.membership_id
               from membership_role_assignments assignment
+              join tenant_memberships membership
+                on membership.tenant_id = assignment.tenant_id
+               and membership.id = assignment.membership_id
+              join app_users app_user on app_user.id = membership.user_id
+              join tenant_roles role
+                on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
              where assignment.tenant_id = ? and assignment.facility_id is null
                and assignment.revoked_at is null
+               and membership.membership_status = 'ACTIVE'
+               and app_user.status = 'ACTIVE' and role.is_active = true
             on conflict do nothing
             """, id, tenant);
         audit.record("facility.created","facility",id.toString(),AuditEventService.Outcome.SUCCESS,
