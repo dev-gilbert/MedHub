@@ -82,6 +82,12 @@ public class OutpatientController {
         workflows.transitionQueue(facilityId,ticketId,new OutpatientWorkflowService.QueueTransition(r.status()));
     }
 
+    @GetMapping("/triage")
+    public List<Map<String,Object>> triageObservations(@PathVariable UUID facilityId,
+      @RequestParam(required=false) UUID patientId) {
+        return workflows.triageObservations(facilityId,patientId);
+    }
+
     @PostMapping("/triage")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> triage(@PathVariable UUID facilityId,@Valid @RequestBody TriageRequest r) {
@@ -102,6 +108,15 @@ public class OutpatientController {
     public void encounterTransition(@PathVariable UUID facilityId,@PathVariable UUID encounterId,@Valid @RequestBody StatusReasonRequest r) {
         workflows.transitionEncounter(facilityId,encounterId,new OutpatientWorkflowService.EncounterTransition(r.status(),r.reason()));
     }
+    @GetMapping("/encounters/{encounterId}/notes")
+    public List<Map<String,Object>> notes(@PathVariable UUID facilityId,@PathVariable UUID encounterId) {
+        return workflows.notes(facilityId,encounterId);
+    }
+    @GetMapping("/encounters/{encounterId}/diagnoses")
+    public List<Map<String,Object>> diagnoses(@PathVariable UUID facilityId,@PathVariable UUID encounterId) {
+        return workflows.diagnoses(facilityId,encounterId);
+    }
+
     @PostMapping("/encounters/{encounterId}/notes")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> note(@PathVariable UUID facilityId,@PathVariable UUID encounterId,@Valid @RequestBody NoteRequest r) {
@@ -146,6 +161,10 @@ public class OutpatientController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void issueInvoice(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
         workflows.issueInvoice(facilityId,invoiceId);
+    }
+    @GetMapping("/invoices/{invoiceId}/payments")
+    public List<Map<String,Object>> invoicePayments(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
+        return workflows.invoicePayments(facilityId,invoiceId);
     }
     @PostMapping("/invoices/{invoiceId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
