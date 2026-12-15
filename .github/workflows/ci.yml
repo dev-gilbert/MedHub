@@ -50,6 +50,8 @@ jobs:
       - name: Verify backend
         working-directory: backend
         run: mvn --batch-mode verify
+      - name: Build backend container image
+        run: docker build --file backend/Dockerfile --tag medhub-api:ci .
 
   frontend:
     name: Frontend checks
@@ -74,3 +76,7 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+      - name: Build frontend container image
+        run: docker build --file frontend/Dockerfile --tag medhub-web:ci --build-arg VITE_OIDC_URL=http://localhost:8180 --build-arg VITE_OIDC_REALM=medhub --build-arg VITE_OIDC_CLIENT_ID=medhub-web frontend
+      - name: Validate local Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet
