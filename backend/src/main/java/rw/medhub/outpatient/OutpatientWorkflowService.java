@@ -609,7 +609,15 @@ public class OutpatientWorkflowService {
         if(!facilityPolicy.isEmpty()){facilityDefault=String.valueOf(facilityPolicy.get(0).get("default_policy"));currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
         List<Map<String,Object>> serviceRows=new ArrayList<>();
         boolean serviceRequiresPrepaid=false;
+        int priceOverrideCount=0;
         for(InvoiceLineInput line:in.lines()) {
+            if(line.unitPrice()!=null) {
+                if(!authorization.hasPermission(facilityId,"catalog.manage"))
+                    throw new org.springframework.security.access.AccessDeniedException("Tariff override requires catalog.manage");
+                if(!StringUtils.hasText(line.priceOverrideReason())||line.priceOverrideReason().trim().length()<5)
+                    throw new IllegalArgumentException("A specific tariff override reason is required");
+                priceOverrideCount++;
+            }
             Map<String,Object> service=jdbc.queryForMap("""
               select display_name,default_price,currency,billing_policy,is_active from service_catalog
                where tenant_id=? and facility_id=? and id=?
@@ -657,7 +665,7 @@ public class OutpatientWorkflowService {
         jdbc.update("update invoices set subtotal=?,total=?,updated_at=now() where tenant_id=? and id=?",
             total,total,tenant,invoice);
         audit.record("invoice.drafted","invoice",invoice.toString(),AuditEventService.Outcome.SUCCESS,
-            null,null,facilityId,Map.of("line_count",in.lines().size(),"billing_policy",selected));
+            null,null,facilityId,Map.of("line_count",in.lines().size(),"billing_policy",selected,"price_override_count",priceOverrideCount));
         return invoice;
     }
 
@@ -1128,7 +1136,7 @@ public class OutpatientWorkflowService {
     public record DiagnosisInput(String codeSystem,String code,String displayText,String diagnosisType) {}
     public record OrderInput(UUID serviceId,String priorityCode,String clinicalIndication) {}
     public record OrderTransition(String status,String reason) {}
-    public record InvoiceLineInput(UUID serviceId,UUID orderId,BigDecimal quantity,BigDecimal unitPrice) {}
+    public record InvoiceLineInput(UUID serviceId,UUID orderId,BigDecimal quantity,BigDecimal unitPrice,String priceOverrideReason) {}
     public record InvoiceInput(UUID patientId,UUID encounterId,String billingPolicy,List<InvoiceLineInput> lines) {}
     public record PaymentInput(BigDecimal amount,String currency,String method,String externalReference,String idempotencyKey) {}
     public record PaymentReversal(String status,String reason) {}
