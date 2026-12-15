@@ -975,6 +975,14 @@ public class OutpatientWorkflowService {
                 throw new IllegalArgumentException("Appointment is outside the schedule or not aligned to complete slots");
         }
         if(in.servicePointId()!=null) activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
+        if(in.providerUserId()!=null) {
+            Boolean provider=jdbc.queryForObject("""
+              select exists(select 1 from facility_memberships fm join tenant_memberships tm
+                on tm.tenant_id=fm.tenant_id and tm.id=fm.membership_id
+               where fm.tenant_id=? and fm.facility_id=? and tm.user_id=? and tm.membership_status='ACTIVE')
+              """,Boolean.class,tenant(),facilityId,in.providerUserId());
+            if(!Boolean.TRUE.equals(provider)) throw new IllegalArgumentException("Appointment provider must be an active facility member");
+        }
     }
 
     private void enforcePrepaidGate(UUID facilityId, UUID orderId) {
