@@ -1105,6 +1105,7 @@ public class OutpatientWorkflowService {
     public void issueInvoice(UUID facilityId, UUID invoiceId) {
         require(facilityId,"billing.manage");
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        requirePatientAccess(facilityId,(UUID)invoice.get("patient_id"));
         if(!"DRAFT".equals(invoice.get("status"))) throw new IllegalStateException("Only draft invoices can be issued");
         Integer lines=jdbc.queryForObject("select count(*) from invoice_lines where tenant_id=? and invoice_id=?",
             Integer.class,tenant(),invoiceId);
@@ -1121,6 +1122,7 @@ public class OutpatientWorkflowService {
         if(!StringUtils.hasText(reason)||reason.trim().length()<5)
             throw new IllegalArgumentException("A specific invoice void reason is required");
         Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        requirePatientAccess(facilityId,(UUID)invoice.get("patient_id"));
         if(!Set.of("DRAFT","ISSUED").contains(String.valueOf(invoice.get("status"))))
             throw new IllegalStateException("Only draft or unpaid issued invoices can be voided");
         if(((BigDecimal)invoice.get("amount_paid")).signum()>0)
