@@ -1,29 +1,55 @@
-export default function App() {
-  return (
-    <main className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="/" aria-label="MedHub home">
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span>MedHub</span>
-        </a>
-        <span className="environment-label">Platform foundation</span>
-      </header>
-      <section className="welcome" aria-labelledby="welcome-title">
-        <p className="eyebrow">Healthcare operations, connected</p>
-        <h1 id="welcome-title">A clearer foundation for better care.</h1>
-        <p className="intro">
-          MedHub is being built around reliable patient information, secure
-          workflows and connected healthcare teams.
-        </p>
-        <div className="status-panel" role="status">
-          <span className="status-dot" aria-hidden="true" />
-          <div>
-            <strong>Development workspace</strong>
-            <p>The application shell is ready for the first platform modules.</p>
-          </div>
-        </div>
-      </section>
-      <footer>MedHub · Rwanda-first healthcare information platform</footer>
-    </main>
-  );
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { getAccessToken, identityConfigured, initializeIdentity, keycloak } from './identity';
+
+type Row = { id:string; name:string; code:string; status?:string; [key:string]:unknown };
+type Role = { id:string; displayName:string; scope:string };
+type Invitation = { id:string; email:string; status:string; expiresAt:string; roleKey:string };
+type Organization = { id:string; legalName:string; displayName:string; countryCode:string; status:string; contactEmail?:string; contactPhone?:string };
+
+async function api<T>(path:string, tenant?:string, init:RequestInit={}):Promise<T> {
+  const token=await getAccessToken(); const headers=new Headers(init.headers);
+  headers.set('Authorization',`Bearer ${token}`); headers.set('Accept','application/json');
+  if(init.body) headers.set('Content-Type','application/json'); if(tenant) headers.set('X-Tenant-ID',tenant);
+  const response=await fetch(path,{...init,headers});
+  if(!response.ok){const detail=await response.text();throw new Error(detail.length<400?detail:`Request failed (${response.status})`);}
+  if(response.status===204)return undefined as T; return response.json() as Promise<T>;
 }
+
+export default function App() {
+  const [ready,setReady]=useState(false),[signedIn,setSignedIn]=useState(false);
+  const [tenant,setTenant]=useState(sessionStorage.getItem('medhub.tenant')??'');
+  const [org,setOrg]=useState<Organization|null>(null),[facilities,setFacilities]=useState<Row[]>([]);
+  const [facility,setFacility]=useState(''),[departments,setDepartments]=useState<Row[]>([]);
+  const [department,setDepartment]=useState(''),[points,setPoints]=useState<Row[]>([]);
+  const [roles,setRoles]=useState<Role[]>([]),[invitations,setInvitations]=useState<Invitation[]>([]);
+  const [view,setView]=useState<'overview'|'facilities'|'team'>('overview');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+
+  useEffect(()=>{let live=true;initializeIdentity().then(v=>{if(live){setSignedIn(v);setReady(true);}}).catch(()=>{if(live){setError('Keycloak is unavailable or misconfigured.');setReady(true);}});if(keycloak){keycloak.onAuthSuccess=()=>setSignedIn(true);keycloak.onAuthLogout=()=>setSignedIn(false);keycloak.onTokenExpired=()=>{void keycloak.updateToken(30).catch(()=>setSignedIn(false));};}return()=>{live=false;};},[]);
+  const call=useCallback(<T,>(path:string,init?:RequestInit)=>api<T>(path,tenant||undefined,init),[tenant]);
+  const refresh=useCallback(async()=>{if(!tenant)return;setBusy(true);try{const [o,f,r,i]=await Promise.all([call<Organization>('/api/v1/organization'),call<Row[]>('/api/v1/organization/facilities'),call<Role[]>('/api/v1/organization/roles'),call<Invitation[]>('/api/v1/organization/invitations')]);setOrg(o);setFacilities(f);setRoles(r);setInvitations(i);setFacility(x=>f.some(v=>v.id===x)?x:(f[0]?.id??''));}catch(e){setError(e instanceof Error?e.message:'Unable to load workspace.');}finally{setBusy(false);}},[call,tenant]);
+  useEffect(()=>{if(signedIn&&tenant)void refresh();},[signedIn,tenant,refresh]);
+  useEffect(()=>{if(!facility){setDepartments([]);return;}call<Row[]>(`/api/v1/organization/facilities/${facility}/departments`).then(v=>{setDepartments(v);setDepartment(x=>v.some(d=>d.id===x)?x:(v[0]?.id??''));}).catch(e=>setError(String(e)));},[call,facility]);
+  useEffect(()=>{if(!facility||!department){setPoints([]);return;}call<Row[]>(`/api/v1/organization/facilities/${facility}/departments/${department}/service-points`).then(setPoints).catch(e=>setError(String(e)));},[call,facility,department]);
+  const run=async(event:FormEvent<HTMLFormElement>,fn:(data:FormData)=>Promise<void>)=>{event.preventDefault();setBusy(true);setError('');setMessage('');try{await fn(new FormData(event.currentTarget));}catch(e){setError(e instanceof Error?e.message:'Operation failed.');}finally{setBusy(false);}};
+  const changeTenant=(id:string)=>{sessionStorage.setItem('medhub.tenant',id);setTenant(id);};
+  if(!identityConfigured)return <main className="center"><Brand/><section className="panel"><p className="eyebrow">Identity setup</p><h1>Connect MedHub to Keycloak.</h1><p>Configure VITE_OIDC_URL, VITE_OIDC_REALM and VITE_OIDC_CLIENT_ID using frontend/.env.example.</p></section></main>;
+  if(!ready)return <main className="center"><Brand/><p>Connecting to Keycloak…</p></main>;
+  if(!signedIn)return <main className="center"><Brand/><section className="panel welcome"><p className="eyebrow">Healthcare operations, connected</p><h1>A secure workspace for your facility.</h1><p>Sign in through your organization's identity provider. MedHub never handles your password.</p><button className="primary" onClick={()=>keycloak?.login()}>Sign in securely ↗</button></section>{error&&<p className="error">{error}</p>}</main>;
+
+  return <div className="app-shell"><header className="topbar"><Brand/><div className="account"><span>{keycloak?.tokenParsed?.preferred_username??keycloak?.tokenParsed?.email??'Signed in'}</span><button className="quiet" onClick={()=>keycloak?.logout({redirectUri:location.origin})}>Sign out</button></div></header>
+  {!tenant?<main className="onboarding"><p className="eyebrow">Organization onboarding</p><h1>Register your healthcare organization.</h1><p className="lead">Your verified Keycloak identity becomes the first organization owner.</p>
+  <form className="panel form-grid" onSubmit={e=>run(e,async d=>{const payload=Object.fromEntries(d.entries());const result=await api<{organizationId:string}>('/api/v1/onboarding/organizations',undefined,{method:'POST',body:JSON.stringify(payload)});changeTenant(result.organizationId);setMessage('Organization created successfully.');})}>
+  <h2>Organization</h2><label>Legal name<input name="legalName" required/></label><label>Display name<input name="displayName" required/></label><label>Country<select name="countryCode"><option value="RW">Rwanda</option><option value="UG">Uganda</option><option value="KE">Kenya</option><option value="TZ">Tanzania</option><option value="BI">Burundi</option></select></label><label>Registration number<input name="registrationNumber"/></label><label>Tax ID<input name="taxIdentificationNumber"/></label><label>Contact email<input name="contactEmail" type="email"/></label><label>Contact phone<input name="contactPhone"/></label>
+  <div className="form-divider"/><h2>First facility</h2><label>Facility name<input name="facilityName" required/></label><label>Facility code<input name="facilityCode" defaultValue="MAIN" required/></label><label>Facility type<select name="facilityType"><option>CLINIC</option><option>HOSPITAL</option><option>HEALTH_CENTRE</option><option>DISPENSARY</option><option>OTHER</option></select></label><label>Address<input name="facilityAddress"/></label><label>District<input name="facilityDistrict"/></label><label>Province / city<input name="facilityProvince"/></label><label>Phone<input name="facilityPhone"/></label><label>Email<input name="facilityEmail" type="email"/></label><button className="primary" disabled={busy}>Create organization →</button></form></main>
+  :<main className="workspace"><aside className="sidebar"><p className="eyebrow">Workspace</p><button className={view==='overview'?'nav active':'nav'} onClick={()=>setView('overview')}>Overview</button><button className={view==='facilities'?'nav active':'nav'} onClick={()=>setView('facilities')}>Facilities & services</button><button className={view==='team'?'nav active':'nav'} onClick={()=>setView('team')}>Administrators</button><div className="tenant-switch"><small>Tenant ID</small><code>{tenant}</code><button className="quiet" onClick={()=>{sessionStorage.removeItem('medhub.tenant');setTenant('');}}>Switch organization</button></div></aside>
+  <section className="content"><div className="page-heading"><div><p className="eyebrow">Organization administration</p><h1>{org?.displayName??'Organization'}</h1><p>{org?.legalName} · {org?.countryCode} · {org?.status}</p></div><button className="quiet" onClick={()=>void refresh()} disabled={busy}>↻ Refresh</button></div>
+  {view==='overview'&&<><div className="metric-grid"><Metric label="Facilities" value={facilities.length}/><Metric label="Departments" value={departments.length}/><Metric label="Service points" value={points.length}/><Metric label="Pending invitations" value={invitations.filter(x=>x.status==='PENDING').length}/></div><section className="panel"><h2>Organization profile</h2><div className="profile-grid"><p><small>Legal name</small><strong>{org?.legalName}</strong></p><p><small>Country</small><strong>{org?.countryCode}</strong></p><p><small>Contact email</small><strong>{org?.contactEmail??'Not supplied'}</strong></p><p><small>Contact phone</small><strong>{org?.contactPhone??'Not supplied'}</strong></p></div></section></>}
+  {view==='facilities'&&<><div className="two-column"><section className="panel"><h2>Add facility / branch</h2><form className="stack" onSubmit={e=>run(e,async d=>{await call('/api/v1/organization/facilities',{method:'POST',body:JSON.stringify(Object.fromEntries(d.entries()))});await refresh();setMessage('Facility added.');})}><label>Name<input name="name" required/></label><label>Code<input name="code" required/></label><label>Type<select name="facilityType"><option>CLINIC</option><option>HOSPITAL</option><option>HEALTH_CENTRE</option><option>DISPENSARY</option><option>OTHER</option></select></label><label>Address<input name="addressLine"/></label><label>District<input name="district"/></label><label>Province<input name="province"/></label><label>Phone<input name="phone"/></label><label>Email<input name="email" type="email"/></label><button className="primary" disabled={busy}>Add facility</button></form></section><section className="panel"><h2>Registered facilities</h2><div className="list">{facilities.map(f=><button key={f.id} className={facility===f.id?'list-row selected':'list-row'} onClick={()=>setFacility(f.id)}><strong>{f.name}</strong><small>{f.code} · {String(f.facilityType)} · {f.status}</small></button>)}</div></section></div>
+  {facility&&<section className="panel"><h2>Configure {facilities.find(x=>x.id===facility)?.name}</h2><div className="two-column"><div><h3>Departments</h3><form className="inline-form" onSubmit={e=>run(e,async d=>{await call(`/api/v1/organization/facilities/${facility}/departments`,{method:'POST',body:JSON.stringify({code:d.get('code'),name:d.get('name'),departmentType:d.get('type')})});setDepartments(await call<Row[]>(`/api/v1/organization/facilities/${facility}/departments`));})}><input name="name" placeholder="Department" required/><input name="code" placeholder="Code" required/><select name="type"><option>CLINICAL</option><option>DIAGNOSTIC</option><option>ADMINISTRATIVE</option><option>SUPPORT</option><option>OTHER</option></select><button className="primary">Add</button></form><div className="list">{departments.map(d=><button key={d.id} className={department===d.id?'list-row selected':'list-row'} onClick={()=>setDepartment(d.id)}><strong>{d.name}</strong><small>{d.code} · {String(d.departmentType)}</small></button>)}</div></div><div><h3>Service points</h3><form className="inline-form" onSubmit={e=>run(e,async d=>{await call(`/api/v1/organization/facilities/${facility}/departments/${department}/service-points`,{method:'POST',body:JSON.stringify({code:d.get('code'),name:d.get('name'),servicePointType:d.get('type')})});setPoints(await call<Row[]>(`/api/v1/organization/facilities/${facility}/departments/${department}/service-points`));})}><input name="name" placeholder="Service point" required/><input name="code" placeholder="Code" required/><select name="type"><option>RECEPTION</option><option>TRIAGE</option><option>CONSULTATION</option><option>LABORATORY</option><option>IMAGING</option><option>PHARMACY</option><option>CASHIER</option><option>OTHER</option></select><button className="primary" disabled={!department}>Add</button></form><div className="list">{points.map(p=><div className="list-row" key={p.id}><strong>{p.name}</strong><small>{p.code} · {String(p.servicePointType)}</small></div>)}</div></div></div></section>}</>}
+  {view==='team'&&<div className="two-column"><section className="panel"><h2>Invite administrator</h2><form className="stack" onSubmit={e=>run(e,async d=>{await call('/api/v1/organization/invitations',{method:'POST',body:JSON.stringify({email:d.get('email'),roleId:d.get('roleId'),facilityId:d.get('facilityId')||null})});setInvitations(await call<Invitation[]>('/api/v1/organization/invitations'));setMessage('Invitation queued. Delivery requires configured SMTP.');})}><label>Email<input name="email" type="email" required/></label><label>Role<select name="roleId" required>{roles.map(r=><option key={r.id} value={r.id}>{r.displayName} · {r.scope}</option>)}</select></label><label>Facility scope<select name="facilityId"><option value="">Organization-wide</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><button className="primary" disabled={busy||!roles.length}>Queue invitation</button></form></section><section className="panel"><h2>Invitation history</h2><div className="list">{invitations.map(i=><div className="list-row" key={i.id}><strong>{i.email}</strong><small>{i.roleKey} · {i.status} · expires {new Date(i.expiresAt).toLocaleDateString()}</small>{i.status==='PENDING'&&<button className="quiet danger" onClick={async()=>{try{await call(`/api/v1/organization/invitations/${i.id}`,{method:'DELETE'});setInvitations(await call<Invitation[]>('/api/v1/organization/invitations'));}catch(e){setError(String(e));}}}>Revoke</button>}</div>)}</div></section></div>}
+  {message&&<p className="notice" role="status">{message}</p>}{error&&<p className="error" role="alert">{error}</p>}</section></main>}
+  <footer>MedHub · Use synthetic data only until independent security, clinical and regulatory approval.</footer></div>;
+}
+function Brand(){return <a className="brand" href="/"><span className="brand-mark">M</span>MedHub</a>;}
+function Metric({label,value}:{label:string;value:number}){return <article className="metric"><span>{label}</span><strong>{value}</strong></article>;}
