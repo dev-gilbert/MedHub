@@ -189,6 +189,21 @@ public class OutpatientController {
       @Valid @RequestBody PaymentRequest r) {
         return workflows.collectPayment(facilityId,invoiceId,r.toInput());
     }
+    @GetMapping("/payments/{paymentId}/refunds")
+    public List<Map<String,Object>> paymentRefunds(@PathVariable UUID facilityId,@PathVariable UUID paymentId) {
+        return workflows.paymentRefunds(facilityId,paymentId);
+    }
+    @PostMapping("/payments/{paymentId}/refunds")
+    @ResponseStatus(HttpStatus.CREATED)
+    public OutpatientWorkflowService.RefundResult refund(@PathVariable UUID facilityId,@PathVariable UUID paymentId,
+      @Valid @RequestBody RefundRequest r) {
+        return workflows.refundPayment(facilityId,paymentId,new OutpatientWorkflowService.RefundInput(
+          r.amount(),r.currency(),r.reason(),r.externalReference(),r.idempotencyKey()));
+    }
+    @GetMapping("/refunds/{refundId}/receipt")
+    public Map<String,Object> refundReceipt(@PathVariable UUID facilityId,@PathVariable UUID refundId) {
+        return workflows.refundReceipt(facilityId,refundId);
+    }
     @PostMapping("/payments/{paymentId}/reverse")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reversePayment(@PathVariable UUID facilityId,@PathVariable UUID paymentId,@Valid @RequestBody PaymentReversalRequest r) {
@@ -296,6 +311,9 @@ public class OutpatientController {
       OutpatientWorkflowService.PaymentInput toInput(){return new OutpatientWorkflowService.PaymentInput(amount,currency,method,externalReference,idempotencyKey);}
     }
     public record PaymentReversalRequest(@NotBlank String status,@NotBlank @Size(min=5,max=2000) String reason) {}
+    public record RefundRequest(@NotNull @DecimalMin(value="0.01") BigDecimal amount,
+      @Pattern(regexp="^[A-Za-z]{3}$") String currency,@NotBlank @Size(min=5,max=2000) String reason,
+      @Size(max=160) String externalReference,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record FollowUpRequest(@NotNull UUID patientId,UUID encounterId,@NotNull OffsetDateTime dueAt,
       @NotBlank @Size(max=40) String taskType,@NotBlank @Size(max=4000) String instructions,UUID assignedTo) {
       OutpatientWorkflowService.FollowUpInput toInput(){return new OutpatientWorkflowService.FollowUpInput(patientId,encounterId,dueAt,taskType,instructions,assignedTo);}
