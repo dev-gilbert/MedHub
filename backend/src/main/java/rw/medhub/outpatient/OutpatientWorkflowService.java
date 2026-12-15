@@ -120,6 +120,16 @@ public class OutpatientWorkflowService {
            in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
            in.effectiveFrom()==null||(in.effectiveUntil()!=null&&in.effectiveUntil().isBefore(in.effectiveFrom())))
             throw new IllegalArgumentException("Invalid provider/resource schedule");
+        activeDepartment(facilityId,in.departmentId());
+        if(in.servicePointId()!=null) activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
+        if(in.providerUserId()!=null) {
+            Boolean provider=jdbc.queryForObject("""
+              select exists(select 1 from facility_memberships fm join tenant_memberships tm
+                on tm.tenant_id=fm.tenant_id and tm.id=fm.membership_id
+               where fm.tenant_id=? and fm.facility_id=? and tm.user_id=? and tm.membership_status='ACTIVE')
+              """,Boolean.class,tenant(),facilityId,in.providerUserId());
+            if(!Boolean.TRUE.equals(provider)) throw new IllegalArgumentException("Provider must be an active member of this facility");
+        }
         UUID id=jdbc.queryForObject("""
             insert into provider_schedules(tenant_id,facility_id,department_id,service_point_id,
               provider_user_id,resource_key,weekday,starts_at,ends_at,slot_minutes,effective_from,
@@ -179,6 +189,7 @@ public class OutpatientWorkflowService {
     public CheckInResult createWalkIn(UUID facilityId, WalkInInput in) {
         require(facilityId,"appointment.manage");
         requirePatientAccess(facilityId,in.patientId());
+        activeDepartment(facilityId,in.departmentId());
         activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
         OffsetDateTime now=OffsetDateTime.now();
         UUID tenant=tenant(),actor=actor();
@@ -323,13 +334,18 @@ public class OutpatientWorkflowService {
     public UUID openEncounter(UUID facilityId, EncounterInput in) {
         require(facilityId,"encounter.create");
         requirePatientAccess(facilityId,in.patientId());
+        UUID linkedAppointmentId=in.appointmentId();
         if(in.queueTicketId()!=null) {
             Map<String,Object> q=lockRow("queue_tickets",facilityId,in.queueTicketId());
             if(!Objects.equals(q.get("patient_id"),in.patientId())||!"IN_SERVICE".equals(q.get("status")))
                 throw new IllegalStateException("Encounter requires this patient's queue ticket to be in service");
+            UUID queueAppointment=(UUID)q.get("appointment_id");
+            if(linkedAppointmentId!=null&&!Objects.equals(linkedAppointmentId,queueAppointment))
+                throw new IllegalArgumentException("Queue ticket and appointment references do not match");
+            if(linkedAppointmentId==null) linkedAppointmentId=queueAppointment;
         }
-        if(in.appointmentId()!=null) {
-            Map<String,Object> a=lockRow("appointments",facilityId,in.appointmentId());
+        if(linkedAppointmentId!=null) {
+            Map<String,Object> a=lockRow("appointments",facilityId,linkedAppointmentId);
             if(!Objects.equals(a.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Appointment belongs to another patient");
             if(!Set.of("CHECKED_IN","IN_SERVICE").contains(String.valueOf(a.get("status"))))
                 throw new IllegalStateException("Encounter requires an appointment that has checked in");
@@ -344,7 +360,7 @@ public class OutpatientWorkflowService {
           insert into encounters(tenant_id,facility_id,patient_id,appointment_id,queue_ticket_id,
             encounter_number,encounter_type,status,attending_user_id,created_by)
           values(?,?,?,?,?,? ,?,'OPEN',?,?) returning id
-          """,UUID.class,tenant(),facilityId,in.patientId(),in.appointmentId(),in.queueTicketId(),
+          """,UUID.class,tenant(),facilityId,in.patientId(),linkedAppointmentId,in.queueTicketId(),
           nextNumber(facilityId,"ENC"),type,in.attendingUserId(),actor());
         audit.record("encounter.opened","encounter",id.toString(),AuditEventService.Outcome.SUCCESS,
             null,null,facilityId,Map.of("encounter_type",type));
@@ -876,6 +892,7 @@ public class OutpatientWorkflowService {
 
     private void validateAppointment(UUID facilityId, AppointmentInput in) {
         requirePatientAccess(facilityId,in.patientId());
+        activeDepartment(facilityId,in.departmentId());
         if(in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
            Duration.between(in.startsAt(),in.endsAt()).toMinutes()>480)
             throw new IllegalArgumentException("Appointment time range is invalid");
@@ -962,6 +979,13 @@ public class OutpatientWorkflowService {
             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
           """,Boolean.class,tenant(),facilityId,patientId);
         if(!Boolean.TRUE.equals(allowed)) throw new IllegalArgumentException("Patient is not accessible at this facility");
+    }
+
+    private void activeDepartment(UUID facilityId,UUID departmentId) {
+        Boolean active=jdbc.queryForObject("""
+          select exists(select 1 from departments where tenant_id=? and facility_id=? and id=? and status='ACTIVE')
+          """,Boolean.class,tenant(),facilityId,departmentId);
+        if(!Boolean.TRUE.equals(active)) throw new IllegalArgumentException("Active department not found in this facility");
     }
 
     private void activeServicePoint(UUID facilityId, UUID departmentId, UUID servicePointId) {
