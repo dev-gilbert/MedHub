@@ -31,3 +31,8 @@ Maintain a subprocessor register and assess data location, access, retention, br
 
 ## Production release gates
 Privacy impact assessment where required; legal/regulatory mapping; tenant isolation tests; independent security assessment with critical findings closed; restore and incident drills; clinical workflow sign-off; training/support/downtime procedures; migration reconciliation; monitoring and alerting.
+
+
+## Organization onboarding boundary (Phase 1.9)
+
+Organization registration requires an authenticated OIDC token with a literal boolean `email_verified=true`. Only the exact onboarding POST bypasses the tenant membership filter; the OIDC resource-server chain still authenticates it. The backend calls a narrowly scoped SECURITY DEFINER database function owned by non-login `medhub_control_plane`. The function binds initial ownership to exact issuer + subject, rejects an existing suspended/deprovisioned identity, and performs all initial tenant setup atomically. Do not expose the function owner as a login or grant it to API/worker roles. Public production onboarding additionally requires edge rate limiting, abuse controls, HTTPS, MFA and production OIDC configuration.
