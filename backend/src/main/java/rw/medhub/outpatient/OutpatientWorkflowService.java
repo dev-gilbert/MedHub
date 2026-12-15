@@ -364,6 +364,11 @@ public class OutpatientWorkflowService {
         requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Invalid appointment transition "+current+" -> "+target);
+        if(target.equals("CANCELLED")&&Boolean.TRUE.equals(jdbc.queryForObject("""
+          select exists(select 1 from encounters where tenant_id=? and facility_id=? and appointment_id=?
+            and status in ('OPEN','IN_PROGRESS'))
+          """,Boolean.class,tenant,facilityId,appointmentId)))
+            throw new IllegalStateException("Cancel the active encounter with a reason before cancelling its appointment");
         if(Set.of("CANCELLED","NO_SHOW").contains(target)&&(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5))
             throw new IllegalArgumentException("A specific reason of at least five characters is required for cancellation or no-show");
         if(target.equals("CHECKED_IN")&&row.get("service_point_id")==null) throw new IllegalStateException("Assign a service point before check-in");
@@ -430,6 +435,11 @@ public class OutpatientWorkflowService {
         requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!queueTransitionAllowed(current,target)) throw new IllegalStateException("Invalid queue transition "+current+" -> "+target);
+        if(Set.of("CANCELLED","LEFT").contains(target)&&Boolean.TRUE.equals(jdbc.queryForObject("""
+          select exists(select 1 from encounters where tenant_id=? and facility_id=? and queue_ticket_id=?
+            and status in ('OPEN','IN_PROGRESS'))
+          """,Boolean.class,tenant,facilityId,ticketId)))
+            throw new IllegalStateException("Cancel the active encounter with a reason before cancelling or leaving its queue ticket");
         int changed=jdbc.update("""
             update queue_tickets set status=?,called_at=case when ?='CALLED' then now() else called_at end,
               service_started_at=case when ?='IN_SERVICE' then now() else service_started_at end,
