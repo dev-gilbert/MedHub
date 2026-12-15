@@ -130,7 +130,7 @@ public class InvitationAcceptanceService {
                            lease_expires_at = null,
                            updated_at = now()
                      where tenant_id = ? and invitation_id = ?
-                       and status in ('PENDING', 'RETRY', 'PROCESSING')
+                       and status in ('PENDING', 'RETRY', 'PROCESSING', 'DEAD_LETTER')
                     """, invitation.tenantId(), invitation.id());
             return AcceptanceResult.EXPIRED;
         }
