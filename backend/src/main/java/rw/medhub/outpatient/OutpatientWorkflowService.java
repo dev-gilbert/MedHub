@@ -163,6 +163,8 @@ public class OutpatientWorkflowService {
               a.reason,a.cancellation_reason,p.medical_record_number,p.given_name,p.family_name
              from appointments a join patient_records p
                on p.tenant_id=a.tenant_id and p.id=a.patient_id
+             join patient_facility_access pfa on pfa.tenant_id=a.tenant_id
+               and pfa.facility_id=a.facility_id and pfa.patient_id=a.patient_id and pfa.access_status='ACTIVE'
             where a.tenant_id=? and a.facility_id=? and a.starts_at < ? and a.ends_at > ?
             order by a.starts_at limit 500
             """,tenant(),facilityId,to,from);
@@ -213,6 +215,7 @@ public class OutpatientWorkflowService {
         String target=oneOf(in.status(),"CONFIRMED","CHECKED_IN","CANCELLED","NO_SHOW","IN_SERVICE","COMPLETED");
         UUID tenant=tenant();
         Map<String,Object> row=lockRow("appointments",facilityId,appointmentId);
+        requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Invalid appointment transition "+current+" -> "+target);
         if(Set.of("CANCELLED","NO_SHOW").contains(target)&&!StringUtils.hasText(in.reason()))
@@ -243,6 +246,8 @@ public class OutpatientWorkflowService {
               p.medical_record_number,p.given_name,p.family_name
              from queue_tickets q join patient_records p
                on p.tenant_id=q.tenant_id and p.id=q.patient_id
+             join patient_facility_access pfa on pfa.tenant_id=q.tenant_id
+               and pfa.facility_id=q.facility_id and pfa.patient_id=q.patient_id and pfa.access_status='ACTIVE'
             where q.tenant_id=? and q.facility_id=? and q.service_point_id=?
               and q.status in ('WAITING','CALLED','IN_SERVICE')
             order by case q.priority_code when 'URGENT' then 0 when 'HIGH' then 1 else 2 end,q.arrived_at
@@ -257,6 +262,7 @@ public class OutpatientWorkflowService {
             throw new IllegalArgumentException("A reason is required when cancelling a queue ticket or marking the patient left");
         UUID tenant=tenant();
         Map<String,Object> row=lockRow("queue_tickets",facilityId,ticketId);
+        requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!queueTransitionAllowed(current,target)) throw new IllegalStateException("Invalid queue transition "+current+" -> "+target);
         int changed=jdbc.update("""
@@ -327,12 +333,15 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> triageObservations(UUID facilityId, UUID patientId) {
         require(facilityId,"triage.record");
         return jdbc.queryForList("""
-          select id,patient_id,appointment_id,queue_ticket_id,recorded_by,observed_at,
+          select t.id,t.patient_id,t.appointment_id,t.queue_ticket_id,t.recorded_by,t.observed_at,
             temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,oxygen_saturation,
             weight_kg,height_cm,pain_score,acuity_code,protocol_code,protocol_version,
             escalation_reason,handoff_to,handoff_acknowledged_by,handoff_acknowledged_at,notes
-           from triage_observations where tenant_id=? and facility_id=?
-             and (? is null or patient_id=?) order by observed_at desc limit 200
+           from triage_observations t join patient_facility_access pfa
+             on pfa.tenant_id=t.tenant_id and pfa.facility_id=t.facility_id
+            and pfa.patient_id=t.patient_id and pfa.access_status='ACTIVE'
+          where t.tenant_id=? and t.facility_id=? and (? is null or t.patient_id=?)
+          order by t.observed_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
     }
 
@@ -340,9 +349,10 @@ public class OutpatientWorkflowService {
     public void acknowledgeTriageHandoff(UUID facilityId,UUID observationId) {
         require(facilityId,"triage.record");
         Map<String,Object> row=jdbc.queryForMap("""
-          select handoff_to,handoff_acknowledged_at from triage_observations
+          select patient_id,handoff_to,handoff_acknowledged_at from triage_observations
            where tenant_id=? and facility_id=? and id=? for update
           """,tenant(),facilityId,observationId);
+        requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         if(row.get("handoff_to")==null) throw new IllegalStateException("This observation has no assigned handoff");
         if(row.get("handoff_acknowledged_at")!=null) throw new IllegalStateException("Triage handoff has already been acknowledged");
         UUID actor=actor(),recipient=(UUID)row.get("handoff_to");
@@ -397,6 +407,7 @@ public class OutpatientWorkflowService {
         require(facilityId,"encounter.create");
         String target=oneOf(in.status(),"IN_PROGRESS","COMPLETED","CANCELLED");
         Map<String,Object> row=lockRow("encounters",facilityId,encounterId);
+        requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!(current.equals("OPEN")&&Set.of("IN_PROGRESS","CANCELLED").contains(target)
           ||current.equals("IN_PROGRESS")&&Set.of("COMPLETED","CANCELLED").contains(target)))
@@ -441,6 +452,7 @@ public class OutpatientWorkflowService {
     public UUID saveNote(UUID facilityId, UUID encounterId, NoteInput in) {
         require(facilityId,in.amendsNoteId()==null?"encounter.document":"encounter.amend");
         Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        requirePatientAccess(facilityId,(UUID)encounter.get("patient_id"));
         if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
             throw new IllegalStateException("Clinical notes can only be added to an active encounter");
         if(!StringUtils.hasText(in.content())||in.content().trim().length()>50000)
@@ -471,6 +483,8 @@ public class OutpatientWorkflowService {
     @Transactional
     public void signNote(UUID facilityId, UUID encounterId, UUID noteId) {
         require(facilityId,"encounter.sign");
+        Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        requirePatientAccess(facilityId,(UUID)encounter.get("patient_id"));
         Map<String,Object> note=jdbc.queryForMap("""
           select status,amends_note_id,note_type,version_number from encounter_notes
            where tenant_id=? and facility_id=? and encounter_id=? and id=? for update
@@ -520,10 +534,13 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> notes(UUID facilityId, UUID encounterId) {
         require(facilityId,"encounter.read");
         return jdbc.queryForList("""
-          select id,note_type,version_number,status,content,created_by,signed_by,signed_at,
-            amends_note_id,amendment_reason,created_at
-           from encounter_notes where tenant_id=? and facility_id=? and encounter_id=?
-          order by note_type,version_number
+          select n.id,n.note_type,n.version_number,n.status,n.content,n.created_by,n.signed_by,n.signed_at,
+            n.amends_note_id,n.amendment_reason,n.created_at
+           from encounter_notes n join encounters e on e.tenant_id=n.tenant_id and e.facility_id=n.facility_id and e.id=n.encounter_id
+           join patient_facility_access pfa on pfa.tenant_id=e.tenant_id and pfa.facility_id=e.facility_id
+             and pfa.patient_id=e.patient_id and pfa.access_status='ACTIVE'
+          where n.tenant_id=? and n.facility_id=? and n.encounter_id=?
+          order by n.note_type,n.version_number
           """,tenant(),facilityId,encounterId);
     }
 
@@ -531,9 +548,12 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> diagnoses(UUID facilityId, UUID encounterId) {
         require(facilityId,"encounter.read");
         return jdbc.queryForList("""
-          select id,code_system,code,display_text,diagnosis_type,clinical_status,recorded_by,recorded_at
-           from encounter_diagnoses where tenant_id=? and facility_id=? and encounter_id=?
-          order by recorded_at
+          select d.id,d.code_system,d.code,d.display_text,d.diagnosis_type,d.clinical_status,d.recorded_by,d.recorded_at
+           from encounter_diagnoses d join encounters e on e.tenant_id=d.tenant_id and e.facility_id=d.facility_id and e.id=d.encounter_id
+           join patient_facility_access pfa on pfa.tenant_id=e.tenant_id and pfa.facility_id=e.facility_id
+             and pfa.patient_id=e.patient_id and pfa.access_status='ACTIVE'
+          where d.tenant_id=? and d.facility_id=? and d.encounter_id=?
+          order by d.recorded_at
           """,tenant(),facilityId,encounterId);
     }
 
@@ -541,6 +561,7 @@ public class OutpatientWorkflowService {
     public UUID createOrder(UUID facilityId, UUID encounterId, OrderInput in) {
         require(facilityId,"order.create");
         Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        requirePatientAccess(facilityId,(UUID)encounter.get("patient_id"));
         if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
             throw new IllegalStateException("Orders require an active encounter");
         Map<String,Object> service=jdbc.queryForMap("""
@@ -564,6 +585,7 @@ public class OutpatientWorkflowService {
         require(facilityId,in.status().equals("CANCELLED")?"order.cancel":"order.create");
         String target=oneOf(in.status(),"AUTHORIZED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED","REJECTED");
         Map<String,Object> order=lockRow("clinical_orders",facilityId,orderId);
+        requirePatientAccess(facilityId,(UUID)order.get("patient_id"));
         String current=String.valueOf(order.get("status"));
         if(!orderTransitionAllowed(current,target)) throw new IllegalStateException("Invalid order transition "+current+" -> "+target);
         if(target.equals("IN_PROGRESS")) enforcePrepaidGate(facilityId,orderId);
@@ -588,6 +610,8 @@ public class OutpatientWorkflowService {
           select o.id,o.order_number,o.encounter_id,o.patient_id,o.service_id,s.service_code,
             s.display_name,o.status,o.priority_code,o.clinical_indication,o.ordered_at,o.completed_at
            from clinical_orders o join service_catalog s on s.tenant_id=o.tenant_id and s.id=o.service_id
+           join patient_facility_access pfa on pfa.tenant_id=o.tenant_id and pfa.facility_id=o.facility_id
+             and pfa.patient_id=o.patient_id and pfa.access_status='ACTIVE'
           where o.tenant_id=? and o.facility_id=? and (? is null or o.encounter_id=?)
           order by o.ordered_at desc limit 300
           """,tenant(),facilityId,encounterId,encounterId);
@@ -856,6 +880,7 @@ public class OutpatientWorkflowService {
         if(target.equals("CANCELLED")&&!StringUtils.hasText(in.note()))
             throw new IllegalArgumentException("A cancellation reason is required");
         Map<String,Object> row=lockRow("follow_up_tasks",facilityId,taskId);
+        requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!Set.of("OPEN","OVERDUE").contains(current)) throw new IllegalStateException("Follow-up task is already closed");
         jdbc.update("""
@@ -876,6 +901,8 @@ public class OutpatientWorkflowService {
             f.encounter_id,f.due_at,f.task_type,f.instructions,f.status,f.assigned_to,
             f.completed_at,f.completion_note
            from follow_up_tasks f join patient_records p on p.tenant_id=f.tenant_id and p.id=f.patient_id
+           join patient_facility_access pfa on pfa.tenant_id=f.tenant_id and pfa.facility_id=f.facility_id
+             and pfa.patient_id=f.patient_id and pfa.access_status='ACTIVE'
           where f.tenant_id=? and f.facility_id=? and (? is null or f.status=?)
           order by f.due_at limit 500
           """,tenant(),facilityId,clean(status),clean(status));
