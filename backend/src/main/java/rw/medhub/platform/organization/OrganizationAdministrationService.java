@@ -58,6 +58,15 @@ public class OrganizationAdministrationService {
             values(?,?,?,?,?,?,?,?,?) returning id
             """,UUID.class,tenant,code,in.name().trim(),in.facilityType().toUpperCase(java.util.Locale.ROOT),
             clean(in.addressLine()),clean(in.district()),clean(in.province()),clean(in.phone()),email(in.email()));
+        // Organization-wide administrators receive facility membership for each new branch.
+        jdbc.update("""
+            insert into facility_memberships(tenant_id,facility_id,membership_id)
+            select distinct assignment.tenant_id, ?, assignment.membership_id
+              from membership_role_assignments assignment
+             where assignment.tenant_id = ? and assignment.facility_id is null
+               and assignment.revoked_at is null
+            on conflict do nothing
+            """, id, tenant);
         audit.record("facility.created","facility",id.toString(),AuditEventService.Outcome.SUCCESS,
             null,null,id,Map.of("facility_code",code));
         return facility(id);
