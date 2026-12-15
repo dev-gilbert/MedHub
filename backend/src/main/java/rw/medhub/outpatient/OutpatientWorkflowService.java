@@ -871,8 +871,10 @@ public class OutpatientWorkflowService {
         UUID tenant=tenant();
         List<Map<String,Object>> existing=jdbc.queryForList("""
           select p.id,p.invoice_id,p.amount,p.method,p.currency,p.external_reference,p.payment_number,r.receipt_number
-            from payments p left join payment_receipts r
-              on r.tenant_id=p.tenant_id and r.payment_id=p.id
+            from payments p join invoices i on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.id=p.invoice_id
+             join patient_facility_access pfa on pfa.tenant_id=i.tenant_id and pfa.facility_id=i.facility_id
+               and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
+             left join payment_receipts r on r.tenant_id=p.tenant_id and r.payment_id=p.id
            where p.tenant_id=? and p.idempotency_key=?
           """,tenant,in.idempotencyKey());
         if(!existing.isEmpty()) {
@@ -942,8 +944,11 @@ public class OutpatientWorkflowService {
         UUID tenant=tenant();
         List<Map<String,Object>> existing=jdbc.queryForList("""
           select r.id,r.invoice_id,r.payment_id,r.amount,r.currency,r.reason,r.external_reference,r.refund_number,rr.receipt_number
-            from payment_refunds r left join payment_refund_receipts rr
-              on rr.tenant_id=r.tenant_id and rr.refund_id=r.id
+            from payment_refunds r join patient_facility_access pfa
+              on pfa.tenant_id=r.tenant_id and pfa.facility_id=r.facility_id
+             and pfa.patient_id=(select patient_id from invoices i where i.tenant_id=r.tenant_id and i.id=r.invoice_id)
+             and pfa.access_status='ACTIVE'
+             left join payment_refund_receipts rr on rr.tenant_id=r.tenant_id and rr.refund_id=r.id
            where r.tenant_id=? and r.idempotency_key=?
           """,tenant,in.idempotencyKey().trim());
         if(!existing.isEmpty()) {
@@ -1033,6 +1038,9 @@ public class OutpatientWorkflowService {
            from payment_refund_receipts r join payment_refunds f
              on f.tenant_id=r.tenant_id and f.facility_id=r.facility_id and f.id=r.refund_id
            join payments p on p.tenant_id=f.tenant_id and p.facility_id=f.facility_id and p.id=f.payment_id
+           join invoices i on i.tenant_id=f.tenant_id and i.facility_id=f.facility_id and i.id=f.invoice_id
+           join patient_facility_access pfa on pfa.tenant_id=i.tenant_id and pfa.facility_id=i.facility_id
+             and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
           where r.tenant_id=? and r.facility_id=? and f.id=?
           """,tenant(),facilityId,refundId);
     }
