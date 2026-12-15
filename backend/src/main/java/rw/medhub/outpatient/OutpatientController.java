@@ -98,6 +98,27 @@ public class OutpatientController {
         workflows.transitionQueue(facilityId,ticketId,new OutpatientWorkflowService.QueueTransition(r.status(),r.reason()));
     }
 
+    @GetMapping("/triage/protocols")
+    public List<Map<String,Object>> triageProtocols(@PathVariable UUID facilityId) {
+        return workflows.triageProtocols(facilityId);
+    }
+    @PostMapping("/triage/protocols")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> createTriageProtocol(@PathVariable UUID facilityId,@Valid @RequestBody TriageProtocolRequest r) {
+        return Map.of("id",workflows.createTriageProtocol(facilityId,new OutpatientWorkflowService.TriageProtocolInput(
+          r.protocolCode(),r.protocolVersion(),r.displayName(),r.acuityCodes(),r.effectiveFrom(),r.effectiveUntil(),r.changeReason())));
+    }
+    @PostMapping("/triage/protocols/{protocolId}/approve")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void approveTriageProtocol(@PathVariable UUID facilityId,@PathVariable UUID protocolId) {
+        workflows.approveTriageProtocol(facilityId,protocolId);
+    }
+    @PostMapping("/triage/protocols/{protocolId}/retire")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void retireTriageProtocol(@PathVariable UUID facilityId,@PathVariable UUID protocolId,@Valid @RequestBody TriageProtocolRetirementRequest r) {
+        workflows.retireTriageProtocol(facilityId,protocolId,r.reason());
+    }
+
     @GetMapping("/triage")
     public List<Map<String,Object>> triageObservations(@PathVariable UUID facilityId,
       @RequestParam(required=false) UUID patientId) {
@@ -274,6 +295,12 @@ public class OutpatientController {
     public record WalkInRequest(@NotNull UUID patientId,@NotNull UUID departmentId,@NotNull UUID servicePointId,@Size(max=2000) String reason) {}
     public record StatusRequest(@NotBlank String status) {}
     public record StatusReasonRequest(@NotBlank String status,@Size(max=2000) String reason) {}
+    public record TriageProtocolRequest(@NotBlank @Size(max=60) String protocolCode,
+      @NotBlank @Size(max=40) String protocolVersion,@NotBlank @Size(max=180) String displayName,
+      @NotEmpty @Size(max=20) List<@NotBlank @Pattern(regexp="^[A-Za-z0-9_-]{1,40}$") String> acuityCodes,
+      @NotNull LocalDate effectiveFrom,LocalDate effectiveUntil,
+      @NotBlank @Size(min=5,max=2000) String changeReason) {}
+    public record TriageProtocolRetirementRequest(@NotBlank @Size(min=5,max=2000) String reason) {}
     public record TriageRequest(@NotNull UUID patientId,UUID appointmentId,UUID queueTicketId,
       @DecimalMin("25.0") @DecimalMax("45.0") BigDecimal temperatureC,
       @Min(40) @Max(300) Integer systolicBp,@Min(20) @Max(200) Integer diastolicBp,
