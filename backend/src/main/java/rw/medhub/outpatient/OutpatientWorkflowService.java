@@ -457,13 +457,15 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> triageProtocols(UUID facilityId) {
         require(facilityId,"triage.protocol.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select id,protocol_code,protocol_version,display_name,acuity_codes::text as acuity_codes,
             status,effective_from,effective_until,change_reason,created_by,approved_by,approved_at
            from facility_triage_protocols
           where tenant_id=? and facility_id=?
           order by created_at desc
           """,tenant(),facilityId);
+        auditRead("outpatient.triage_protocols.read","facility_triage_protocol",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -1063,7 +1065,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> invoices(UUID facilityId, UUID patientId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select i.id,i.patient_id,i.encounter_id,i.invoice_number,i.status,i.billing_policy,i.currency,
             i.subtotal,i.tax_total,i.total,i.amount_paid,i.issued_at,i.due_at,i.created_at
            from invoices i join patient_facility_access pfa
@@ -1072,12 +1074,14 @@ public class OutpatientWorkflowService {
           where i.tenant_id=? and i.facility_id=? and (? is null or i.patient_id=?)
           order by created_at desc limit 300
           """,tenant(),facilityId,patientId,patientId);
+        auditRead("outpatient.invoices.read","invoice",facilityId,rows.size());
+        return rows;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> invoiceLines(UUID facilityId,UUID invoiceId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select l.id,l.service_id,l.service_version_id,v.version_number,v.service_code,
             l.order_id,l.description,l.quantity,l.unit_price,l.line_total,
             l.price_override_reason,l.price_overridden_by
@@ -1090,6 +1094,8 @@ public class OutpatientWorkflowService {
           where l.tenant_id=? and l.invoice_id=?
           order by l.created_at,l.id
           """,facilityId,tenant(),invoiceId);
+        auditRead("outpatient.invoice_lines.read","invoice_line",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -1152,7 +1158,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> invoicePayments(UUID facilityId, UUID invoiceId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select p.id,p.payment_number,p.amount,p.currency,p.method,p.status,p.external_reference,
             p.received_at,r.receipt_number,
             coalesce((select sum(pr.amount) from payment_refunds pr where pr.tenant_id=p.tenant_id and pr.payment_id=p.id),0) as refunded_amount
@@ -1163,6 +1169,8 @@ public class OutpatientWorkflowService {
           where p.tenant_id=? and p.facility_id=? and p.invoice_id=?
           order by p.received_at desc
           """,tenant(),facilityId,invoiceId);
+        auditRead("outpatient.invoice_payments.read","payment",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -1251,19 +1259,21 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> paymentRefunds(UUID facilityId,UUID paymentId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select r.id,r.refund_number,r.amount,r.currency,r.reason,r.external_reference,r.refunded_at,
             rr.receipt_number
            from payment_refunds r left join payment_refund_receipts rr
              on rr.tenant_id=r.tenant_id and rr.facility_id=r.facility_id and rr.refund_id=r.id
           where r.tenant_id=? and r.facility_id=? and r.payment_id=? order by r.refunded_at
           """,tenant(),facilityId,paymentId);
+        auditRead("outpatient.payment_refunds.read","payment_refund",facilityId,rows.size());
+        return rows;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String,Object> refundReceipt(UUID facilityId,UUID refundId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForMap("""
+        Map<String,Object> result=jdbc.queryForMap("""
           select r.receipt_number,r.issued_at,r.receipt_snapshot,p.payment_number,
             f.refund_number,f.amount,f.currency,f.reason,f.external_reference,f.refunded_at
            from payment_refund_receipts r join payment_refunds f
@@ -1274,6 +1284,8 @@ public class OutpatientWorkflowService {
              and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
           where r.tenant_id=? and r.facility_id=? and f.id=?
           """,tenant(),facilityId,refundId);
+        auditRead("outpatient.refund_receipt.read","payment_refund_receipt",facilityId,1);
+        return result;
     }
 
     @Transactional
@@ -1316,7 +1328,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public Map<String,Object> receipt(UUID facilityId, UUID paymentId) {
         require(facilityId,"billing.read");
-        return jdbc.queryForMap("""
+        Map<String,Object> result=jdbc.queryForMap("""
           select r.receipt_number,r.issued_at,r.receipt_snapshot,p.payment_number,p.amount,p.currency,
             p.method,p.status,p.external_reference,i.invoice_number
            from payment_receipts r join payments p
@@ -1326,9 +1338,11 @@ public class OutpatientWorkflowService {
             and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
           where r.tenant_id=? and r.facility_id=? and p.id=?
           """,tenant(),facilityId,paymentId);
+        auditRead("outpatient.receipt.read","payment_receipt",facilityId,1);
+        return result;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String,Object> reconciliation(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
         require(facilityId,"invoice.reconcile");
         range(from,to);
