@@ -295,6 +295,19 @@ public class OutpatientWorkflowService {
         return id;
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> triageObservations(UUID facilityId, UUID patientId) {
+        require(facilityId,"triage.record");
+        return jdbc.queryForList("""
+          select id,patient_id,appointment_id,queue_ticket_id,recorded_by,observed_at,
+            temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,oxygen_saturation,
+            weight_kg,height_cm,pain_score,acuity_code,protocol_code,protocol_version,
+            escalation_reason,handoff_to,notes
+           from triage_observations where tenant_id=? and facility_id=?
+             and (? is null or patient_id=?) order by observed_at desc limit 200
+          """,tenant(),facilityId,patientId,patientId);
+    }
+
     @Transactional
     public UUID openEncounter(UUID facilityId, EncounterInput in) {
         require(facilityId,"encounter.create");
@@ -425,6 +438,27 @@ public class OutpatientWorkflowService {
            where tenant_id=? and facility_id=? and (? is null or patient_id=?)
            order by started_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> notes(UUID facilityId, UUID encounterId) {
+        require(facilityId,"encounter.read");
+        return jdbc.queryForList("""
+          select id,note_type,version_number,status,content,created_by,signed_by,signed_at,
+            amends_note_id,amendment_reason,created_at
+           from encounter_notes where tenant_id=? and facility_id=? and encounter_id=?
+          order by note_type,version_number
+          """,tenant(),facilityId,encounterId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> diagnoses(UUID facilityId, UUID encounterId) {
+        require(facilityId,"encounter.read");
+        return jdbc.queryForList("""
+          select id,code_system,code,display_text,diagnosis_type,clinical_status,recorded_by,recorded_at
+           from encounter_diagnoses where tenant_id=? and facility_id=? and encounter_id=?
+          order by recorded_at
+          """,tenant(),facilityId,encounterId);
     }
 
     @Transactional
@@ -626,6 +660,19 @@ public class OutpatientWorkflowService {
         audit.record("payment.collected","payment",payment.toString(),AuditEventService.Outcome.SUCCESS,
             null,null,facilityId,Map.of("amount",in.amount(),"currency",invoice.get("currency"),"method",method));
         return new PaymentResult(payment,number,receiptNumber,false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> invoicePayments(UUID facilityId, UUID invoiceId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForList("""
+          select p.id,p.payment_number,p.amount,p.currency,p.method,p.status,p.external_reference,
+            p.received_at,r.receipt_number
+           from payments p left join payment_receipts r
+             on r.tenant_id=p.tenant_id and r.facility_id=p.facility_id and r.payment_id=p.id
+          where p.tenant_id=? and p.facility_id=? and p.invoice_id=?
+          order by p.received_at desc
+          """,tenant(),facilityId,invoiceId);
     }
 
     @Transactional
