@@ -1324,7 +1324,9 @@ public class OutpatientWorkflowService {
         Map<String,Object> appointmentMetrics=jdbc.queryForMap("""
           select count(*) as total,count(*) filter(where status='NO_SHOW') as no_shows,
             count(*) filter(where status='CANCELLED') as cancelled,
-            count(*) filter(where status in ('BOOKED','CONFIRMED')) as upcoming
+            count(*) filter(where status in ('BOOKED','CONFIRMED')) as upcoming,
+            round(100.0*count(*) filter(where status='NO_SHOW')/
+              nullif(count(*) filter(where status<>'CANCELLED'),0),2) as no_show_rate_percent
            from appointments where tenant_id=? and facility_id=? and starts_at>=? and starts_at<?
           """,tenant(),facilityId,from,to);
         Map<String,Object> queueMetrics=jdbc.queryForMap("""
@@ -1341,14 +1343,35 @@ public class OutpatientWorkflowService {
             count(*) filter(where status in ('OPEN','IN_PROGRESS')) as active
            from encounters where tenant_id=? and facility_id=? and started_at>=? and started_at<?
           """,tenant(),facilityId,from,to);
+        Map<String,Object> triageMetrics=jdbc.queryForMap("""
+          select count(*) as observations,
+            count(*) filter(where escalation_reason is not null) as escalations,
+            count(*) filter(where handoff_to is not null and handoff_acknowledged_at is null) as pending_handoffs
+           from triage_observations where tenant_id=? and facility_id=? and observed_at>=? and observed_at<?
+          """,tenant(),facilityId,from,to);
+        Map<String,Object> orderMetrics=jdbc.queryForMap("""
+          select count(*) as total,
+            count(*) filter(where status='REQUESTED') as requested,
+            count(*) filter(where status in ('AUTHORIZED','SCHEDULED')) as authorized,
+            count(*) filter(where status='IN_PROGRESS') as in_progress,
+            count(*) filter(where status='COMPLETED') as completed,
+            count(*) filter(where status in ('CANCELLED','REJECTED')) as cancelled_or_rejected
+           from clinical_orders where tenant_id=? and facility_id=? and ordered_at>=? and ordered_at<?
+          """,tenant(),facilityId,from,to);
         Map<String,Object> finance=jdbc.queryForMap("""
           select coalesce(sum(total) filter(where status not in ('DRAFT','VOID')),0) as invoiced,
-            coalesce(sum(amount_paid),0) as paid,
-            coalesce(sum(total-amount_paid) filter(where status in ('ISSUED','PARTIALLY_PAID')),0) as receivables
+            coalesce(sum(amount_paid),0) as invoice_paid_balance,
+            coalesce(sum(total-amount_paid) filter(where status in ('ISSUED','PARTIALLY_PAID')),0) as receivables,
+            (select coalesce(sum(amount),0) from payments
+              where tenant_id=? and facility_id=? and status in ('POSTED','REFUNDED')
+                and received_at>=? and received_at<?) as cash_received,
+            (select coalesce(sum(amount),0) from payment_refunds
+              where tenant_id=? and facility_id=? and refunded_at>=? and refunded_at<?) as refunds
            from invoices where tenant_id=? and facility_id=? and created_at>=? and created_at<?
-          """,tenant(),facilityId,from,to);
+          """,tenant(),facilityId,from,to,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
+        finance.put("net_cash_received",((BigDecimal)finance.get("cash_received")).subtract((BigDecimal)finance.get("refunds")));
         return Map.of("from",from,"to",to,"appointments",appointmentMetrics,"queue",queueMetrics,
-            "encounters",encounterMetrics,"finance",finance);
+            "triage",triageMetrics,"encounters",encounterMetrics,"orders",orderMetrics,"finance",finance);
     }
 
     private AppointmentInput resolveScheduleDefaults(UUID facilityId,AppointmentInput in) {
