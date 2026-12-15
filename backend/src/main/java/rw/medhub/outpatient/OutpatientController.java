@@ -88,6 +88,12 @@ public class OutpatientController {
         return workflows.triageObservations(facilityId,patientId);
     }
 
+    @PostMapping("/triage/{observationId}/acknowledge")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void acknowledgeTriageHandoff(@PathVariable UUID facilityId,@PathVariable UUID observationId) {
+        workflows.acknowledgeTriageHandoff(facilityId,observationId);
+    }
+
     @PostMapping("/triage")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> triage(@PathVariable UUID facilityId,@Valid @RequestBody TriageRequest r) {
