@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.UUID;
 
 import rw.medhub.platform.tenant.TenantContext;
+import rw.medhub.platform.identity.IdentityOrganizationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class OrganizationOnboardingIntegrationTest {
     @Autowired OrganizationOnboardingService onboarding;
     @Autowired OrganizationAdministrationService administration;
+    @Autowired IdentityOrganizationService identityOrganizations;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -52,6 +54,12 @@ class OrganizationOnboardingIntegrationTest {
         assertNotNull(result.defaultServicePointId());
         assertNotNull(result.ownerRoleId());
         assertNotNull(result.facilityAdminRoleId());
+        var discovered = identityOrganizations.listForIdentity(jwt);
+        assertEquals(1, discovered.size());
+        assertEquals(result.organizationId(), discovered.getFirst().id());
+        Jwt unrelatedJwt = Jwt.withTokenValue("synthetic-unrelated-token")
+            .header("alg", "none").issuer(issuer).subject("unrelated-" + UUID.randomUUID()).build();
+        assertTrue(identityOrganizations.listForIdentity(unrelatedJwt).isEmpty());
 
         TenantContext.setTenantId(result.organizationId());
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
