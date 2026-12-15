@@ -14,7 +14,7 @@
 - [x] ✓ Facility-aware foreign keys and explicit composite unique keys.
 - [x] ✓ Database constraints for core lifecycle values, observation ranges, amounts and identifier uniqueness.
 - [x] ✓ Database trigger prevents update/delete of signed or amended clinical notes.
-- [ ] ✗ V21 migration must pass PostgreSQL CI; schema has not yet been independently reviewed.
+- [ ] ✗ V22 patient-facility access migration must pass PostgreSQL CI; schema has not yet been independently reviewed.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
@@ -26,8 +26,8 @@
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
 - [ ] ✗ Duplicate review decision, approval, escalation and merge API.
 - [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
-- [ ] ✗ Patient frontend search, registration, duplicate review and merge screens.
-- [ ] ✗ Patient service unit/integration tests, access audit review and clinical records provenance tests.
+- [x] ✓ Patient frontend search and registration workspace integrated into facility portal.\n- [ ] ✗ Duplicate review decision, approval and merge screens.
+- [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.\n- [ ] ✗ Patient API PostgreSQL integration tests, access audit review and clinical records provenance tests.
 
 ## 2.3 Scheduling and queue
 - [x] ✓ Database schema for schedules, appointments, walk-ins, check-in, queue lifecycle and concurrency indexes.
