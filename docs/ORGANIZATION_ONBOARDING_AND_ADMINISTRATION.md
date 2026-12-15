@@ -81,7 +81,7 @@ Created as a facility-scoped role template. It can administer the assigned facil
 
 The first owner is automatically made a member of the initial facility. When the owner creates additional facilities, active organization-wide role holders are automatically added as facility members so their organization-wide authority can operate at the new branch. Facility-scoped users are not automatically added to unrelated facilities.
 
-Additional administrators are invited through the existing invitation lifecycle. The inviter must possess every permission included in the selected role at the target scope. The invitee cannot choose or alter the role, facility or tenant during acceptance. Verified OIDC email matching and one-time token acceptance remain mandatory.
+Organization owners can list current members and suspend or restore eligible memberships. The operation cannot target the acting user's own membership, cannot reactivate a revoked membership, and prevents suspending the final active organization owner. Every change is audited. Additional administrators are invited through the existing invitation lifecycle. The inviter must possess every permission included in the selected role at the target scope. The invitee cannot choose or alter the role, facility or tenant during acceptance. Verified OIDC email matching and one-time token acceptance remain mandatory.
 
 ## Data model
 
