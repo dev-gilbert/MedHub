@@ -200,7 +200,7 @@ public class InvitationService {
         return switch(roleKey) {
             case "RECEPTIONIST","CASHIER","FACILITY_ADMIN" -> "role.assign.operational_templates";
             case "TRIAGE_NURSE","CLINICIAN" -> "role.assign.clinical_templates";
-            case "CLINICAL_GOVERNANCE","FACILITY_ADMIN" -> "role.assign.governance";
+            case "CLINICAL_GOVERNANCE" -> "role.assign.governance";
             default -> null;
         };
     }
