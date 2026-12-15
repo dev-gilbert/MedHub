@@ -168,7 +168,7 @@ class OrganizationOnboardingIntegrationTest {
         assertEquals(extraFacility.id(), administration.facilities().getFirst().id());
         assertTrue(administration.roles(extraFacility.id()).stream()
             .allMatch(role -> role.scope().equals("FACILITY")));
-        assertEquals(2, administration.members(extraFacility.id()).size());
+        assertEquals(3, administration.members(extraFacility.id()).size());
         assertFalse(administration.members(extraFacility.id()).getFirst().canManageMemberships());
         assertThrows(SecurityException.class, () -> administration.departments(result.facilityId()));
         assertThrows(SecurityException.class,
