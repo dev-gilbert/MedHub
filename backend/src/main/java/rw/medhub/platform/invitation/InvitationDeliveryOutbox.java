@@ -64,13 +64,11 @@ public class InvitationDeliveryOutbox {
             throw new IllegalArgumentException("Lease duration must be between 10 seconds and 15 minutes");
         }
 
-        // A crashed worker may leave an exhausted job leased forever. Retire it
-        // and erase its secret before selecting new work.
+        // Retire exhausted leases. Keep the encrypted payload for an authorized
+        // operator replay while the invitation remains pending and unexpired.
         jdbcTemplate.update("""
                 update invitation_delivery_outbox
                    set status = 'DEAD_LETTER',
-                       payload_ciphertext = ''::bytea,
-                       payload_erased_at = now(),
                        lease_owner = null,
                        lease_expires_at = null,
                        last_error_code = coalesce(last_error_code, 'LEASE_EXHAUSTED'),
@@ -200,10 +198,6 @@ public class InvitationDeliveryOutbox {
                        next_attempt_at = case when attempt_count >= max_attempts
                                               then next_attempt_at
                                               else now() + (? * interval '1 second') end,
-                       payload_ciphertext = case when attempt_count >= max_attempts
-                                                 then ''::bytea else payload_ciphertext end,
-                       payload_erased_at = case when attempt_count >= max_attempts
-                                                 then now() else payload_erased_at end,
                        lease_owner = null,
                        lease_expires_at = null,
                        last_error_code = ?,
