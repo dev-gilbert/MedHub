@@ -13,7 +13,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  const [servicePoint,setServicePoint]=useState(points[0]?.id??""),[encounters,setEncounters]=useState<Row[]>([]),[encounterId,setEncounterId]=useState("");
  const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState('');
  const [report,setReport]=useState<unknown>(null),[reconciliation,setReconciliation]=useState<unknown>(null),[draftNote,setDraftNote]=useState("");
- const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[receipt,setReceipt]=useState<Row|null>(null);
+ const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt]=useState<Row|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{
   setBusy(true);setError("");
@@ -45,7 +45,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  async function loadOrders(){setOrders(await call<Row[]>(base+"/orders?encounterId="+encounterId));}
  async function loadClinicalRecords(){if(!encounterId)return;const [n,d]=await Promise.all([call<Row[]>(base+"/encounters/"+encounterId+"/notes"),call<Row[]>(base+"/encounters/"+encounterId+"/diagnoses")]);setNotes(n);setDiagnoses(d);}
  async function loadTriage(){setTriageRows(await call<Row[]>(base+"/triage?patientId="+patientId));}
- async function loadInvoicePayments(id:string){setInvoicePayments(await call<Row[]>(base+"/invoices/"+id+"/payments"));}
+ async function loadInvoicePayments(id:string){setSelectedInvoiceId(id);setInvoicePayments(await call<Row[]>(base+"/invoices/"+id+"/payments"));}
  async function transition(path:string,status:string,reason?:string){
   try{setBusy(true);await call(path,{method:"PATCH",body:JSON.stringify({status,reason})});await load();setMessage("Workflow status updated.");}
   catch(x){setError(x instanceof Error?x.message:"State transition failed.");}finally{setBusy(false);}
@@ -164,7 +164,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
     </form>}
    </article>)}</div>
    {invoicePayments.map(p=><article className="list-row" key={String(p.id)}><strong>{String(p.payment_number)} · {String(p.status)}</strong><small>{String(p.currency)} {String(p.amount)} · {String(p.method)} · {String(p.receipt_number??"No receipt")}</small><button className="quiet" onClick={async()=>{try{setReceipt(await call<Row>(base+"/payments/"+p.id+"/receipt"));}catch(e){setError(String(e));}}}>View receipt</button>
-     {p.status==="POSTED"&&<form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/payments/"+p.id+"/reverse",{method:"POST",body:JSON.stringify({status:d.get("status"),reason:d.get("reason")})});await loadInvoicePayments(String(invoices.find(i=>String(i.id)===String(p.invoice_id))?.id??""));})}>
+     {p.status==="POSTED"&&<form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/payments/"+p.id+"/reverse",{method:"POST",body:JSON.stringify({status:d.get("status"),reason:d.get("reason")})});await loadInvoicePayments(selectedInvoiceId);})}>
       <label>Reversal type<select name="status"><option>REVERSED</option><option>REFUNDED</option></select></label><label>Reason<textarea name="reason" required minLength={5}/></label><button className="quiet">Reverse / refund payment</button>
      </form>}</article>)}
    {receipt&&<section className="panel"><h4>Issued receipt</h4><pre>{JSON.stringify(receipt,null,2)}</pre></section>}
