@@ -42,7 +42,10 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   catch(x){setError(x instanceof Error?x.message:"Patient search failed.");}
  }
  async function loadEncounters(){const rows=await call<Row[]>(base+"/encounters?patientId="+patientId);setEncounters(rows);if(rows.length)setEncounterId(String(rows[0].id));}
- async function loadOrders(){setOrders(await call<Row[]>(base+"/orders?encounterId="+encounterId));}\n async function loadClinicalRecords(){if(!encounterId)return;const [n,d]=await Promise.all([call<Row[]>(base+"/encounters/"+encounterId+"/notes"),call<Row[]>(base+"/encounters/"+encounterId+"/diagnoses")]);setNotes(n);setDiagnoses(d);}\n async function loadTriage(){setTriageRows(await call<Row[]>(base+"/triage?patientId="+patientId));}\n async function loadInvoicePayments(id:string){setInvoicePayments(await call<Row[]>(base+"/invoices/"+id+"/payments"));}
+ async function loadOrders(){setOrders(await call<Row[]>(base+"/orders?encounterId="+encounterId));}
+ async function loadClinicalRecords(){if(!encounterId)return;const [n,d]=await Promise.all([call<Row[]>(base+"/encounters/"+encounterId+"/notes"),call<Row[]>(base+"/encounters/"+encounterId+"/diagnoses")]);setNotes(n);setDiagnoses(d);}
+ async function loadTriage(){setTriageRows(await call<Row[]>(base+"/triage?patientId="+patientId));}
+ async function loadInvoicePayments(id:string){setInvoicePayments(await call<Row[]>(base+"/invoices/"+id+"/payments"));}
  async function transition(path:string,status:string,reason?:string){
   try{setBusy(true);await call(path,{method:"PATCH",body:JSON.stringify({status,reason})});await load();setMessage("Workflow status updated.");}
   catch(x){setError(x instanceof Error?x.message:"State transition failed.");}finally{setBusy(false);}
