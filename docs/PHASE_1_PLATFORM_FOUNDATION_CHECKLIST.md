@@ -74,7 +74,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ Additional branches/facilities can be created.
 - [x] ✓ Facilities, departments and service points can be activated/deactivated; the organization must retain at least one active facility.
 - [x] ✓ Organization overview and facility/department/service-point workspace in React.
-- [x] ✓ Browser onboarding wizard and Keycloak sign-in screen.\n- [x] ✓ Facility administrator portal is restricted to assigned branches; organization-wide branch creation and membership suspension controls are hidden and backend-denied.
+- [x] ✓ Browser onboarding wizard and Keycloak sign-in screen.\n- [x] ✓ Authenticated organization discovery and workspace switching before tenant selection; database function is identity-scoped and exposes only safe organization labels.\n- [x] ✓ Facility administrator portal is restricted to assigned branches; organization-wide branch creation and membership suspension controls are hidden and backend-denied.
 - [ ] ✗ Browser-based onboarding must be exercised end-to-end against a freshly imported Keycloak realm.
 - [ ] ✗ Organization legal/contact profile editing and facility profile editing are not included in this Phase 1 slice.
 
