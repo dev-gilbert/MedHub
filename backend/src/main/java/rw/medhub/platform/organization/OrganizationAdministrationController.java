@@ -88,7 +88,7 @@ public class OrganizationAdministrationController {
 
     @PatchMapping("/members/{membershipId}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void membershipStatus(@PathVariable UUID membershipId, @Valid @RequestBody StatusRequest request) {
+    public void membershipStatus(@PathVariable UUID membershipId, @Valid @RequestBody MembershipStatusRequest request) {
         admin.membershipStatus(membershipId, request.status());
     }
 
@@ -124,6 +124,7 @@ public class OrganizationAdministrationController {
         @NotBlank @Size(min=2,max=160) String name,
         @NotBlank @Pattern(regexp="^(RECEPTION|TRIAGE|CONSULTATION|LABORATORY|IMAGING|PHARMACY|CASHIER|OTHER)$") String servicePointType) {}
     public record StatusRequest(@NotBlank @Pattern(regexp="^(ACTIVE|INACTIVE)$") String status) {}
+    public record MembershipStatusRequest(@NotBlank @Pattern(regexp="^(ACTIVE|SUSPENDED)$") String status) {}
     public record InvitationRequest(@Email @NotBlank @Size(max=320) String email,
         @NotNull UUID roleId, UUID facilityId) {}
     public record InvitationResponse(UUID id,String email,java.time.Instant expiresAt) {}
