@@ -715,9 +715,37 @@ public class OutpatientWorkflowService {
               """,Boolean.class,tenant(),facilityId,encounterId);
             if(Boolean.TRUE.equals(unsigned)) throw new IllegalStateException("Sign or remove draft notes before completing the encounter");
         }
-        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Cancellation reason is required");
-        jdbc.update("update encounters set status=?,ended_at=case when ? in ('COMPLETED','CANCELLED') then now() else null end where tenant_id=? and facility_id=? and id=?",
-            target,target,tenant(),facilityId,encounterId);
+        if(target.equals("CANCELLED")&&(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5))
+            throw new IllegalArgumentException("A specific encounter cancellation reason is required");
+        UUID cancellationActor=target.equals("CANCELLED")?actor():null;
+        jdbc.update("""
+          update encounters set status=?,ended_at=case when ? in ('COMPLETED','CANCELLED') then now() else null end,
+            cancellation_reason=case when ?='CANCELLED' then ? else null end,
+            cancelled_by=case when ?='CANCELLED' then ? else null end,
+            cancelled_at=case when ?='CANCELLED' then now() else null end
+           where tenant_id=? and facility_id=? and id=?
+          """,target,target,target,target.equals("CANCELLED")?in.reason().trim():null,
+          target,cancellationActor,target,tenant(),facilityId,encounterId);
+        if(target.equals("CANCELLED")) {
+            UUID queueId=(UUID)row.get("queue_ticket_id");
+            if(queueId!=null) {
+                Map<String,Object> queueRow=lockRow("queue_tickets",facilityId,queueId);
+                if(Set.of("WAITING","CALLED","IN_SERVICE").contains(String.valueOf(queueRow.get("status"))))
+                    jdbc.update("""
+                      update queue_tickets set status='CANCELLED',completed_at=now(),cancellation_reason=?
+                       where tenant_id=? and facility_id=? and id=?
+                      """,in.reason().trim(),tenant(),facilityId,queueId);
+            }
+            UUID appointmentId=(UUID)row.get("appointment_id");
+            if(appointmentId!=null) {
+                Map<String,Object> appointmentRow=lockRow("appointments",facilityId,appointmentId);
+                if(Set.of("CHECKED_IN","IN_SERVICE").contains(String.valueOf(appointmentRow.get("status"))))
+                    jdbc.update("""
+                      update appointments set status='CANCELLED',cancellation_reason=?,updated_at=now()
+                       where tenant_id=? and facility_id=? and id=?
+                      """,in.reason().trim(),tenant(),facilityId,appointmentId);
+            }
+        }
         if(target.equals("COMPLETED")) {
             Integer signedNotes=jdbc.queryForObject("""
               select count(*) from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and status in ('SIGNED','AMENDED')
@@ -741,10 +769,8 @@ public class OutpatientWorkflowService {
             }
         }
         audit.record("encounter."+target.toLowerCase(Locale.ROOT),"encounter",encounterId.toString(),
-            AuditEventService.Outcome.SUCCESS,Set.of("CANCELLED","REJECTED").contains(target)?"REASON_RECORDED":null,null,facilityId,
-            Set.of("CANCELLED","REJECTED").contains(target)
-                ?Map.of("from",current,"to",target,"reason",in.reason().trim())
-                :Map.of("from",current,"to",target));
+            AuditEventService.Outcome.SUCCESS,target.equals("CANCELLED")?"CANCELLATION_REASON_RECORDED":null,null,facilityId,
+            target.equals("CANCELLED")?Map.of("from",current,"to",target,"reason",in.reason().trim()):Map.of("from",current,"to",target));
     }
 
     @Transactional
