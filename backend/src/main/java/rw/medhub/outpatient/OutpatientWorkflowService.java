@@ -454,7 +454,7 @@ public class OutpatientWorkflowService {
                 :Map.of("from",current,"to",target));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> triageProtocols(UUID facilityId) {
         require(facilityId,"triage.protocol.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -607,7 +607,7 @@ public class OutpatientWorkflowService {
         return id;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> triageObservations(UUID facilityId, UUID patientId) {
         require(facilityId,"triage.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -1155,7 +1155,7 @@ public class OutpatientWorkflowService {
         return new PaymentResult(payment,number,receiptNumber,false);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> invoicePayments(UUID facilityId, UUID invoiceId) {
         require(facilityId,"billing.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -1256,7 +1256,7 @@ public class OutpatientWorkflowService {
         return new RefundResult(refund,refundNumber,receiptNumber,false);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> paymentRefunds(UUID facilityId,UUID paymentId) {
         require(facilityId,"billing.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -1325,7 +1325,7 @@ public class OutpatientWorkflowService {
             Map.of("amount",payment.get("amount"),"reason",in.reason().trim()));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String,Object> receipt(UUID facilityId, UUID paymentId) {
         require(facilityId,"billing.read");
         Map<String,Object> result=jdbc.queryForMap("""
@@ -1455,7 +1455,7 @@ public class OutpatientWorkflowService {
         return changed;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String,Object> operationalReport(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
         require(facilityId,"report.read");
         range(from,to);
