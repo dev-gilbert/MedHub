@@ -45,7 +45,8 @@ infra/nginx/medhub.conf applies a 5 requests/minute onboarding limit, a 30 reque
 - Verify PKCE, state/nonce, logout and token refresh in supported browsers.
 - Enforce MFA and verified email in the production realm.
 - Verify tenant membership and PostgreSQL RLS prevent cross-tenant access.
-- Verify facility administrators cannot access unrelated facilities.\n- Verify self-suspension is blocked, revoked memberships cannot be reactivated through the admin endpoint, and the last active organization owner cannot be suspended.
+- Verify facility administrators cannot access unrelated facilities.
+- Verify self-suspension is blocked, revoked memberships cannot be reactivated through the admin endpoint, and the last active organization owner cannot be suspended.
 - Verify onboarding abuse limits and ingress proxy trust.
 - Verify invitation tokens are single-use, expiry-bound, never logged, and accepted only by the matching verified email.
 - Verify SMTP credentials exist only in worker runtime and SMTP TLS is enforced.
