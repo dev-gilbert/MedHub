@@ -62,7 +62,7 @@ Owner: revenue cycle owns tariffs, invoices, payer rules, payment ledger and rec
 
 ## Implementation slices and current status
 
-1. 2.1 schema/invariants: patient/MPI, service catalog and policy, schedule, appointment, queue, triage, encounter, notes, diagnoses, orders, invoice, payment and follow-up; forced RLS, facility-aware FKs, state constraints and signed-note immutability. Migration V21 added. CI validation is required before reliance.
+1. 2.1 schema/invariants: patient/MPI, service catalog and policy, schedule, appointment, queue, triage, encounter, notes, diagnoses, orders, invoice, payment and follow-up; forced RLS, facility-aware FKs, state constraints and signed-note immutability. V21 added. V22 adds tenant-wide patient identity with explicit facility access; V23 adds its permission key. Branch-head CI is required before reliance.
 2. 2.2 patient administration: API, duplicate workflow, identifiers, proxy/consent, merge controls and UI.
 3. 2.3 scheduling/queue: resource policy, appointments, walk-ins, check-in, worklists and concurrency.
 4. 2.4 triage/encounter: approved protocol, observations, handoff, notes, signatures/amendments, diagnoses and follow-up.
