@@ -1,6 +1,6 @@
 # Phase 2: outpatient MVP and domain contracts
 
-Status: implementation started. Database migration V21 establishes the tenant/facility-scoped outpatient schema. A schema is not a usable feature until API, authorization, UI, audit, failure behavior, retention and acceptance tests are complete.
+Status: implementation in progress. The current branch now contains the outpatient database, API and facility portal workflow slices described below. The MVP is not complete until end-to-end UAT, reconciliation, clinical governance, security and release gates pass.
 
 ## Product and safety boundary
 
@@ -75,3 +75,62 @@ Owner: revenue cycle owns tariffs, invoices, payer rules, payment ledger and rec
 End-to-end UAT by reception, nursing, clinicians, cashier/finance and facility leadership; RLS and cross-facility negative tests for every resource/report; concurrency and rollback tests for appointments, numbering, merge and payments; signed-note immutability and audit review; billing reconciliation; clinical governance approval; privacy/security/hosting/legal/operations review; production identity, secrets, monitoring, incident response, backups and restore gates.
 
 Until every gate is signed, Phase 2 is not production-ready and must use synthetic data only.
+
+
+## Implemented outpatient API surface (current branch)
+
+All routes below are facility-scoped under `/api/v1/facilities/{facilityId}/outpatient`. Every request also requires the verified OIDC identity, active tenant membership, active facility authorization and action-specific permission. The facility ID is not accepted as proof of tenant membership.
+
+| Capability | Implemented routes |
+|---|---|
+| Catalog and billing policy | `GET/POST /catalog`, `PATCH /catalog/{serviceId}`, `GET/PUT /billing-policy` |
+| Scheduling | `GET/POST /schedules`, `GET /availability?scheduleId=&date=` |
+| Appointments | `GET/POST /appointments`, `PUT /appointments/{id}/reschedule`, `PATCH /appointments/{id}` |
+| Walk-ins and queues | `POST /walk-ins`, `GET /queue/{servicePointId}`, `PATCH /queue/{ticketId}` |
+| Triage | `GET/POST /triage`, `POST /triage/{observationId}/acknowledge` |
+| Encounters and clinical notes | `GET/POST /encounters`, `PATCH /encounters/{id}`, `GET/POST /encounters/{id}/notes`, `POST /encounters/{id}/notes/{noteId}/sign` |
+| Diagnoses and orders | `GET/POST /encounters/{id}/diagnoses`, `GET /orders`, `POST /encounters/{id}/orders`, `PATCH /orders/{orderId}` |
+| Invoices and payments | `GET/POST /invoices`, `POST /invoices/{id}/issue`, `GET/POST /invoices/{id}/payments`, `GET /payments/{paymentId}/receipt` |
+| Reversals and refunds | `POST /payments/{paymentId}/reverse`, `GET/POST /payments/{paymentId}/refunds`, `GET /refunds/{refundId}/receipt` |
+| Follow-up and reports | `GET/POST /follow-ups`, `PATCH /follow-ups/{taskId}`, `POST /follow-ups/mark-overdue`, `GET /reports/operational`, `GET /reconciliation` |
+
+### Implemented workflow controls
+
+- Schedule resources default to EXCLUSIVE booking. A facility can explicitly configure CAPACITY with a bounded maximum of 1–20 concurrent bookings. The database serializes facility booking checks and rejects resource-capacity conflicts. Availability returns timezone-aware, slot-aligned options.
+- Rescheduling is limited to BOOKED/CONFIRMED appointments and requires a reason. Actor, timestamp and reason are retained.
+- Appointment check-in and queue creation occur in one transaction. Queue cancellation/left transitions require reasons and synchronize linked appointment status.
+- Triage records observations and approved protocol/version references. Escalation requires a reason and assigned handoff recipient; the recipient can acknowledge once. No automatic acuity score or treatment recommendation is generated.
+- Encounters must reference an accessible patient and an in-service queue ticket when queue-linked. Completion requires a signed clinical note and synchronizes linked queue/appointment completion.
+- Signed/amended notes are immutable. Amendments create a new version linked to the previous note with a required reason.
+- Service catalog policy and facility default policy are combined conservatively: any PREPAID service line requires PREPAID unless an explicitly authorized postpaid override is permitted.
+- Starting a linked order checks the invoice/payment gate. Payment failure does not mutate or delete the clinical order.
+- Manual payments use idempotency keys, external-reference deduplication, an immutable payment ledger and immutable receipts. Partial/full refunds are separate immutable ledger entries with separate refund receipts. A payment with a partial refund cannot be reversed; refund the remaining balance instead.
+- Deferred database constraints reconcile invoice paid balance to collections less refunds and reconcile invoice totals to invoice lines. Issued invoices and lines, payment facts, receipts and refund facts are protected against mutation.
+- Follow-up overdue state is advanced during worklist retrieval and through an explicit operational endpoint.
+- Clinical and administrative writes emit actor-attributed audit events. Patient facility access is checked for clinical worklists and write paths.
+
+### Permissions and ownership
+
+| Domain | Owning actor | Principal permissions |
+|---|---|---|
+| Catalog, schedules, billing policy | Facility administrator / organization owner | `catalog.read`, `catalog.manage`, `schedule.manage`, `billing.policy.manage` |
+| Reception, appointment, queue | Receptionist / scheduler | `appointment.read`, `appointment.manage`, `queue.manage`, patient registration permissions |
+| Triage and handoff | Triage nurse / assigned clinician | `triage.record`, `triage.read`, `triage.escalate`, `triage.handoff.acknowledge` |
+| Encounter, notes, diagnoses, orders | Clinician | `encounter.read/create/sign/amend`, `order.read/create/cancel` |
+| Invoices and payments | Cashier / billing officer | `billing.read/manage`, `payment.collect/reverse`, `invoice.reconcile` |
+| Follow-up | Assigned clinician / authorized reception | `followup.manage` |
+| Reports | Facility admin / billing officer | `report.read` |
+
+The backend remains the authorization authority. Hiding a button or tab is not a security control.
+
+### Current release limitations
+
+- The API and facility portal workspace are implemented, but end-to-end clinical/financial UAT has not been executed or signed off by a real facility.
+- The UAT protocol is `docs/PHASE_2_OUTPATIENT_UAT.md`; all scenarios currently remain NOT RUN.
+- Clinical governance must approve triage protocol codes, acuity use, escalation and handoff procedures.
+- No payment gateway is enabled. Gateway integration waits for a signed partner contract, sandbox access, callback signature specification, credentials, reconciliation and security approval.
+- Patient duplicate candidate display exists; full duplicate-review decision, approver workflow and merge API remain outstanding.
+- Retention durations, legal holds, archival/export automation and secure disposal are policy/design requirements, not yet production retention controls.
+- Organization/facility custom role authoring, payer/insurance claims and national integrations are outside this outpatient release slice.
+- The current frontend is an operational workspace, not a validated clinical user experience. Role-based usability, accessibility and real facility workflow review remain required.
+- Do not use real patient data or claim production readiness until the UAT, reconciliation, security, clinical, privacy/legal and operations gates pass.
