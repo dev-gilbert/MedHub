@@ -27,6 +27,11 @@ class OrganizationAdministrationExceptionHandler {
         return response(HttpStatus.NOT_FOUND, "NOT_FOUND", "The requested organization resource was not found");
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<Map<String,Object>> stateConflict(IllegalStateException exception) {
+        return response(HttpStatus.CONFLICT, "STATE_CONFLICT", exception.getMessage());
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Map<String,Object>> conflict(DataIntegrityViolationException exception) {
         return response(HttpStatus.CONFLICT, "CONFLICT", "The requested change conflicts with existing organization data");
