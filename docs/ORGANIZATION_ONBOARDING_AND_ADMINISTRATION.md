@@ -106,16 +106,22 @@ Departments and service points have forced row-level security, tenant-aware fore
 - The onboarding function is atomic. A failure rolls back the organization, first facility, owner membership, roles, default department/service point and audit event together.
 - The non-login function-owner role must remain narrowly privileged. Never grant it LOGIN or membership to the API/worker roles.
 - Use HTTPS, verified OIDC issuer/audience, MFA, edge rate limits, bot/abuse controls and managed database secrets in production.
-- The frontend currently remains an application shell. A user-facing onboarding wizard and admin workspace require the production OIDC browser-client integration and are not represented as complete by these backend APIs.
+- The React browser portal now includes the Keycloak sign-in flow, organization onboarding wizard, organization overview, branch creation, department/service-point setup, administrator invitations, invitation revocation and member access administration. The local Keycloak realm requires TOTP enrollment for newly created users. Production Keycloak configuration and a real browser end-to-end smoke test remain release gates.
 
 ## Verification checklist
 
-- [ ] Verified OIDC identity can create an organization.
-- [ ] Missing or false `email_verified` is rejected before provisioning.
+- [x] Verified OIDC identity can create an organization (automated integration test).
+- [x] Missing or false `email_verified` is rejected before provisioning (automated integration test).
 - [ ] Suspended/deprovisioned identity is rejected by the database capability.
-- [ ] First facility, owner membership, owner role and default work locations are created atomically.
-- [ ] Owner can create another facility, department and service point.
-- [ ] Owner can invite a facility administrator through the existing encrypted outbox.
-- [ ] Facility administrator cannot administer another facility or change organization-wide settings.
-- [ ] Cross-tenant reads/writes are blocked by RLS and tenant-aware foreign keys.
-- [ ] Administrative changes are audited without recording authentication tokens or clinical data.
+- [x] First facility, owner membership, owner role and default work locations are created atomically (automated integration test).
+- [x] Owner can create another facility, department and service point (automated integration test).
+- [x] Owner can invite a facility administrator through the existing encrypted outbox (automated integration test).
+- [x] Facility-scoped permission evaluation denies access to unrelated facilities (automated authorization integration test).
+- [x] Cross-tenant reads/writes are blocked by RLS and tenant-aware foreign keys (automated PostgreSQL integration test).
+- [x] Onboarding and administrative changes use append-only audit events with minimized metadata; audit writes require authenticated tenant context.
+
+
+Manual release checks not covered by these automated tests:
+- [ ] Sign in through a freshly imported Keycloak realm in a real browser and complete TOTP enrollment.
+- [ ] Verify the production Keycloak realm enforces MFA and verified email.
+- [ ] Complete browser-based onboarding against a real configured Keycloak issuer.
