@@ -1,0 +1,142 @@
+# Phase 2 outpatient MVP: synthetic end-to-end UAT
+
+Status: test protocol prepared; **not executed or signed off**. Run only against a disposable test tenant with synthetic patients, users, schedules, orders and payments. Do not use real patient or payment data.
+
+## 1. Test setup
+
+Create one test organization with two active facilities (Facility A and Facility B). Create at least one active department and service point in each facility. Use a test timezone of `Africa/Kigali` and RWF currency.
+
+Invite distinct test identities into Facility A using the system role templates:
+- Receptionist: patient registration, appointments and queue operations.
+- Triage Nurse: observation recording and triage handoff.
+- Clinician: encounter, note signing/amendment, diagnosis and orders.
+- Cashier: invoice and manual payment operations.
+- Billing Officer: billing policy and reconciliation.
+- Facility Administrator: facility configuration, catalog and schedule configuration.
+
+Create a synthetic patient in Facility A. Grant explicit Facility B access only for the cross-facility tests. Configure one PREPAID consultation service and one POSTPAID service. Configure the facility default as PREPAID and allow postpaid override only for a specifically authorized billing administrator.
+
+Use separate browser sessions/tokens for each role. Record the commit SHA, test date, tester, facility, role, request/response correlation ID and result. Never copy clinical content into test evidence.
+
+## 2. Reception, appointments and queue
+
+1. Search by MRN, name, phone and identifier before registration. Confirm exact matches are returned.
+2. Register a new synthetic patient. Confirm server-generated MRN and explicit facility access.
+3. Attempt a second registration with matching demographics/phone. Confirm HTTP 409 with possible candidates and no second patient record.
+4. Open a schedule for a provider/resource with weekday, timezone, effective dates and slot length.
+5. Book an appointment inside a valid slot. Confirm appointment number and BOOKED state.
+6. Attempt a concurrent overlapping booking against the same provider, resource or service point. Exactly one booking must succeed; the other must receive a conflict. Confirm no duplicate active appointment.
+7. Confirm the appointment, check in, and verify exactly one queue ticket is created.
+8. Retry check-in. Confirm no duplicate active queue ticket.
+9. Progress WAITING → CALLED → IN_SERVICE → COMPLETED. Attempt an invalid transition and confirm HTTP 409 with no state mutation.
+10. Cancel an appointment and mark a no-show. Confirm a reason is required and retained.
+11. Register a walk-in. Confirm a checked-in appointment and queue ticket are created atomically.
+12. Attempt to use a service point or schedule from Facility B. Confirm denial and no cross-facility reference.
+
+Expected evidence: appointment and queue state history, unique ticket/appointment numbers, conflict response, reasoned cancellation/no-show audit events.
+
+## 3. Triage, escalation and handoff
+
+1. Record temperature, blood pressure, pulse, respiratory rate, oxygen saturation, height, weight, pain score and an approved protocol code/version.
+2. Submit out-of-range values and systolic pressure less than or equal to diastolic pressure. Confirm validation rejection.
+3. Confirm the application does not compute acuity, diagnose or independently recommend treatment.
+4. Record a facility-governed acuity code manually.
+5. Attempt escalation without the dedicated permission. Confirm HTTP 403.
+6. Escalate with a documented reason and active facility handoff recipient. Confirm an incomplete handoff (missing recipient) is rejected.
+7. Sign in as the assigned recipient and acknowledge the handoff. Confirm actor and timestamp are recorded.
+8. Attempt a second acknowledgement or a change to an acknowledged handoff. Confirm rejection.
+9. Verify the triage observation remains visible in its patient's facility-scoped history.
+
+Expected evidence: observation, protocol version, escalation reason, recipient, acknowledgement actor/time and audit events. Clinical governance must approve the protocol and acuity use before real care.
+
+## 4. Encounter, notes, diagnoses and orders
+
+1. Start service on the queue ticket and open an encounter for the same patient.
+2. Attempt to open an encounter against a queue ticket belonging to another patient or not in service. Confirm rejection.
+3. Save a draft history/examination/assessment/plan note.
+4. Sign the note as an authorized clinician. Confirm signer and timestamp.
+5. Attempt to update or delete the signed note directly through the API/database role. Confirm the database rejects the mutation.
+6. Create an amendment linked to the signed note with a specific reason. Sign the amendment. Confirm the original remains unchanged and the new version links to it.
+7. Record a primary and secondary diagnosis with code system and display text.
+8. Create a service order. Progress REQUESTED → AUTHORIZED → IN_PROGRESS → COMPLETED. Attempt invalid transitions and unauthorized actions.
+9. Attempt to complete an encounter with no signed note or with a draft note outstanding. Confirm rejection.
+10. Complete the encounter after required clinical documentation is signed. Confirm linked queue and appointment states complete atomically.
+11. Attempt cross-facility encounter, note, diagnosis or order access. Confirm denial.
+
+Expected evidence: encounter state, note versions and amendment chain, diagnosis coding, order state history, queue/appointment synchronization and audit events.
+
+## 5. Billing, prepaid/postpaid and reconciliation
+
+1. Create an invoice for a PREPAID service. Confirm service and tariff snapshots, invoice number, currency, line totals and ISSUED state.
+2. Attempt to start the linked clinical order before full payment when payment-before-service is enabled. Confirm HTTP 409; the order must remain AUTHORIZED/SCHEDULED and the clinical encounter must remain intact.
+3. Capture a manual payment with an idempotency key. Confirm one payment ledger entry, invoice amount_paid update and one immutable receipt.
+4. Retry the exact payment request with the same idempotency key. Confirm the same payment/receipt is returned without a second ledger entry.
+5. Reuse the same idempotency key with a different amount or invoice. Confirm conflict.
+6. Attempt an overpayment, currency mismatch, duplicate external reference and payment against a draft/void/paid invoice. Confirm rejection.
+7. Verify receipt snapshot, receipt number, payment method, amount, currency, invoice reference and issued timestamp.
+8. Reverse/refund a posted payment with a reason. Confirm the payment ledger retains the original record, the invoice balance/status is recalculated, and the receipt remains immutable.
+9. Attempt to edit an issued invoice line, tariff snapshot, invoice total, currency or patient. Confirm database rejection.
+10. Create an authorized POSTPAID service invoice and verify the service can proceed without prepayment only when facility policy permits it.
+11. Run reconciliation. Confirm invoice amount_paid equals the sum of POSTED payment ledger entries, and discrepancy list is empty.
+12. Create a controlled test discrepancy in a disposable database fixture (never in shared UAT data). Confirm reconciliation reports it and does not silently repair it.
+13. Confirm payment failures/reversals never delete, cancel or silently change the clinical order or encounter.
+
+Expected evidence: invoice/line snapshots, payment idempotency, receipt, reversal reason, reconciliation totals and audit events. Payment gateway integration is not part of this UAT and remains disabled until a signed partner contract, sandbox and callback/reconciliation specification exist.
+
+## 6. Follow-up and operational reporting
+
+1. Create follow-up for a patient/encounter with due time, task type, instructions and optional assignee.
+2. Attempt to assign a user outside the facility. Confirm rejection.
+3. Mark an overdue task and verify OPEN → OVERDUE.
+4. Complete an overdue task with completion note. Attempt to complete/cancel it a second time. Confirm rejection.
+5. Load the operational report for a bounded date range. Reconcile appointment totals, no-shows, queue counts/wait time, encounter counts, invoices, payments and receivables to source records.
+6. Run payment reconciliation for the same period. Verify date boundaries and timezone are explicit.
+7. Attempt reports using another facility's ID or a tenant not in the user's memberships. Confirm denial and no leaked aggregate.
+
+Metric definitions:
+- Appointment total: appointments with starts_at in the requested half-open interval [from,to).
+- No-show rate: NO_SHOW appointments divided by appointments due in that interval; cancelled appointments are reported separately and excluded from the denominator.
+- Upcoming appointments: BOOKED or CONFIRMED appointments whose starts_at falls in the interval.
+- Queue wait minutes: average called_at minus arrived_at for tickets called during the selected interval; tickets without called_at are excluded.
+- Encounter total/completed/active: encounters whose started_at falls in the interval, grouped by current status.
+- Invoiced: total of invoices created in the interval excluding DRAFT and VOID.
+- Paid: posted-payment balance on invoices created in the interval. Compare separately with posted cash received during the interval because invoice and cash dates differ.
+- Receivables: total minus amount_paid for ISSUED and PARTIALLY_PAID invoices created in the interval.
+
+## 7. Security and failure matrix
+
+| Test | Expected result |
+|---|---|
+| Missing/invalid OIDC identity | 401; no workflow write |
+| Missing tenant context | Fail closed; no tenant query/write |
+| Missing action permission | 403; no data mutation |
+| Patient not explicitly accessible at facility | No read/write |
+| Inactive facility/department/service point | Operational action denied |
+| Stale/invalid state transition | 409; transaction rolled back |
+| Concurrent appointment booking | One success, one conflict for same constrained resource |
+| Duplicate queue check-in | No duplicate active queue ticket |
+| Duplicate payment idempotency key | Same result only for exact same operation |
+| Payment over balance | 409/400; no ledger mutation |
+| Signed note update/delete | Database rejects mutation |
+| Issued invoice/line mutation | Database rejects mutation |
+| Receipt update/delete | Database rejects mutation |
+| Cross-facility/tenant report | Denied; no aggregate leakage |
+| Database/provider failure mid-transaction | Entire workflow transaction rolls back |
+| Retry after timeout | Idempotent where an idempotency key exists; otherwise explicit conflict |
+
+## 8. Sign-off
+
+All roles must complete their assigned steps. Attach sanitized test evidence and reconciliation output.
+
+| Role | Tester | Result | Date | Sign-off |
+|---|---|---|---|---|
+| Reception |  | NOT RUN |  |  |
+| Triage / nursing |  | NOT RUN |  |  |
+| Clinician |  | NOT RUN |  |  |
+| Cashier |  | NOT RUN |  |  |
+| Billing / finance |  | NOT RUN |  |  |
+| Facility leadership |  | NOT RUN |  |  |
+| Security / privacy reviewer |  | NOT RUN |  |  |
+| Clinical governance |  | NOT RUN |  |  |
+
+**Exit criteria:** every scenario passes; no unresolved critical/high security defect; payment reconciliation is exact; clinical governance and facility sign-off are recorded; privacy/legal/hosting/operations review is complete. Until then, use synthetic data only.
