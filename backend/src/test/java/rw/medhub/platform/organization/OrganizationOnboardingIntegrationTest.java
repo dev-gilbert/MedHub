@@ -135,6 +135,16 @@ class OrganizationOnboardingIntegrationTest {
         var roles = administration.roles(null);
         assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("ORGANIZATION_OWNER")));
         assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("FACILITY_ADMIN")));
+        assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("RECEPTIONIST")));
+        assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("TRIAGE_NURSE")));
+        assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("CLINICIAN")));
+        assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("CASHIER")));
+        assertTrue(roles.stream().anyMatch(role -> role.roleKey().equals("CLINICAL_GOVERNANCE")));
+
+        var clinicianRole=roles.stream().filter(role -> role.roleKey().equals("CLINICIAN")).findFirst().orElseThrow();
+        var governanceRole=roles.stream().filter(role -> role.roleKey().equals("CLINICAL_GOVERNANCE")).findFirst().orElseThrow();
+        assertNotNull(administration.invite("clinician@example.test",clinicianRole.id(),extraFacility.id()).id());
+        assertNotNull(administration.invite("governance@example.test",governanceRole.id(),extraFacility.id()).id());
 
         var invitation = administration.invite("facility-admin@example.test",
             roles.stream().filter(role -> role.roleKey().equals("FACILITY_ADMIN")).findFirst().orElseThrow().id(),
@@ -171,6 +181,16 @@ class OrganizationOnboardingIntegrationTest {
         Jwt facilityAdminJwt = Jwt.withTokenValue("synthetic-facility-admin-token")
             .header("alg", "none").issuer(issuer).subject(facilityAdminSubject).build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(facilityAdminJwt));
+        var receptionistRole=administration.roles(extraFacility.id()).stream()
+            .filter(role -> role.roleKey().equals("RECEPTIONIST")).findFirst().orElseThrow();
+        var cashierRole=administration.roles(extraFacility.id()).stream()
+            .filter(role -> role.roleKey().equals("CASHIER")).findFirst().orElseThrow();
+        assertNotNull(administration.invite("reception@example.test",receptionistRole.id(),extraFacility.id()).id());
+        assertNotNull(administration.invite("cashier@example.test",cashierRole.id(),extraFacility.id()).id());
+        assertThrows(SecurityException.class,()->administration.invite("clinician-denied@example.test",
+            clinicianRole.id(),extraFacility.id()));
+        assertThrows(SecurityException.class,()->administration.invite("governance-denied@example.test",
+            governanceRole.id(),extraFacility.id()));
         assertEquals(result.organizationId(), administration.profile(extraFacility.id()).id());
         assertEquals(1, administration.facilities().size());
         assertEquals(extraFacility.id(), administration.facilities().getFirst().id());
