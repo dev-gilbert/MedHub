@@ -115,7 +115,9 @@ All routes below are facility-scoped under `/api/v1/facilities/{facilityId}/outp
 | Domain | Owning actor | Principal permissions |
 |---|---|---|
 | Catalog, schedules, billing policy | Facility administrator / organization owner | `catalog.read`, `catalog.manage`, `schedule.manage`, `billing.policy.manage` |
-| Reception, appointment, queue | Receptionist / scheduler | `appointment.read`, `appointment.manage`, `queue.manage`, patient registration permissions |
+| Reception, appointment, queue | Receptionist | `patient.read/register/duplicate.review`, `appointment.read/manage`, `queue.manage`, `schedule.manage` |
+| Triage | Triage nurse | `patient.read`, `triage.read/record/escalate/handoff.acknowledge`, `triage.protocol.read` |
+| Clinical care | Clinician | `encounter.*`, `order.*`, `triage.*`, `followup.manage`, `patient.read` |
 | Triage protocol governance | Facility Clinical Governance Lead | `triage.protocol.read`, `triage.protocol.manage`, `triage.protocol.approve` (independent approver) |
 | Triage and handoff | Triage nurse / assigned clinician | `triage.record`, `triage.read`, `triage.escalate`, `triage.handoff.acknowledge` |
 | Encounter, notes, diagnoses, orders | Clinician | `encounter.read/create/document/sign/amend/start/close/cancel`, `order.read/create/authorize/schedule/start/complete/reject/cancel` |
