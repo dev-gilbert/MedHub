@@ -103,12 +103,7 @@ public class InvitationService {
             throw new IllegalArgumentException("An invitation role must grant at least one permission");
         }
         if (systemTemplate) {
-            String appointmentPermission=switch(roleKey) {
-                case "RECEPTIONIST","CASHIER" -> "role.assign.operational_templates";
-                case "TRIAGE_NURSE","CLINICIAN" -> "role.assign.clinical_templates";
-                case "CLINICAL_GOVERNANCE","FACILITY_ADMIN" -> "role.assign.governance";
-                default -> null;
-            };
+            String appointmentPermission=templateAppointmentPermission(roleKey);
             if (appointmentPermission==null || !authorization.hasPermission(authorizationFacilityId,appointmentPermission)) {
                 throw new SecurityException("Inviter is not authorized to appoint this system role template");
             }
@@ -198,6 +193,16 @@ public class InvitationService {
                 null,
                 facilityId,
                 Map.of("invitation_status", "REVOKED"));
+    }
+
+    static String templateAppointmentPermission(String roleKey) {
+        if(roleKey==null) return null;
+        return switch(roleKey) {
+            case "RECEPTIONIST","CASHIER" -> "role.assign.operational_templates";
+            case "TRIAGE_NURSE","CLINICIAN" -> "role.assign.clinical_templates";
+            case "CLINICAL_GOVERNANCE","FACILITY_ADMIN" -> "role.assign.governance";
+            default -> null;
+        };
     }
 
     private UUID requireTenant() {
