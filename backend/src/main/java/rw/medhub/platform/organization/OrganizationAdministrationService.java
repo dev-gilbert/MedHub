@@ -151,10 +151,15 @@ public class OrganizationAdministrationService {
     @Transactional(readOnly = true)
     public List<Role> roles(UUID facilityId) {
         require(facilityId,"role.read"); UUID tenant=tenant();
-        return jdbc.query("""
+        boolean organizationRoleManager = authorization.hasPermission(null, "role.manage");
+        String sql = organizationRoleManager ? """
             select id,role_key,display_name,description,scope,is_system_template from tenant_roles
              where tenant_id=? and is_active=true order by scope,display_name
-            """,(rs,n)->new Role(rs.getObject("id",UUID.class),rs.getString("role_key"),
+            """ : """
+            select id,role_key,display_name,description,scope,is_system_template from tenant_roles
+             where tenant_id=? and is_active=true and scope='FACILITY' order by display_name
+            """;
+        return jdbc.query(sql,(rs,n)->new Role(rs.getObject("id",UUID.class),rs.getString("role_key"),
             rs.getString("display_name"),rs.getString("description"),rs.getString("scope"),
             rs.getBoolean("is_system_template")),tenant);
     }
@@ -185,10 +190,19 @@ public class OrganizationAdministrationService {
     @Transactional public void revokeInvitation(UUID id) { invitations.revoke(id); }
 
     @Transactional(readOnly = true)
-    public List<Member> members() {
-        require(null, "membership.read");
+    public List<Member> members(UUID facilityId) {
+        require(facilityId, "membership.read");
         UUID tenant = tenant();
-        return jdbc.query("""
+        boolean canManageOrganizationMemberships = authorization.hasPermission(null, "membership.manage");
+        String scopeClause = facilityId == null ? "" : """
+             and exists (
+                 select 1 from facility_memberships facility_membership
+                  where facility_membership.tenant_id = membership.tenant_id
+                    and facility_membership.membership_id = membership.id
+                    and facility_membership.facility_id = ?
+             )
+            """;
+        String sql = """
             select membership.id, app_user.email, app_user.display_name,
                    membership.membership_status,
                    coalesce(string_agg(distinct role.display_name, ', '), '') as roles
@@ -201,11 +215,16 @@ public class OrganizationAdministrationService {
               left join tenant_roles role
                 on role.tenant_id = assignment.tenant_id and role.id = assignment.role_id
              where membership.tenant_id = ?
+            """ + scopeClause + """
              group by membership.id, app_user.email, app_user.display_name, membership.membership_status
              order by app_user.email
              limit 500
-            """, (rs, n) -> new Member(rs.getObject("id", UUID.class), rs.getString("email"),
-                rs.getString("display_name"), rs.getString("membership_status"), rs.getString("roles")), tenant);
+            """;
+        org.springframework.jdbc.core.RowMapper<Member> mapper = (rs, n) -> new Member(
+            rs.getObject("id", UUID.class), rs.getString("email"), rs.getString("display_name"),
+            rs.getString("membership_status"), rs.getString("roles"), canManageOrganizationMemberships);
+        return facilityId == null ? jdbc.query(sql, mapper, tenant)
+            : jdbc.query(sql, mapper, tenant, facilityId);
     }
 
     @Transactional
@@ -349,5 +368,5 @@ public class OrganizationAdministrationService {
     public record ServicePoint(UUID id,UUID facilityId,UUID departmentId,String code,String name,String servicePointType,String status){}
     public record Role(UUID id,String roleKey,String displayName,String description,String scope,boolean systemTemplate){}
     public record Invitation(UUID id,String email,String status,java.time.Instant expiresAt,String roleKey,UUID facilityId){}
-    public record Member(UUID id,String email,String displayName,String membershipStatus,String roles){}
+    public record Member(UUID id,String email,String displayName,String membershipStatus,String roles,boolean canManageMemberships){}
 }
