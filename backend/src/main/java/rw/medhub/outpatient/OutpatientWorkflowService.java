@@ -430,17 +430,18 @@ public class OutpatientWorkflowService {
             throw new IllegalArgumentException("Protocol identity, effective date and a specific governance reason are required");
         if(in.acuityCodes()==null||in.acuityCodes().isEmpty()||in.acuityCodes().size()>20)
             throw new IllegalArgumentException("A protocol must define between 1 and 20 acuity codes");
-        List<String> codes=in.acuityCodes().stream().map(x->oneOf(x,
-            "RESUSCITATION","EMERGENCY","URGENT","LESS_URGENT","NON_URGENT",
-            "RED","ORANGE","YELLOW","GREEN","BLUE","P1","P2","P3","P4","P5"))
-            .distinct().toList();
+        List<String> codes=in.acuityCodes().stream().map(x->{
+            if(!StringUtils.hasText(x)||!x.trim().matches("^[A-Za-z0-9_-]{1,40}$"))
+                throw new IllegalArgumentException("Acuity codes must be 1–40 letters, numbers, underscores or hyphens");
+            return x.trim().toUpperCase(Locale.ROOT);
+        }).distinct().toList();
         if(codes.size()!=in.acuityCodes().size())
             throw new IllegalArgumentException("Acuity codes must be unique");
         String acuityJson="["+codes.stream().map(x->"\""+x+"\"").collect(java.util.stream.Collectors.joining(","))+"]";
         UUID id=jdbc.queryForObject("""
           insert into facility_triage_protocols(tenant_id,facility_id,protocol_code,protocol_version,
             display_name,acuity_codes,status,effective_from,effective_until,change_reason,created_by)
-          values(?,?,?,?,?,?::jsonb,'DRAFT',?,?,?,?,?) returning id
+          values(?,?,?,?,?,?::jsonb,'DRAFT',?,?,?,?) returning id
           """,UUID.class,tenant(),facilityId,in.protocolCode().trim().toUpperCase(Locale.ROOT),
           in.protocolVersion().trim(),in.displayName().trim(),acuityJson,in.effectiveFrom(),
           in.effectiveUntil(),in.changeReason().trim(),actor());
@@ -510,7 +511,7 @@ public class OutpatientWorkflowService {
             where tenant_id=? and facility_id=? and protocol_code=? and protocol_version=?
               and status='APPROVED' and effective_from<=current_date
               and (effective_until is null or effective_until>=current_date)
-              and acuity_codes ? ?)
+              and jsonb_exists(acuity_codes, ?))
           """,Boolean.class,tenant(),facilityId,in.protocolCode().trim().toUpperCase(Locale.ROOT),
           in.protocolVersion().trim(),in.acuityCode().trim().toUpperCase(Locale.ROOT));
         if(!Boolean.TRUE.equals(approvedProtocol))
