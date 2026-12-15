@@ -31,14 +31,34 @@ server:
   shutdown: graceful
 
 management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:9090}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
         enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+        liveness:
+          include: livenessState
+  metrics:
+    tags:
+      application: medhub-api
+      environment: ${MEDHUB_ENVIRONMENT:local}
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+logging:
+  structured:
+    format:
+      console: ${MEDHUB_LOG_FORMAT:logstash}
 
 medhub:
   security:
