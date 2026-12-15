@@ -30,7 +30,7 @@ The product is intended for commercial use by multiple independent healthcare or
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
 | [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
-| [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |
+| [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |\n| [Phase 2 outpatient MVP](docs/PHASE_2_OUTPATIENT_MVP.md) | Module contracts, workflows, ownership, state, security and exit gates |\n| [Phase 2 checklist](docs/PHASE_2_OUTPATIENT_MVP_CHECKLIST.md) | Implementation status and remaining outpatient release gates |
 | [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
@@ -79,3 +79,10 @@ Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provi
 ## Phase 1.10 identity and administration portal
 
 The React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, multi-organization switching, facility and department/service-point lifecycle management, organization overview, facility-scoped administrator invitations/revocation and organization-owner membership suspension/restoration. See the [Phase 1 platform foundation checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) for implementation and release status. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).
+
+
+## Phase 2 outpatient MVP (in progress)
+
+Phase 2 has started on the existing phase-1/platform-foundation branch. Migration V21 introduces tenant- and facility-scoped patient identity, duplicate review/merge provenance, service catalog and billing policy, schedules, appointments, queues, triage observations, encounters, immutable signed-note protection, diagnoses, clinical orders, invoices, manual payments and follow-up tasks. The first patient API slice provides facility-scoped search, registration with server-generated MRNs, duplicate-candidate conflict responses and explicit duplicate-review creation.
+
+This is an incremental implementation, not a completed outpatient product. Scheduling, queue, triage, encounter, order, billing, receipt, report and full patient administration APIs/UI, comprehensive PostgreSQL isolation/concurrency tests, end-to-end UAT and financial reconciliation remain outstanding. See the [Phase 2 module contracts](docs/PHASE_2_OUTPATIENT_MVP.md) and [Phase 2 checklist](docs/PHASE_2_OUTPATIENT_MVP_CHECKLIST.md). Use synthetic data only; do not process live patient data.
