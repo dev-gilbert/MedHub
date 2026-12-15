@@ -36,9 +36,10 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   catch(x){setError(x instanceof Error?x.message:"The requested outpatient action failed.");}
   finally{setBusy(false);}
  }
+ function selectPatient(id:string){setPatientId(id);setSelectedTicket("");setEncounterId("");setDraftNote("");setNotes([]);setDiagnoses([]);setOrders([]);}
  async function searchPatients(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setError("");
-  try{const rows=await call<Patient[]>("/api/v1/facilities/"+facilityId+"/patients?query="+encodeURIComponent(patientQuery));setPatients(rows);if(rows.length===1)setPatientId(rows[0].id);}
+  try{const rows=await call<Patient[]>("/api/v1/facilities/"+facilityId+"/patients?query="+encodeURIComponent(patientQuery));setPatients(rows);if(rows.length===1)selectPatient(rows[0].id);}
   catch(x){setError(x instanceof Error?x.message:"Patient search failed.");}
  }
  async function loadEncounters(){const rows=await call<Row[]>(base+"/encounters?patientId="+patientId);setEncounters(rows);if(rows.length)setEncounterId(String(rows[0].id));}
@@ -56,7 +57,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
    <div className="split-heading"><div><p className="eyebrow">Outpatient services</p><h2>Care delivery workspace</h2></div><button className="quiet" onClick={()=>void load()} disabled={busy}>Refresh</button></div>
    <p className="lead">Select a patient before patient-linked workflows. Clinical, reception and financial actions are separately authorized by the API.</p>
    <form className="inline-form" onSubmit={searchPatients}><input value={patientQuery} onChange={e=>setPatientQuery(e.target.value)} minLength={2} placeholder="Search MRN, name, phone or identifier"/><button className="primary" disabled={patientQuery.trim().length<2}>Find patient</button></form>
-   {patients.length>0&&<div className="list">{patients.map(p=><div className="list-row" key={p.id}><button className="quiet" onClick={()=>{setPatientId(p.id);setMessage("Selected "+p.medicalRecordNumber);}}><strong>{p.familyName}, {p.givenName}</strong><small>{p.medicalRecordNumber}</small></button><span>{patientId===p.id?"Selected":""}</span></div>)}</div>}
+   {patients.length>0&&<div className="list">{patients.map(p=><div className="list-row" key={p.id}><button className="quiet" onClick={()=>{selectPatient(p.id);setMessage("Selected "+p.medicalRecordNumber);}}><strong>{p.familyName}, {p.givenName}</strong><small>{p.medicalRecordNumber}</small></button><span>{patientId===p.id?"Selected":""}</span></div>)}</div>}
    {patientId&&<p className="notice">Patient selected. Patient ID: {patientId}</p>}
   </section>
   <div className="nav-row">{tabs.map(t=><button key={t[0]} className={tab===t[0]?"nav active":"nav"} onClick={()=>setTab(t[0])}>{t[1]}</button>)}</div>
@@ -98,7 +99,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
     <div className="list">{queue.map(q=><article className="list-row" key={q.id}><strong>{String(q.ticket_number)} · {String(q.family_name)}, {String(q.given_name)}</strong><small>{String(q.status)} · {String(q.medical_record_number)}</small>
      {q.status==="WAITING"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"CALLED")}>Call</button>}
      {q.status==="CALLED"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"IN_SERVICE")}>Start service</button>}
-     {q.status==="IN_SERVICE"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"COMPLETED")}>Complete</button><button className="quiet" onClick={()=>{setPatientId(String(q.patient_id));setSelectedTicket(String(q.id));setTab("triage");}}>Clinical work</button></>}
+     {q.status==="IN_SERVICE"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"COMPLETED")}>Complete</button><button className="quiet" onClick={()=>{selectPatient(String(q.patient_id));setSelectedTicket(String(q.id));setTab("triage");}}>Clinical work</button></>}
     </article>)}</div>
    </section>
   </div>}
