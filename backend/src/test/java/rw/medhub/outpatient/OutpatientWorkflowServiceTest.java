@@ -54,6 +54,15 @@ class OutpatientWorkflowServiceTest {
         verifyNoInteractions(jdbc,audit);
     }
 
+    @Test void refundCaptureRequiresPaymentReversePermission(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"payment.reverse")).thenReturn(false);
+        var request=new OutpatientWorkflowService.RefundInput(new BigDecimal("5.00"),"RWF","Customer refund",null,"refund-idem-1");
+        assertThrows(AccessDeniedException.class,()->service.refundPayment(facility,UUID.randomUUID(),request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
     @Test void triageEscalationRequiresDedicatedPermission(){
         UUID facility=UUID.randomUUID();
         TenantContext.setTenantId(UUID.randomUUID());
