@@ -14,7 +14,9 @@
 - [x] ✓ Facility-aware foreign keys and explicit composite unique keys.
 - [x] ✓ Database constraints for core lifecycle values, observation ranges, amounts and identifier uniqueness.
 - [x] ✓ Database trigger prevents update/delete of signed or amended clinical notes.
-- [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state.\n- [x] ✓ V23 adds a dedicated patient facility-access permission.\n- [ ] ✗ V22/V23 migrations must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
+- [x] ✓ V22 adds tenant-wide patient identity with explicit facility access grants and revocation state; PostgreSQL CI passed in run #644.
+- [x] ✓ V23 adds a dedicated patient facility-access permission; PostgreSQL CI passed in run #644.\n- [x] ✓ V24 seeds patient-administration permissions for organization-owner/facility-admin templates, including roles created during onboarding.
+- [ ] ✗ V24 role-permission trigger migration must pass branch-head PostgreSQL CI; schema has not yet been independently reviewed.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
 - [ ] ✗ Add concurrency tests for number allocation, booking and payment posting.
@@ -25,7 +27,8 @@
 - [x] ✓ Registration rejects likely exact demographic/phone duplicates and returns candidate records for human review.
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
 - [ ] ✗ Duplicate review decision, approval, escalation and merge API.
-- [x] ✓ Explicit patient facility-access grant/revoke API with reason, facility authorization and active-work revocation guard.\n- [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
+- [x] ✓ Explicit patient facility-access grant/revoke API with reason, facility authorization and active-work revocation guard.
+- [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
 - [x] ✓ Patient frontend search and registration workspace integrated into facility portal.
 - [ ] ✗ Duplicate review decision, approval and merge screens.
 - [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.
