@@ -34,12 +34,12 @@ AS $$
      LIMIT 100
 $$;
 
-GRANT CREATE ON SCHEMA public TO medhub_control_plane;
-ALTER FUNCTION medhub_list_identity_organizations(TEXT, TEXT) OWNER TO medhub_control_plane;
-REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
+COMMENT ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT)
+IS 'Returns up to 100 active organizations for the exact OIDC issuer/subject supplied by the authenticated API. Exposes only organization ID, display name and country.';
 
 REVOKE ALL ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT) TO medhub_app;
 
-COMMENT ON FUNCTION medhub_list_identity_organizations(TEXT, TEXT)
-IS 'Returns up to 100 active organizations for the exact OIDC issuer/subject supplied by the authenticated API. Exposes only organization ID, display name and country.';
+GRANT CREATE ON SCHEMA public TO medhub_control_plane;
+ALTER FUNCTION medhub_list_identity_organizations(TEXT, TEXT) OWNER TO medhub_control_plane;
+REVOKE CREATE ON SCHEMA public FROM medhub_control_plane;
