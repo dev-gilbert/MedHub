@@ -44,7 +44,7 @@ public class PatientService {
                 on access.tenant_id=p.tenant_id and access.patient_id=p.id
                and access.facility_id=? and access.access_status='ACTIVE'
               left join patient_identifiers i
-                on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.patient_id=p.id
+                on i.tenant_id=p.tenant_id and i.patient_id=p.id
              where p.tenant_id=? and p.record_status='ACTIVE'
                and (
                  p.medical_record_number ilike ? or p.given_name ilike ? or p.middle_name ilike ?
@@ -140,9 +140,9 @@ public class PatientService {
         }
         UUID id = jdbc.queryForObject("""
             insert into patient_duplicate_reviews(
-              tenant_id,facility_id,candidate_patient_id,possible_match_patient_id,match_basis
+              tenant_id,facility_id,candidate_patient_id,possible_match_patient_id,match_basis,review_reason
             )
-            select ?,?,?,?,jsonb_build_array('MANUAL_REVIEW')
+            select ?,?,?,?,jsonb_build_array('MANUAL_REVIEW'),?
              where exists(select 1 from patient_facility_access where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
                and exists(select 1 from patient_facility_access where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
             returning id
