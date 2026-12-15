@@ -810,7 +810,7 @@ public class OutpatientWorkflowService {
         return id;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> encounters(UUID facilityId, UUID patientId) {
         require(facilityId,"encounter.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -909,7 +909,7 @@ public class OutpatientWorkflowService {
             Map.of("from",current,"to",target));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> orders(UUID facilityId, UUID encounterId) {
         require(facilityId,"order.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
@@ -1062,7 +1062,7 @@ public class OutpatientWorkflowService {
           "VOID_REASON_RECORDED",null,facilityId,Map.of("reason",reason.trim(),"invoice_number",invoice.get("invoice_number")));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> invoices(UUID facilityId, UUID patientId) {
         require(facilityId,"billing.read");
         List<Map<String,Object>> rows=jdbc.queryForList("""
