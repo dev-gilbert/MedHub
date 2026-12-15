@@ -163,7 +163,7 @@ public class InvitationService {
                        updated_at = now()
                  where tenant_id = ?
                    and invitation_id = ?
-                   and status in ('PENDING', 'RETRY', 'PROCESSING')
+                   and status in ('PENDING', 'RETRY', 'PROCESSING', 'DEAD_LETTER')
                    and (status <> 'PROCESSING' or lease_owner is not null)
                 """, tenantId, invitationId);
 
