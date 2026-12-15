@@ -72,7 +72,7 @@ MedHub is software infrastructure, not a substitute for clinical judgment, facil
 
 ## Organization onboarding and administration
 
-Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provisioning, initial organization-owner and facility-administrator role templates, default General Services/Reception setup, and tenant-scoped facility/department/service-point administration. See [`docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md). A browser onboarding/admin UI is still pending OIDC frontend integration; the current frontend remains a shell.
+Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provisioning, initial organization-owner and facility-administrator role templates, default General Services/Reception setup, and tenant-scoped facility/department/service-point administration. See [`docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md). The browser onboarding and organization administration workspace is implemented in Phase 1.10 with Keycloak Authorization Code + PKCE.
 
 
 ## Phase 1.10 identity and administration portal
