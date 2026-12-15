@@ -107,7 +107,7 @@ Departments and service points have forced row-level security, tenant-aware fore
 - The onboarding function is atomic. A failure rolls back the organization, first facility, owner membership, roles, default department/service point and audit event together.
 - The non-login function-owner role must remain narrowly privileged. Never grant it LOGIN or membership to the API/worker roles.
 - Use HTTPS, verified OIDC issuer/audience, MFA, edge rate limits, bot/abuse controls and managed database secrets in production.
-- The React browser portal now includes the Keycloak sign-in flow, organization onboarding wizard, organization overview, branch creation, department/service-point setup, administrator invitations, invitation revocation and member access administration. The local Keycloak realm requires TOTP enrollment for newly created users. Production Keycloak configuration and a real browser end-to-end smoke test remain release gates.
+- The React browser portal now includes the Keycloak sign-in flow, authenticated organization discovery and workspace switching, organization onboarding wizard, organization overview, branch creation and lifecycle controls, department/service-point setup and lifecycle controls, administrator invitations, scoped invitation revocation and member access administration. The local Keycloak realm requires TOTP enrollment for newly created users. Production Keycloak configuration and a real browser end-to-end smoke test remain release gates.
 
 ## Verification checklist
 
@@ -129,3 +129,8 @@ Manual release checks not covered by these automated tests:
 
 
 Facility administrator authorization is scope-aware in both the API and portal. The role catalog is filtered to facility-scoped roles for a facility administrator; member lists and invitation history are restricted to the selected assigned facility. The UI hides organization-wide branch creation and tenant-wide membership suspension controls for facility-only administrators. The database migration backfills the facility role template and ensures future onboarding-created templates receive the same narrow permissions.
+
+
+## Organization selection before tenant context
+
+After OIDC sign-in, `GET /api/v1/identity/organizations` returns only active organizations for the exact JWT issuer + subject. It is the only authenticated API route that intentionally runs before a tenant is selected. A restricted SECURITY DEFINER function owned by `medhub_control_plane` returns only organization ID, display name and country; it does not expose member lists, patient data or cross-tenant records. The portal uses this list to select an existing workspace or register another organization. The route still requires a valid OIDC bearer token and does not accept a caller-supplied identity.
