@@ -55,7 +55,8 @@ All routes below require the normal authenticated tenant context, including `X-T
 |---|---|---|
 | GET | `/api/v1/organization` | `organization.read` |
 | GET | `/api/v1/organization/facilities` | `facility.read` for each returned facility |
-| POST | `/api/v1/organization/facilities` | organization-scoped `facility.manage` |\n| PATCH | `/api/v1/organization/facilities/{facilityId}/status` | `facility.manage` at the facility scope; organization must retain one active facility |
+| POST | `/api/v1/organization/facilities` | organization-scoped `facility.manage` |
+| PATCH | `/api/v1/organization/facilities/{facilityId}/status` | `facility.manage` at the facility scope; organization must retain one active facility |
 | GET | `/api/v1/organization/facilities/{facilityId}/departments` | `department.read` |
 | POST | `/api/v1/organization/facilities/{facilityId}/departments` | `department.manage` |
 | PATCH | `/api/v1/organization/facilities/{facilityId}/departments/{departmentId}/status` | `department.manage` |
