@@ -16,6 +16,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ CI builds backend and frontend container images.
 - [x] ✓ CI validates local and production Docker Compose configuration.
 - [x] ✓ CI validates the Keycloak PKCE/TOTP realm configuration.
+- [ ] ✗ Frontend `package-lock.json` is not committed; CI currently resolves dependency ranges during `npm install`.
 - [ ] ✗ Branch protection / required status checks must be enabled and verified in repository settings.
 
 ## 2. Backend and frontend scaffolding
