@@ -110,6 +110,7 @@ Legend: **✓** implemented and covered by repository checks; **✗** incomplete
 - [x] ✓ Local-only example credentials clearly separated from production settings.
 - [x] ✓ Production profile requires invitation encryption and rate-limit HMAC secrets.
 - [x] ✓ Invitation tokens are random, stored as hashes and compared in constant time.
+- [x] ✓ Invitation links carry the token in the URL fragment, are stripped before OIDC redirect, and have backend/frontend tests.
 - [x] ✓ Invitation delivery payloads are encrypted with AES-256-GCM and tenant-bound associated data.
 - [x] ✓ Encryption key versioning and previous-key rotation support.
 - [x] ✓ Production Compose requires external secret values rather than checked-in production secrets.
