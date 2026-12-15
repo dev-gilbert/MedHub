@@ -5,7 +5,7 @@ import PatientWorkspace from './PatientWorkspace';
 
 describe('PatientWorkspace', () => {
   it('renders patient search and registration controls', () => {
-    const call = vi.fn(async () => []);
+    const call = vi.fn(async <T,>() => [] as T);
     const html = renderToStaticMarkup(createElement(PatientWorkspace, {
       facilityId: '00000000-0000-0000-0000-000000000001',
       call,
