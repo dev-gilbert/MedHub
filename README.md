@@ -67,3 +67,8 @@ The backend has integration coverage for tenant-scoped row visibility, cross-ten
 ## Disclaimer
 
 MedHub is software infrastructure, not a substitute for clinical judgment, facility governance, legal advice, medical-device assessment or regulatory approval. No live patient data should be processed until security, clinical safety, privacy, operational and regulatory readiness have been independently assessed.
+
+
+## Organization onboarding and administration
+
+Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provisioning, initial organization-owner and facility-administrator role templates, default General Services/Reception setup, and tenant-scoped facility/department/service-point administration. See [`docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md). A browser onboarding/admin UI is still pending OIDC frontend integration; the current frontend remains a shell.
