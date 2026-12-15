@@ -108,8 +108,8 @@ public class OutpatientWorkflowService {
             select default_policy,allow_postpaid_override,require_payment_before_service,currency
               from facility_billing_policies where tenant_id=? and facility_id=?
             """,tenant(),facilityId);
-        if(rows.isEmpty()) return Map.of("defaultPolicy","PREPAID","allowPostpaidOverride",false,
-            "requirePaymentBeforeService",true,"currency","RWF");
+        if(rows.isEmpty()) return Map.of("default_policy","PREPAID","allow_postpaid_override",false,
+            "require_payment_before_service",true,"currency","RWF");
         return rows.get(0);
     }
 
