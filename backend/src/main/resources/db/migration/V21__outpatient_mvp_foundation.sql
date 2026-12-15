@@ -3,6 +3,24 @@
 -- app.tenant_id transaction-locally and separately enforce facility permissions.
 -- Clinical state is deliberately independent from invoice/payment state.
 
+-- Composite keys make facility scope part of every cross-resource relationship.
+-- These unique constraints are intentionally explicit even where id is globally
+-- unique within a tenant, so a foreign key cannot cross a facility boundary.
+ALTER TABLE service_points
+  ADD CONSTRAINT uq_service_points_tenant_facility_id UNIQUE (tenant_id,facility_id,id),
+  ADD CONSTRAINT uq_service_points_tenant_facility_department_id UNIQUE (tenant_id,facility_id,department_id,id);
+ALTER TABLE provider_schedules
+  ADD CONSTRAINT uq_provider_schedules_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+ALTER TABLE appointments
+  ADD CONSTRAINT uq_appointments_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+ALTER TABLE queue_tickets
+  ADD CONSTRAINT uq_queue_tickets_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+ALTER TABLE encounters
+  ADD CONSTRAINT uq_encounters_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+ALTER TABLE invoices
+  ADD CONSTRAINT uq_invoices_tenant_facility_id UNIQUE (tenant_id,facility_id,id);
+
+
 CREATE TABLE numbering_sequences (
     tenant_id UUID NOT NULL REFERENCES organizations(id),
     facility_id UUID NOT NULL,
