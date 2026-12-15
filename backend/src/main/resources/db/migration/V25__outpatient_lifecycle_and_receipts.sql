@@ -10,6 +10,8 @@ INSERT INTO permission_catalog(permission_key,description) VALUES
  ('schedule.manage','Configure provider and resource schedules')
 ON CONFLICT(permission_key) DO NOTHING;
 
+ALTER TABLE payments ADD CONSTRAINT uq_payments_tenant_facility_id UNIQUE(tenant_id,facility_id,id);
+
 CREATE TABLE payment_receipts (
     id UUID NOT NULL DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
@@ -159,6 +161,16 @@ CREATE UNIQUE INDEX uq_active_appointment_queue
 
 -- Operational role templates. Clinical authority is assigned to clinical roles,
 -- never inherited by an organization owner or facility administrator.
+
+-- Existing organization-owner/facility-admin templates receive configuration
+-- permissions only. Clinical authority remains assigned to clinical templates.
+INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
+SELECT r.tenant_id,r.id,p.permission_key
+  FROM public.tenant_roles r
+ CROSS JOIN unnest(ARRAY['catalog.read','catalog.manage','billing.policy.manage','report.read']::TEXT[]) p(permission_key)
+ WHERE r.role_key IN ('ORGANIZATION_OWNER','FACILITY_ADMIN')
+ON CONFLICT DO NOTHING;
+
 CREATE FUNCTION medhub_seed_outpatient_role_permissions() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
