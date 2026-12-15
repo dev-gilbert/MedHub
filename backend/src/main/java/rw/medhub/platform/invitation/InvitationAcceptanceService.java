@@ -49,21 +49,30 @@ public class InvitationAcceptanceService {
      * is the literal boolean true.
      */
     public AcceptanceResult accept(String rawToken, Jwt jwt, String remoteAddress) {
+        return acceptDetailed(rawToken, jwt, remoteAddress).result();
+    }
+
+    /**
+     * Returns the tenant identifier only after successful acceptance. This
+     * lets the authenticated invitee enter the tenant selector without
+     * exposing tenant information for invalid or expired tokens.
+     */
+    public AcceptanceOutcome acceptDetailed(String rawToken, Jwt jwt, String remoteAddress) {
         if (TenantContext.getTenantId() != null) {
             throw new IllegalStateException("Invitation acceptance must start without a tenant context");
         }
         if (!StringUtils.hasText(rawToken) || rawToken.length() < 32 || rawToken.length() > 512) {
-            return AcceptanceResult.INVALID;
+            return new AcceptanceOutcome(AcceptanceResult.INVALID, null);
         }
 
         String tokenHash = tokenService.hashToken(rawToken);
         if (!rateLimitService.allow(remoteAddress, tokenHash)) {
-            return AcceptanceResult.RATE_LIMITED;
+            return new AcceptanceOutcome(AcceptanceResult.RATE_LIMITED, null);
         }
 
         VerifiedIdentity identity = verifiedIdentity(jwt);
         if (identity == null) {
-            return AcceptanceResult.INVALID;
+            return new AcceptanceOutcome(AcceptanceResult.INVALID, null);
         }
 
         List<Capability> capabilities = jdbcTemplate.query("""
@@ -74,14 +83,16 @@ public class InvitationAcceptanceService {
                     rs.getObject("tenant_id", UUID.class)), tokenHash);
 
         if (capabilities.size() != 1) {
-            return AcceptanceResult.INVALID;
+            return new AcceptanceOutcome(AcceptanceResult.INVALID, null);
         }
 
         Capability capability = capabilities.getFirst();
         TenantContext.setTenantId(capability.tenantId());
         try {
-            return transactionTemplate.execute(status ->
+            AcceptanceResult result = transactionTemplate.execute(status ->
                     acceptWithinTenant(capability, tokenHash, identity));
+            return new AcceptanceOutcome(result, result == AcceptanceResult.ACCEPTED
+                    ? capability.tenantId() : null);
         } finally {
             TenantContext.clear();
         }
@@ -314,7 +325,7 @@ public class InvitationAcceptanceService {
         return normalized.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$") ? normalized : null;
     }
 
-    public enum AcceptanceResult {
+    public record AcceptanceOutcome(AcceptanceResult result, UUID tenantId) {\n    }\n\n    public enum AcceptanceResult {
         ACCEPTED,
         EXPIRED,
         INVALID,
