@@ -1374,7 +1374,9 @@ public class OutpatientWorkflowService {
                 and r.facility_id=i.facility_id and r.invoice_id=i.id)
           order by i.invoice_number
           """,tenant(),facilityId,from,to);
-        return Map.of("totals",totals,"discrepancies",discrepancies,"reconciled",discrepancies.isEmpty());
+        Map<String,Object> result=Map.of("totals",totals,"discrepancies",discrepancies,"reconciled",discrepancies.isEmpty());
+        auditRead("outpatient.reconciliation.read","invoice_reconciliation",facilityId,discrepancies.size());
+        return result;
     }
 
     @Transactional
@@ -1506,8 +1508,10 @@ public class OutpatientWorkflowService {
            from invoices where tenant_id=? and facility_id=? and created_at>=? and created_at<?
           """,tenant(),facilityId,from,to,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
         finance.put("net_cash_received",((BigDecimal)finance.get("cash_received")).subtract((BigDecimal)finance.get("refunds")));
-        return Map.of("from",from,"to",to,"appointments",appointmentMetrics,"queue",queueMetrics,
+        Map<String,Object> result=Map.of("from",from,"to",to,"appointments",appointmentMetrics,"queue",queueMetrics,
             "triage",triageMetrics,"encounters",encounterMetrics,"orders",orderMetrics,"finance",finance);
+        auditRead("outpatient.operational_report.read","outpatient_report",facilityId,1);
+        return result;
     }
 
     private AppointmentInput resolveScheduleDefaults(UUID facilityId,AppointmentInput in) {
