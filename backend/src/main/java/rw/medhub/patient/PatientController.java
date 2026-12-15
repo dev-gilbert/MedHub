@@ -52,6 +52,20 @@ public class PatientController {
         return new DuplicateReviewResponse(id, "OPEN");
     }
 
+    @PostMapping("/{patientId}/facility-access")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void grantFacilityAccess(@PathVariable UUID facilityId, @PathVariable UUID patientId,
+            @Valid @RequestBody FacilityAccessRequest request) {
+        patients.grantFacilityAccess(facilityId, patientId, request.targetFacilityId(), request.reason());
+    }
+
+    @PostMapping("/{patientId}/facility-access/{targetFacilityId}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeFacilityAccess(@PathVariable UUID targetFacilityId, @PathVariable UUID patientId,
+            @Valid @RequestBody RevokeFacilityAccessRequest request) {
+        patients.revokeFacilityAccess(targetFacilityId, patientId, request.reason());
+    }
+
     @ExceptionHandler(PatientService.PossibleDuplicateException.class)
     public ResponseEntity<DuplicateCandidatesResponse> possibleDuplicates(
             PatientService.PossibleDuplicateException exception) {
@@ -77,6 +91,11 @@ public class PatientController {
         @Size(max=40) String identifierType,
         @Size(max=160) String identifierValue,
         @Size(max=120) String assigningAuthority) {}
+
+    public record FacilityAccessRequest(UUID targetFacilityId,
+        @NotBlank @Pattern(regexp="^(CARE_TRANSFER|CONTINUITY_OF_CARE|RECORDS_REQUEST)$") String reason) {}
+
+    public record RevokeFacilityAccessRequest(@NotBlank @Size(min=5,max=1000) String reason) {}
 
     public record DuplicateReviewRequest(
         UUID candidatePatientId,
