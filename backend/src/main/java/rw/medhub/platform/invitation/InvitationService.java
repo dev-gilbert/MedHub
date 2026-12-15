@@ -58,13 +58,16 @@ public class InvitationService {
             throw new IllegalArgumentException("An approved role is required for every invitation");
         }
 
-        String roleScope = jdbcTemplate.queryForObject("""
-                select scope
+        Map<String,Object> selectedRole = jdbcTemplate.queryForMap("""
+                select scope,role_key,is_system_template
                   from tenant_roles
                  where tenant_id = ?
                    and id = ?
                    and is_active = true
-                """, String.class, tenantId, roleId);
+                """, tenantId, roleId);
+        String roleScope=String.valueOf(selectedRole.get("scope"));
+        String roleKey=String.valueOf(selectedRole.get("role_key"));
+        boolean systemTemplate=Boolean.TRUE.equals(selectedRole.get("is_system_template"));
         UUID authorizationFacilityId = "FACILITY".equals(roleScope) ? facilityId : null;
         if (!authorization.hasPermission(authorizationFacilityId, "membership.invite")
                 || !authorization.hasPermission(authorizationFacilityId, "role.manage")) {
@@ -98,9 +101,21 @@ public class InvitationService {
         if (grantedPermissions.isEmpty()) {
             throw new IllegalArgumentException("An invitation role must grant at least one permission");
         }
-        for (String permission : grantedPermissions) {
-            if (!authorization.hasPermission(facilityId, permission)) {
-                throw new SecurityException("Inviter is not authorized to grant the selected role");
+        if (systemTemplate) {
+            String appointmentPermission=switch(roleKey) {
+                case "RECEPTIONIST","CASHIER" -> "role.assign.operational_templates";
+                case "TRIAGE_NURSE","CLINICIAN" -> "role.assign.clinical_templates";
+                case "CLINICAL_GOVERNANCE","FACILITY_ADMIN" -> "role.assign.governance";
+                default -> null;
+            };
+            if (appointmentPermission==null || !authorization.hasPermission(authorizationFacilityId,appointmentPermission)) {
+                throw new SecurityException("Inviter is not authorized to appoint this system role template");
+            }
+        } else {
+            for (String permission : grantedPermissions) {
+                if (!authorization.hasPermission(facilityId, permission)) {
+                    throw new SecurityException("Inviter is not authorized to grant the selected role");
+                }
             }
         }
 
