@@ -37,16 +37,18 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true); setError(''); setMessage('');
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const payload = Object.fromEntries(form.entries());
     if (!payload.dateOfBirth) delete payload.dateOfBirth;
+    if (!payload.identifierValue) { delete payload.identifierType; delete payload.assigningAuthority; }
     try {
       const created = await call<Patient>(`/api/v1/facilities/${facilityId}/patients`, {
         method: 'POST', body: JSON.stringify(payload),
       });
       setPatients(current => [created, ...current]);
       setMessage(`Patient registered. Medical record number: ${created.medicalRecordNumber}`);
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Patient registration failed. Review possible duplicates before retrying.');
     } finally { setSaving(false); }
