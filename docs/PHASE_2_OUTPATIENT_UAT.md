@@ -85,7 +85,9 @@ Expected evidence: encounter state, note versions and amendment chain, diagnosis
 
 Expected evidence: invoice/line snapshots, payment idempotency, receipt, reversal reason, reconciliation totals and audit events. Payment gateway integration is not part of this UAT and remains disabled until a signed partner contract, sandbox and callback/reconciliation specification exist.
 
-## 6. Follow-up and operational reporting\n\nUse the [Phase 2 metric dictionary](PHASE_2_METRIC_DICTIONARY.md) to interpret report numerator/denominator, event time, current-state behavior, currency and date boundaries.
+## 6. Follow-up and operational reporting
+
+Use the [Phase 2 metric dictionary](PHASE_2_METRIC_DICTIONARY.md) to interpret report numerator/denominator, event time, current-state behavior, currency and date boundaries.
 
 1. Create follow-up for a patient/encounter with due time, task type, instructions and optional assignee.
 2. Attempt to assign a user outside the facility. Confirm rejection.
