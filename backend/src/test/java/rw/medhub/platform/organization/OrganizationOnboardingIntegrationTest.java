@@ -56,6 +56,47 @@ class OrganizationOnboardingIntegrationTest {
         TenantContext.setTenantId(result.organizationId());
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        assertEquals(1, administration.members().size());
+        assertThrows(IllegalArgumentException.class,
+            () -> administration.membershipStatus(result.ownerMembershipId(), "SUSPENDED"));
+
+        UUID managerUserId = UUID.randomUUID();
+        UUID managerRoleId = UUID.randomUUID();
+        String managerSubject = "manager-" + UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("""
+                insert into app_users (id, identity_issuer, identity_subject, email, status)
+                values (?, ?, ?, ?, 'ACTIVE')
+                """, managerUserId, issuer, managerSubject, "manager-" + UUID.randomUUID() + "@example.test");
+            jdbc.update("""
+                insert into tenant_memberships (tenant_id, user_id, membership_status)
+                values (?, ?, 'ACTIVE')
+                """, result.organizationId(), managerUserId);
+            jdbc.update("""
+                insert into tenant_roles (tenant_id, id, role_key, display_name, scope)
+                values (?, ?, 'MEMBERSHIP_MANAGER', 'Membership Manager', 'ORGANIZATION')
+                """, result.organizationId(), managerRoleId);
+            jdbc.update("""
+                insert into tenant_role_permissions (tenant_id, role_id, permission_key)
+                values (?, ?, 'membership.manage')
+                """, result.organizationId(), managerRoleId);
+            jdbc.update("""
+                insert into membership_role_assignments (tenant_id, membership_id, role_id, facility_id)
+                select ?, id, ?, null from tenant_memberships where tenant_id = ? and user_id = ?
+                """, result.organizationId(), managerRoleId, result.organizationId(), managerUserId);
+        });
+        UUID managerMembershipId = tx.execute(status -> jdbc.queryForObject("""
+            select id from tenant_memberships where tenant_id = ? and user_id = ?
+            """, UUID.class, result.organizationId(), managerUserId));
+        Jwt managerJwt = Jwt.withTokenValue("synthetic-manager-token")
+            .header("alg", "none").issuer(issuer).subject(managerSubject).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(managerJwt));
+        assertThrows(IllegalStateException.class,
+            () -> administration.membershipStatus(result.ownerMembershipId(), "SUSPENDED"));
+        assertThrows(IllegalArgumentException.class,
+            () -> administration.membershipStatus(managerMembershipId, "SUSPENDED"));
+        assertEquals(2, administration.members().size());
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
         tx.executeWithoutResult(status -> {
             assertEquals(1, jdbc.queryForObject(
                 "select count(*) from tenant_memberships where tenant_id=? and id=? and membership_status='ACTIVE'",
