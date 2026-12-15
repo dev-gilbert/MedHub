@@ -408,6 +408,91 @@ public class OutpatientWorkflowService {
                 :Map.of("from",current,"to",target));
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> triageProtocols(UUID facilityId) {
+        require(facilityId,"triage.protocol.read");
+        return jdbc.queryForList("""
+          select id,protocol_code,protocol_version,display_name,acuity_codes::text as acuity_codes,
+            status,effective_from,effective_until,change_reason,created_by,approved_by,approved_at
+           from facility_triage_protocols
+          where tenant_id=? and facility_id=?
+          order by created_at desc
+          """,tenant(),facilityId);
+    }
+
+    @Transactional
+    public UUID createTriageProtocol(UUID facilityId,TriageProtocolInput in) {
+        require(facilityId,"triage.protocol.manage");
+        if(!StringUtils.hasText(in.protocolCode())||!StringUtils.hasText(in.protocolVersion())||
+           !StringUtils.hasText(in.displayName())||!StringUtils.hasText(in.changeReason())||
+           in.changeReason().trim().length()<5||in.effectiveFrom()==null||
+           (in.effectiveUntil()!=null&&in.effectiveUntil().isBefore(in.effectiveFrom())))
+            throw new IllegalArgumentException("Protocol identity, effective date and a specific governance reason are required");
+        if(in.acuityCodes()==null||in.acuityCodes().isEmpty()||in.acuityCodes().size()>20)
+            throw new IllegalArgumentException("A protocol must define between 1 and 20 acuity codes");
+        List<String> codes=in.acuityCodes().stream().map(x->oneOf(x,
+            "RESUSCITATION","EMERGENCY","URGENT","LESS_URGENT","NON_URGENT",
+            "RED","ORANGE","YELLOW","GREEN","BLUE","P1","P2","P3","P4","P5"))
+            .distinct().toList();
+        if(codes.size()!=in.acuityCodes().size())
+            throw new IllegalArgumentException("Acuity codes must be unique");
+        String acuityJson="["+codes.stream().map(x->"\""+x+"\"").collect(java.util.stream.Collectors.joining(","))+"]";
+        UUID id=jdbc.queryForObject("""
+          insert into facility_triage_protocols(tenant_id,facility_id,protocol_code,protocol_version,
+            display_name,acuity_codes,status,effective_from,effective_until,change_reason,created_by)
+          values(?,?,?,?,?,?::jsonb,'DRAFT',?,?,?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,in.protocolCode().trim().toUpperCase(Locale.ROOT),
+          in.protocolVersion().trim(),in.displayName().trim(),acuityJson,in.effectiveFrom(),
+          in.effectiveUntil(),in.changeReason().trim(),actor());
+        audit.record("triage.protocol.drafted","facility_triage_protocol",id.toString(),
+          AuditEventService.Outcome.SUCCESS,"GOVERNANCE_REASON_RECORDED",null,facilityId,
+          Map.of("protocol_code",in.protocolCode().trim().toUpperCase(Locale.ROOT),"version",in.protocolVersion().trim()));
+        return id;
+    }
+
+    @Transactional
+    public void approveTriageProtocol(UUID facilityId,UUID protocolId) {
+        require(facilityId,"triage.protocol.approve");
+        Map<String,Object> protocol=jdbc.queryForMap("""
+          select status,created_by,protocol_code,protocol_version
+            from facility_triage_protocols
+           where tenant_id=? and facility_id=? and id=? for update
+          """,tenant(),facilityId,protocolId);
+        if(!"DRAFT".equals(protocol.get("status")))
+            throw new IllegalStateException("Only a draft triage protocol can be approved");
+        UUID approver=actor();
+        if(approver.equals(protocol.get("created_by")))
+            throw new org.springframework.security.access.AccessDeniedException("The protocol author cannot approve their own protocol");
+        jdbc.update("""
+          update facility_triage_protocols set status='APPROVED',approved_by=?,approved_at=now()
+           where tenant_id=? and facility_id=? and id=? and status='DRAFT'
+          """,approver,tenant(),facilityId,protocolId);
+        audit.record("triage.protocol.approved","facility_triage_protocol",protocolId.toString(),
+          AuditEventService.Outcome.SUCCESS,"INDEPENDENT_CLINICAL_APPROVAL",null,facilityId,
+          Map.of("protocol_code",protocol.get("protocol_code"),"version",protocol.get("protocol_version")));
+    }
+
+    @Transactional
+    public void retireTriageProtocol(UUID facilityId,UUID protocolId,String reason) {
+        require(facilityId,"triage.protocol.approve");
+        if(!StringUtils.hasText(reason)||reason.trim().length()<5)
+            throw new IllegalArgumentException("A specific retirement reason is required");
+        Map<String,Object> protocol=jdbc.queryForMap("""
+          select status,protocol_code,protocol_version
+            from facility_triage_protocols
+           where tenant_id=? and facility_id=? and id=? for update
+          """,tenant(),facilityId,protocolId);
+        if(!"APPROVED".equals(protocol.get("status")))
+            throw new IllegalStateException("Only an approved protocol can be retired");
+        jdbc.update("""
+          update facility_triage_protocols set status='RETIRED',retired_by=?,retired_at=now(),retirement_reason=?
+           where tenant_id=? and facility_id=? and id=? and status='APPROVED'
+          """,actor(),reason.trim(),tenant(),facilityId,protocolId);
+        audit.record("triage.protocol.retired","facility_triage_protocol",protocolId.toString(),
+          AuditEventService.Outcome.SUCCESS,"RETIREMENT_REASON_RECORDED",null,facilityId,
+          Map.of("reason",reason.trim(),"protocol_code",protocol.get("protocol_code")));
+    }
+
     @Transactional
     public UUID recordTriage(UUID facilityId, TriageInput in) {
         require(facilityId,"triage.record");
@@ -418,6 +503,18 @@ public class OutpatientWorkflowService {
         if(escalated&&in.handoffTo()==null) throw new IllegalArgumentException("A handoff recipient is required when escalating triage");
         if(!escalated&&in.handoffTo()!=null) throw new IllegalArgumentException("A handoff recipient requires an escalation reason");
         requirePatientAccess(facilityId,in.patientId());
+        if(!StringUtils.hasText(in.protocolCode())||!StringUtils.hasText(in.protocolVersion())||!StringUtils.hasText(in.acuityCode()))
+            throw new IllegalArgumentException("A clinician-assigned acuity and an approved facility triage protocol are required");
+        Boolean approvedProtocol=jdbc.queryForObject("""
+          select exists(select 1 from facility_triage_protocols
+            where tenant_id=? and facility_id=? and protocol_code=? and protocol_version=?
+              and status='APPROVED' and effective_from<=current_date
+              and (effective_until is null or effective_until>=current_date)
+              and acuity_codes ? ?)
+          """,Boolean.class,tenant(),facilityId,in.protocolCode().trim().toUpperCase(Locale.ROOT),
+          in.protocolVersion().trim(),in.acuityCode().trim().toUpperCase(Locale.ROOT));
+        if(!Boolean.TRUE.equals(approvedProtocol))
+            throw new IllegalArgumentException("The selected triage protocol/version or acuity code is not approved and effective at this facility");
         UUID linkedAppointmentId=in.appointmentId();
         if(in.queueTicketId()!=null) {
             Map<String,Object> queueRow=lockRow("queue_tickets",facilityId,in.queueTicketId());
@@ -1452,6 +1549,9 @@ public class OutpatientWorkflowService {
       OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
     public record AppointmentTransition(String status,String reason) {}
     public record QueueTransition(String status,String reason) {}
+    public record TriageProtocolInput(String protocolCode,String protocolVersion,String displayName,
+      List<String> acuityCodes,LocalDate effectiveFrom,LocalDate effectiveUntil,String changeReason) {}
+    public record TriageProtocolRetirement(String reason) {}
     public record TriageInput(UUID patientId,UUID appointmentId,UUID queueTicketId,BigDecimal temperatureC,
       Integer systolicBp,Integer diastolicBp,Integer pulseBpm,Integer respiratoryRate,
       BigDecimal oxygenSaturation,BigDecimal weightKg,BigDecimal heightCm,Integer painScore,
