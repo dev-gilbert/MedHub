@@ -48,7 +48,8 @@ public class InvitationService {
 
     /**
      * Issues an invitation with an explicit, pre-approved tenant role and
-     * optional facility scope. Inviter must hold every permission being granted.
+     * optional facility scope. Custom roles are permission-ceiling checked;
+     * predefined system roles require the matching scoped template-appointment authority.
      */
     @Transactional
     public IssuedInvitation create(String invitedEmail, UUID roleId, UUID facilityId) {
