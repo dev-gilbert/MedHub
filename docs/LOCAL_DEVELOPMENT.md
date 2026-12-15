@@ -156,7 +156,7 @@ Queue inspection requires `invitation.operations.read`. Grant these permissions 
 
 Dead-letter payloads remain AES-GCM encrypted and bound to tenant/outbox/invitation identifiers so authorized replay is possible. They are not exposed by operational endpoints. Expiry, cancellation, successful delivery and invitation acceptance erase the ciphertext. Keep encryption keys available for all retained ciphertext versions; key retirement must account for dead-letter records too.
 
-The worker writes a tenant-scoped heartbeat while processing a tenant returned by the trusted work enumerator. A heartbeat older than 30 seconds is reported as stale. This is a tenant-work heartbeat, not proof that a worker process is globally dead: when a tenant has no eligible work, no heartbeat is written for that tenant. Queue age and worker heartbeat data are available through the health endpoint; external alerting/metrics export still needs deployment integration.
+The worker writes a tenant-scoped heartbeat while processing a tenant returned by the trusted work enumerator. A worker is reported stale only when the tenant has due/reclaimable work and its latest heartbeat is absent or older than 30 seconds. This is a tenant-work heartbeat, not proof that a worker process is globally dead: when a tenant has no eligible work, no heartbeat is written for that tenant. Queue age and worker heartbeat data are available through the health endpoint; external alerting/metrics export still needs deployment integration.
 
 Suggested operational response:
 1. Inspect queue health and the safe failure-code breakdown.
