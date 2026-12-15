@@ -224,11 +224,11 @@ public class OutpatientWorkflowService {
             """,tenant(),facilityId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> appointments(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
         require(facilityId,"appointment.read");
         range(from,to);
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
             select a.id,a.appointment_number,a.patient_id,a.department_id,a.service_point_id,
               a.provider_user_id,a.schedule_id,a.appointment_type,a.status,a.starts_at,a.ends_at,
               a.reason,a.cancellation_reason,p.medical_record_number,p.given_name,p.family_name
@@ -239,6 +239,8 @@ public class OutpatientWorkflowService {
             where a.tenant_id=? and a.facility_id=? and a.starts_at < ? and a.ends_at > ?
             order by a.starts_at limit 500
             """,tenant(),facilityId,to,from);
+        auditRead("outpatient.appointments.read","appointment_worklist",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -394,10 +396,10 @@ public class OutpatientWorkflowService {
         return new CheckInResult(appointmentId,ticket,String.valueOf(row.get("appointment_number")));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> queue(UUID facilityId, UUID servicePointId) {
         require(facilityId,"appointment.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
             select q.id,q.ticket_number,q.status,q.priority_code,q.arrived_at,q.called_at,
               q.service_started_at,q.completed_at,q.appointment_id,q.patient_id,
               p.medical_record_number,p.given_name,p.family_name
@@ -409,6 +411,8 @@ public class OutpatientWorkflowService {
               and q.status in ('WAITING','CALLED','IN_SERVICE')
             order by case q.priority_code when 'URGENT' then 0 when 'HIGH' then 1 else 2 end,q.arrived_at
             """,tenant(),facilityId,servicePointId);
+        auditRead("outpatient.queue.read","queue_worklist",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -1635,6 +1639,11 @@ public class OutpatientWorkflowService {
            where m.tenant_id=? and m.membership_status='ACTIVE' and u.status='ACTIVE'
              and u.identity_issuer=? and u.identity_subject=?
           """,UUID.class,tenant(),jwt.getToken().getIssuer().toString(),jwt.getToken().getSubject());
+    }
+
+    private void auditRead(String action,String resource,UUID facilityId,int resultCount) {
+        audit.record(action,resource,facilityId.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("result_count",resultCount));
     }
 
     private void require(UUID facilityId,String permission) {
