@@ -32,6 +32,7 @@ public class InvitationDeliveryWorkerScheduler {
     private final InvitationWorkTenantEnumerator tenantEnumerator;
     private final InvitationDeliveryDispatcher dispatcher;
     private final InvitationDeliveryOutbox outbox;
+    private final InvitationDeliveryOperationsService operations;
     private final String workerId;
     private final int tenantBatchSize;
     private final int deliveryBatchSize;
@@ -40,6 +41,7 @@ public class InvitationDeliveryWorkerScheduler {
             InvitationWorkTenantEnumerator tenantEnumerator,
             InvitationDeliveryDispatcher dispatcher,
             InvitationDeliveryOutbox outbox,
+            InvitationDeliveryOperationsService operations,
             @Value("${medhub.invitation.worker.worker-id:medhub-invitation-worker}") String workerId,
             @Value("${medhub.invitation.worker.tenant-batch-size:50}") int tenantBatchSize,
             @Value("${medhub.invitation.worker.delivery-batch-size:25}") int deliveryBatchSize) {
@@ -55,6 +57,7 @@ public class InvitationDeliveryWorkerScheduler {
         this.tenantEnumerator = tenantEnumerator;
         this.dispatcher = dispatcher;
         this.outbox = outbox;
+        this.operations = operations;
         this.workerId = workerId;
         this.tenantBatchSize = tenantBatchSize;
         this.deliveryBatchSize = deliveryBatchSize;
@@ -74,8 +77,15 @@ public class InvitationDeliveryWorkerScheduler {
 
         for (UUID tenantId : tenantIds) {
             try {
-                delivered += dispatcher.dispatchTenantBatch(
+                int tenantDelivered = dispatcher.dispatchTenantBatch(
                         tenantId, workerId, deliveryBatchSize);
+                delivered += tenantDelivered;
+                TenantContext.setTenantId(tenantId);
+                try {
+                    operations.heartbeat(workerId, true, null);
+                } finally {
+                    TenantContext.clear();
+                }
                 TenantContext.setTenantId(tenantId);
                 try {
                     outbox.cleanupExpired(tenantId);
@@ -87,7 +97,15 @@ public class InvitationDeliveryWorkerScheduler {
                 // provider response bodies. Continue with other tenants.
                 log.warn("Invitation worker tenant batch failed; tenantId={}, failureType={}",
                         tenantId, exception.getClass().getSimpleName());
-                TenantContext.clear();
+                TenantContext.setTenantId(tenantId);
+                try {
+                    operations.heartbeat(workerId, false, "WORKER_POLL_FAILED");
+                } catch (RuntimeException heartbeatFailure) {
+                    log.warn("Invitation worker heartbeat update failed; tenantId={}, failureType={}",
+                            tenantId, heartbeatFailure.getClass().getSimpleName());
+                } finally {
+                    TenantContext.clear();
+                }
             }
         }
         return delivered;
