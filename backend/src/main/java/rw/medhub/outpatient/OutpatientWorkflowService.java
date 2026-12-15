@@ -711,8 +711,14 @@ public class OutpatientWorkflowService {
 
     @Transactional
     public void transitionEncounter(UUID facilityId, UUID encounterId, EncounterTransition in) {
-        require(facilityId,"encounter.create");
         String target=oneOf(in.status(),"IN_PROGRESS","COMPLETED","CANCELLED");
+        String permission=switch(target) {
+            case "IN_PROGRESS" -> "encounter.start";
+            case "COMPLETED" -> "encounter.close";
+            case "CANCELLED" -> "encounter.cancel";
+            default -> throw new IllegalArgumentException("Unsupported encounter transition");
+        };
+        require(facilityId,permission);
         Map<String,Object> row=lockRow("encounters",facilityId,encounterId);
         requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
@@ -939,8 +945,17 @@ public class OutpatientWorkflowService {
     @Transactional
     public void transitionOrder(UUID facilityId, UUID orderId, OrderTransition in) {
         String requested=in.status()==null?"":in.status().trim().toUpperCase(Locale.ROOT);
-        require(facilityId,requested.equals("CANCELLED")?"order.cancel":"order.create");
         String target=oneOf(requested,"AUTHORIZED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED","REJECTED");
+        String permission=switch(target) {
+            case "AUTHORIZED" -> "order.authorize";
+            case "SCHEDULED" -> "order.schedule";
+            case "IN_PROGRESS" -> "order.start";
+            case "COMPLETED" -> "order.complete";
+            case "CANCELLED" -> "order.cancel";
+            case "REJECTED" -> "order.reject";
+            default -> throw new IllegalArgumentException("Unsupported order transition");
+        };
+        require(facilityId,permission);
         Map<String,Object> order=lockRow("clinical_orders",facilityId,orderId);
         requirePatientAccess(facilityId,(UUID)order.get("patient_id"));
         String current=String.valueOf(order.get("status"));
