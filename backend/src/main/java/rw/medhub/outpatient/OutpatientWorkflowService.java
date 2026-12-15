@@ -490,15 +490,28 @@ public class OutpatientWorkflowService {
         if(in.lines()==null||in.lines().isEmpty()||in.lines().size()>100)
             throw new IllegalArgumentException("An invoice must contain 1–100 lines");
         UUID tenant=tenant(),actor=actor();
-        String defaultPolicy="PREPAID", currency="RWF";
+        String facilityDefault="PREPAID", currency="RWF";
         List<Map<String,Object>> facilityPolicy=jdbc.queryForList("""
           select default_policy,allow_postpaid_override,currency from facility_billing_policies
            where tenant_id=? and facility_id=?
           """,tenant,facilityId);
         boolean allowOverride=!facilityPolicy.isEmpty()&&Boolean.TRUE.equals(facilityPolicy.get(0).get("allow_postpaid_override"));
-        if(!facilityPolicy.isEmpty()){defaultPolicy=String.valueOf(facilityPolicy.get(0).get("default_policy"));currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
-        String selected=StringUtils.hasText(in.billingPolicy())?oneOf(in.billingPolicy(),"PREPAID","POSTPAID"):defaultPolicy;
-        if(!selected.equals(defaultPolicy)&&(!allowOverride||!authorization.hasPermission(facilityId,"billing.policy.manage")))
+        if(!facilityPolicy.isEmpty()){facilityDefault=String.valueOf(facilityPolicy.get(0).get("default_policy"));currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
+        List<Map<String,Object>> serviceRows=new ArrayList<>();
+        boolean serviceRequiresPrepaid=false;
+        for(InvoiceLineInput line:in.lines()) {
+            Map<String,Object> service=jdbc.queryForMap("""
+              select display_name,default_price,currency,billing_policy,is_active from service_catalog
+               where tenant_id=? and facility_id=? and id=?
+              """,tenant,facilityId,line.serviceId());
+            if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Cannot invoice an inactive service");
+            if(!currency.equals(String.valueOf(service.get("currency")))) throw new IllegalArgumentException("Service and facility billing currencies must match");
+            serviceRequiresPrepaid|="PREPAID".equals(service.get("billing_policy"));
+            serviceRows.add(service);
+        }
+        String effectiveDefault=serviceRequiresPrepaid?"PREPAID":facilityDefault;
+        String selected=StringUtils.hasText(in.billingPolicy())?oneOf(in.billingPolicy(),"PREPAID","POSTPAID"):effectiveDefault;
+        if(!selected.equals(effectiveDefault)&&(!allowOverride||!authorization.hasPermission(facilityId,"billing.policy.manage")))
             throw new org.springframework.security.access.AccessDeniedException("Billing policy override is not permitted");
         if(in.encounterId()!=null) {
             Map<String,Object> enc=lockRow("encounters",facilityId,in.encounterId());
@@ -510,20 +523,18 @@ public class OutpatientWorkflowService {
           values(?,?,?,?,?,'DRAFT',?,?,?) returning id
           """,UUID.class,tenant,facilityId,in.patientId(),in.encounterId(),nextNumber(facilityId,"INV"),selected,currency,actor);
         BigDecimal total=BigDecimal.ZERO;
-        for(InvoiceLineInput line:in.lines()) {
+        for(int lineIndex=0;lineIndex<in.lines().size();lineIndex++) {
+            InvoiceLineInput line=in.lines().get(lineIndex);
             if(line.quantity()==null||line.quantity().signum()<=0||line.quantity().compareTo(new BigDecimal("100000"))>0)
                 throw new IllegalArgumentException("Invoice line quantity must be positive and bounded");
-            Map<String,Object> service=jdbc.queryForMap("""
-              select display_name,default_price,currency,is_active from service_catalog
-               where tenant_id=? and facility_id=? and id=?
-              """,tenant,facilityId,line.serviceId());
-            if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Cannot invoice an inactive service");
+            Map<String,Object> service=serviceRows.get(lineIndex);
             BigDecimal price=line.unitPrice()==null?(BigDecimal)service.get("default_price"):line.unitPrice();
             if(price.signum()<0||price.compareTo(new BigDecimal("100000000"))>0) throw new IllegalArgumentException("Invalid invoice unit price");
             if(line.orderId()!=null) {
                 Map<String,Object> order=lockRow("clinical_orders",facilityId,line.orderId());
-                if(!Objects.equals(order.get("patient_id"),in.patientId())||!Objects.equals(order.get("service_id"),line.serviceId()))
-                    throw new IllegalArgumentException("Invoice order and service must match the patient and catalog item");
+                if(!Objects.equals(order.get("patient_id"),in.patientId())||!Objects.equals(order.get("service_id"),line.serviceId())
+                  ||(in.encounterId()!=null&&!Objects.equals(order.get("encounter_id"),in.encounterId())))
+                    throw new IllegalArgumentException("Invoice order, encounter, service and patient must match");
             }
             BigDecimal lineTotal=price.multiply(line.quantity()).setScale(2,RoundingMode.HALF_UP);
             total=total.add(lineTotal);
@@ -722,9 +733,10 @@ public class OutpatientWorkflowService {
             AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of());
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> followUps(UUID facilityId, String status) {
         require(facilityId,"followup.manage");
+        markOverdueFollowUps(facilityId);
         if(StringUtils.hasText(status)) oneOf(status,"OPEN","OVERDUE","COMPLETED","CANCELLED");
         return jdbc.queryForList("""
           select f.id,f.patient_id,p.medical_record_number,p.given_name,p.family_name,
