@@ -116,6 +116,9 @@ public class OutpatientWorkflowService {
     @Transactional
     public UUID createSchedule(UUID facilityId, ScheduleInput in) {
         require(facilityId,"schedule.manage");
+        String bookingPolicy=oneOf(in.bookingPolicy()==null?"EXCLUSIVE":in.bookingPolicy(),"EXCLUSIVE","CAPACITY");
+        if(in.maxConcurrent()<1||in.maxConcurrent()>20||(bookingPolicy.equals("EXCLUSIVE")&&in.maxConcurrent()!=1))
+            throw new IllegalArgumentException("Exclusive schedules allow one booking; capacity schedules allow 1–20 concurrent bookings");
         if(in.weekday()<0||in.weekday()>6||in.slotMinutes()<5||in.slotMinutes()>480||
            in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
            in.effectiveFrom()==null||(in.effectiveUntil()!=null&&in.effectiveUntil().isBefore(in.effectiveFrom())))
@@ -133,13 +136,14 @@ public class OutpatientWorkflowService {
         UUID id=jdbc.queryForObject("""
             insert into provider_schedules(tenant_id,facility_id,department_id,service_point_id,
               provider_user_id,resource_key,weekday,starts_at,ends_at,slot_minutes,effective_from,
-              effective_until,timezone)
-            values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+              effective_until,timezone,booking_policy,max_concurrent)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
             """,UUID.class,tenant(),facilityId,in.departmentId(),in.servicePointId(),in.providerUserId(),
             clean(in.resourceKey()),in.weekday(),in.startsAt(),in.endsAt(),in.slotMinutes(),in.effectiveFrom(),
-            in.effectiveUntil(),StringUtils.hasText(in.timezone())?in.timezone():"Africa/Kigali");
+            in.effectiveUntil(),StringUtils.hasText(in.timezone())?in.timezone():"Africa/Kigali",bookingPolicy,in.maxConcurrent());
         audit.record("schedule.created","provider_schedule",id.toString(),AuditEventService.Outcome.SUCCESS,
-            null,null,facilityId,Map.of("weekday",in.weekday(),"slot_minutes",in.slotMinutes()));
+            null,null,facilityId,Map.of("weekday",in.weekday(),"slot_minutes",in.slotMinutes(),
+              "booking_policy",bookingPolicy,"max_concurrent",in.maxConcurrent()));
         return id;
     }
 
@@ -148,7 +152,7 @@ public class OutpatientWorkflowService {
         require(facilityId,"appointment.read");
         return jdbc.queryForList("""
             select id,department_id,service_point_id,provider_user_id,resource_key,weekday,
-              starts_at,ends_at,slot_minutes,effective_from,effective_until,timezone,is_active
+              starts_at,ends_at,slot_minutes,effective_from,effective_until,timezone,is_active,booking_policy,max_concurrent
               from provider_schedules where tenant_id=? and facility_id=? and is_active order by weekday,starts_at
             """,tenant(),facilityId);
     }
@@ -1155,7 +1159,7 @@ public class OutpatientWorkflowService {
       boolean requirePaymentBeforeService,String currency) {}
     public record ScheduleInput(UUID departmentId,UUID servicePointId,UUID providerUserId,String resourceKey,
       int weekday,LocalTime startsAt,LocalTime endsAt,int slotMinutes,LocalDate effectiveFrom,
-      LocalDate effectiveUntil,String timezone) {}
+      LocalDate effectiveUntil,String timezone,String bookingPolicy,int maxConcurrent) {}
     public record AppointmentInput(UUID patientId,UUID departmentId,UUID servicePointId,UUID providerUserId,
       UUID scheduleId,OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
     public record WalkInInput(UUID patientId,UUID departmentId,UUID servicePointId,String reason) {}
