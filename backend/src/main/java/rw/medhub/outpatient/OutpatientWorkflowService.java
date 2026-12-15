@@ -36,9 +36,14 @@ public class OutpatientWorkflowService {
     public List<Map<String,Object>> catalog(UUID facilityId) {
         require(facilityId,"catalog.read");
         return jdbc.queryForList("""
-            select id,department_id,service_code,display_name,description,category,default_price,
-                   currency,billing_policy,requires_order,is_active,effective_from,effective_until
-              from service_catalog where tenant_id=? and facility_id=? order by display_name
+            select s.id,s.department_id,s.service_code,s.display_name,s.description,s.category,s.default_price,
+                   s.currency,s.billing_policy,s.requires_order,s.is_active,s.effective_from,s.effective_until,
+                   current_version.version_number
+              from service_catalog s
+              join lateral (select version_number from service_catalog_versions v
+                where v.tenant_id=s.tenant_id and v.facility_id=s.facility_id and v.service_id=s.id
+                  and v.effective_until is null order by version_number desc limit 1) current_version on true
+             where s.tenant_id=? and s.facility_id=? order by s.display_name
             """,tenant(),facilityId);
     }
 
@@ -59,8 +64,17 @@ public class OutpatientWorkflowService {
             """,UUID.class,tenant,facilityId,in.departmentId(),in.serviceCode().trim().toUpperCase(Locale.ROOT),
             in.displayName().trim(),clean(in.description()),category,in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
             currency(in.currency()),policy,in.requiresOrder());
+        jdbc.update("""
+          insert into service_catalog_versions(tenant_id,facility_id,service_id,version_number,service_code,
+            display_name,description,category,default_price,currency,billing_policy,requires_order,
+            effective_from,change_reason,created_by)
+          values(?,?,?,?,?,?,?,?,?,?,?,?,now(),?,?)
+          """,tenant,facilityId,id,1,in.serviceCode().trim().toUpperCase(Locale.ROOT),in.displayName().trim(),
+          clean(in.description()),category,in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
+          currency(in.currency()),policy,in.requiresOrder(),
+          StringUtils.hasText(in.changeReason())?in.changeReason().trim():"INITIAL_CATALOG_CREATION",actor);
         audit.record("catalog.item.created","service_catalog",id.toString(),AuditEventService.Outcome.SUCCESS,
-            null,null,facilityId,Map.of("service_code",in.serviceCode().trim().toUpperCase(Locale.ROOT)));
+            null,null,facilityId,Map.of("service_code",in.serviceCode().trim().toUpperCase(Locale.ROOT),"version",1));
         return id;
     }
 
@@ -71,23 +85,49 @@ public class OutpatientWorkflowService {
         if(!StringUtils.hasText(in.changeReason())||in.changeReason().trim().length()<5)
             throw new IllegalArgumentException("A specific service/tariff change reason is required");
         if(in.departmentId()!=null) activeDepartment(facilityId,in.departmentId());
+        UUID tenant=tenant(),actor=actor();
         Map<String,Object> previous=jdbc.queryForMap("""
-          select service_code,default_price,currency,billing_policy from service_catalog
+          select service_code,display_name,description,category,default_price,currency,billing_policy,requires_order
+            from service_catalog
            where tenant_id=? and facility_id=? and id=? and is_active=true
-          """,tenant(),facilityId,serviceId);
+           for update
+          """,tenant,facilityId,serviceId);
+        Map<String,Object> currentVersion=jdbc.queryForMap("""
+          select id,version_number from service_catalog_versions
+           where tenant_id=? and facility_id=? and service_id=? and effective_until is null
+           order by version_number desc limit 1 for update
+          """,tenant,facilityId,serviceId);
+        int nextVersion=((Number)currentVersion.get("version_number")).intValue()+1;
+        jdbc.update("""
+          update service_catalog_versions set effective_until=now()
+           where tenant_id=? and facility_id=? and id=? and effective_until is null
+          """,tenant,facilityId,currentVersion.get("id"));
+        String serviceCode=in.serviceCode().trim().toUpperCase(Locale.ROOT);
+        String category=oneOf(in.category(),"CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER");
+        String currency=currency(in.currency());
+        String policy=oneOf(in.billingPolicy(),"PREPAID","POSTPAID");
+        BigDecimal price=in.defaultPrice().setScale(2,RoundingMode.HALF_UP);
+        jdbc.update("""
+          insert into service_catalog_versions(tenant_id,facility_id,service_id,version_number,service_code,
+            display_name,description,category,default_price,currency,billing_policy,requires_order,
+            effective_from,change_reason,created_by)
+          values(?,?,?,?,?,?,?,?,?,?,?,?,now(),?,?)
+          """,tenant,facilityId,serviceId,nextVersion,serviceCode,in.displayName().trim(),clean(in.description()),
+          category,price,currency,policy,in.requiresOrder(),in.changeReason().trim(),actor);
         int changed=jdbc.update("""
             update service_catalog set department_id=?,service_code=?,display_name=?,description=?,category=?,
-              default_price=?,currency=?,billing_policy=?,requires_order=?,updated_at=now()
+              default_price=?,currency=?,billing_policy=?,requires_order=?,effective_from=current_date,
+              effective_until=null,updated_at=now()
              where tenant_id=? and facility_id=? and id=? and is_active=true
-            """,in.departmentId(),in.serviceCode().trim(),in.displayName().trim(),clean(in.description()),oneOf(in.category(),
-            "CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER"),in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
-            currency(in.currency()),oneOf(in.billingPolicy(),"PREPAID","POSTPAID"),in.requiresOrder(),tenant(),facilityId,serviceId);
+            """,in.departmentId(),serviceCode,in.displayName().trim(),clean(in.description()),category,
+            price,currency,policy,in.requiresOrder(),tenant,facilityId,serviceId);
         if(changed!=1) throw new IllegalArgumentException("Active service catalog item was not found");
         audit.record("catalog.item.updated","service_catalog",serviceId.toString(),AuditEventService.Outcome.SUCCESS,
             "CHANGE_REASON_RECORDED",null,facilityId,Map.of("change_reason",in.changeReason().trim(),
-              "previous_service_code",previous.get("service_code"),"new_service_code",in.serviceCode().trim(),
+              "previous_service_code",previous.get("service_code"),"new_service_code",in.serviceCode().trim().toUpperCase(Locale.ROOT),
               "previous_price",previous.get("default_price"),"new_price",in.defaultPrice(),
-              "previous_billing_policy",previous.get("billing_policy"),"new_billing_policy",in.billingPolicy()));
+              "previous_billing_policy",previous.get("billing_policy"),"new_billing_policy",in.billingPolicy(),
+              "new_version",nextVersion));
     }
 
     @Transactional
@@ -810,14 +850,19 @@ public class OutpatientWorkflowService {
         if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
             throw new IllegalStateException("Orders require an active encounter");
         Map<String,Object> service=jdbc.queryForMap("""
-          select id,display_name,is_active from service_catalog where tenant_id=? and facility_id=? and id=?
+          select s.id,s.display_name,s.is_active,v.id as service_version_id
+             from service_catalog s
+             join lateral (select id from service_catalog_versions v
+               where v.tenant_id=s.tenant_id and v.facility_id=s.facility_id and v.service_id=s.id
+                 and v.effective_until is null order by version_number desc limit 1) v on true
+            where s.tenant_id=? and s.facility_id=? and s.id=?
           """,tenant(),facilityId,in.serviceId());
         if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Service is inactive");
         UUID id=jdbc.queryForObject("""
-          insert into clinical_orders(tenant_id,facility_id,encounter_id,patient_id,service_id,
+          insert into clinical_orders(tenant_id,facility_id,encounter_id,patient_id,service_id,service_version_id,
             order_number,status,priority_code,clinical_indication,ordered_by)
-          values(?,?,?,?,?,?,'REQUESTED',?,?,?) returning id
-          """,UUID.class,tenant(),facilityId,encounterId,encounter.get("patient_id"),in.serviceId(),
+          values(?,?,?,?,?,?,?,'REQUESTED',?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,encounterId,encounter.get("patient_id"),in.serviceId(),service.get("service_version_id"),
           nextNumber(facilityId,"ORD"),oneOf(in.priorityCode()==null?"ROUTINE":in.priorityCode(),"ROUTINE","URGENT","STAT"),
           clean(in.clinicalIndication()),actor());
         audit.record("order.requested","clinical_order",id.toString(),AuditEventService.Outcome.SUCCESS,
@@ -890,12 +935,32 @@ public class OutpatientWorkflowService {
                 priceOverrideCount++;
             }
             Map<String,Object> service=jdbc.queryForMap("""
-              select display_name,default_price,currency,billing_policy,is_active,requires_order from service_catalog
-               where tenant_id=? and facility_id=? and id=?
+              select s.display_name,s.default_price,s.currency,s.billing_policy,s.is_active,s.requires_order,
+                v.id as service_version_id,v.version_number
+               from service_catalog s
+               join lateral (select id,version_number from service_catalog_versions v
+                 where v.tenant_id=s.tenant_id and v.facility_id=s.facility_id and v.service_id=s.id
+                   and v.effective_until is null order by version_number desc limit 1) v on true
+              where s.tenant_id=? and s.facility_id=? and s.id=?
               """,tenant,facilityId,line.serviceId());
             if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Cannot invoice an inactive service");
             if(Boolean.TRUE.equals(service.get("requires_order"))&&line.orderId()==null)
                 throw new IllegalArgumentException("This catalog service requires a linked clinical order");
+            if(line.orderId()!=null) {
+                Map<String,Object> order=lockRow("clinical_orders",facilityId,line.orderId());
+                if(!Objects.equals(order.get("patient_id"),in.patientId())||!Objects.equals(order.get("service_id"),line.serviceId())
+                  ||(in.encounterId()!=null&&!Objects.equals(order.get("encounter_id"),in.encounterId())))
+                    throw new IllegalArgumentException("Invoice order, encounter, service and patient must match");
+                if(Set.of("CANCELLED","REJECTED").contains(String.valueOf(order.get("status"))))
+                    throw new IllegalStateException("A cancelled or rejected clinical order cannot be invoiced");
+                Map<String,Object> orderedVersion=jdbc.queryForMap("""
+                  select id,display_name,default_price,currency,billing_policy,requires_order
+                    from service_catalog_versions
+                   where tenant_id=? and facility_id=? and service_id=? and id=?
+                  """,tenant,facilityId,line.serviceId(),order.get("service_version_id"));
+                service.putAll(orderedVersion);
+                service.put("service_version_id",orderedVersion.get("id"));
+            }
             if(!currency.equals(String.valueOf(service.get("currency")))) throw new IllegalArgumentException("Service and facility billing currencies must match");
             serviceRequiresPrepaid|="PREPAID".equals(service.get("billing_policy"));
             serviceRows.add(service);
@@ -921,19 +986,13 @@ public class OutpatientWorkflowService {
             Map<String,Object> service=serviceRows.get(lineIndex);
             BigDecimal price=line.unitPrice()==null?(BigDecimal)service.get("default_price"):line.unitPrice();
             if(price.signum()<0||price.compareTo(new BigDecimal("100000000"))>0) throw new IllegalArgumentException("Invalid invoice unit price");
-            if(line.orderId()!=null) {
-                Map<String,Object> order=lockRow("clinical_orders",facilityId,line.orderId());
-                if(!Objects.equals(order.get("patient_id"),in.patientId())||!Objects.equals(order.get("service_id"),line.serviceId())
-                  ||(in.encounterId()!=null&&!Objects.equals(order.get("encounter_id"),in.encounterId())))
-                    throw new IllegalArgumentException("Invoice order, encounter, service and patient must match");
-            }
             BigDecimal lineTotal=price.multiply(line.quantity()).setScale(2,RoundingMode.HALF_UP);
             total=total.add(lineTotal);
             jdbc.update("""
-              insert into invoice_lines(tenant_id,invoice_id,service_id,order_id,description,quantity,unit_price,line_total)
-              values(?,?,?,?,?,?,?,?)
-              """,tenant,invoice,line.serviceId(),line.orderId(),String.valueOf(service.get("display_name")),
-              line.quantity(),price.setScale(2,RoundingMode.HALF_UP),lineTotal);
+              insert into invoice_lines(tenant_id,invoice_id,service_id,service_version_id,order_id,description,quantity,unit_price,line_total)
+              values(?,?,?,?,?,?,?,?,?)
+              """,tenant,invoice,line.serviceId(),service.get("service_version_id"),line.orderId(),
+              String.valueOf(service.get("display_name")),line.quantity(),price.setScale(2,RoundingMode.HALF_UP),lineTotal);
         }
         jdbc.update("update invoices set subtotal=?,total=?,updated_at=now() where tenant_id=? and id=?",
             total,total,tenant,invoice);
