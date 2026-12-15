@@ -60,7 +60,7 @@ class OutpatientWorkflowServiceTest {
         when(authorization.hasPermission(facility,"triage.record")).thenReturn(true);
         when(authorization.hasPermission(facility,"triage.escalate")).thenReturn(false);
         var request=new OutpatientWorkflowService.TriageInput(UUID.randomUUID(),null,null,null,null,null,
-            null,null,null,null,null,null,null,"URGENT","FACILITY_PROTOCOL","1","Reason for escalation",
+            null,null,null,null,null,null,"URGENT","FACILITY_PROTOCOL","1","Reason for escalation",
             null,null);
         assertThrows(AccessDeniedException.class,()->service.recordTriage(facility,request));
         verifyNoInteractions(jdbc,audit);
