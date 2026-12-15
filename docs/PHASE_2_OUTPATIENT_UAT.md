@@ -136,7 +136,18 @@ Metric definitions:
 | Duplicate payment idempotency key | Same result only for exact same operation |
 | Payment over balance | 409/400; no ledger mutation |
 | Signed note update/delete | Database rejects mutation |
+| Amendment of a non-latest note version or with a different note type | Rejected; no branching amendment chain |
+| Triage protocol self-approval | Database rejects approval |
+| Mutation of an approved triage protocol | Database rejects mutation |
+| Triage patient/queue/appointment mismatch | Rejected; no observation write |
+| Handoff acknowledgement by a non-recipient | 403; no acknowledgement |
+| Historical service tariff mutation/delete | Database rejects mutation |
+| Invoice linked to another patient's/service's order | Rejected; no invoice write |
 | Issued invoice/line mutation | Database rejects mutation |
+| Voiding an invoice with a payment or paid balance | Rejected; invoice remains unchanged |
+| Mutation of a voided invoice | Database rejects mutation |
+| Price override without permission/reason | 403/400; no invoice write |
+| Clinical/billing/report worklist read | Actor-attributed minimized access audit event; no clinical payload stored |
 | Receipt update/delete | Database rejects mutation |
 | Cross-facility/tenant report | Denied; no aggregate leakage |
 | Database/provider failure mid-transaction | Entire workflow transaction rolls back |
