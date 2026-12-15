@@ -1,6 +1,6 @@
 # Phase 2: outpatient MVP and domain contracts
 
-Status: outpatient workflow implementation is present on phase-1/platform-foundation. Migrations V21–V35, facility portal workflows, reporting, audit and financial controls are in place. Repository CI validates builds/migrations and targeted PostgreSQL governance/versioning tests. The MVP is not complete until full workflow/concurrency tests, end-to-end UAT, reconciliation, clinical governance, security and release gates pass.
+Status: outpatient workflow implementation is present on phase-1/platform-foundation. Migrations V21–V37, facility portal workflows, reporting, audit and financial controls are in place. Repository CI validates builds/migrations and targeted PostgreSQL governance/versioning tests. The MVP is not complete until full workflow/concurrency tests, end-to-end UAT, reconciliation, clinical governance, security and release gates pass.
 
 ## Product and safety boundary
 
@@ -62,7 +62,7 @@ Owner: revenue cycle owns tariffs, invoices, payer rules, payment ledger and rec
 
 ## Implementation slices and current status
 
-1. 2.1 schema/invariants: patient/MPI, service catalog and policy, schedule, appointment, queue, triage, encounter, notes, diagnoses, orders, invoice, payment and follow-up; forced RLS, facility-aware FKs, state constraints and signed-note immutability. V21–V35 add tenant-wide MPI access, approved triage protocol governance, immutable tariff versions, invoice voiding and price-override provenance. Targeted PostgreSQL governance and tariff-version tests are included.
+1. 2.1 schema/invariants: patient/MPI, service catalog and policy, schedule, appointment, queue, triage, encounter, notes, diagnoses, orders, invoice, payment and follow-up; forced RLS, facility-aware FKs, state constraints and signed-note immutability. V21–V37 add tenant-wide MPI access, approved triage protocol governance, immutable tariff versions, invoice voiding, price-override provenance, reasoned encounter cancellation and action-specific clinical transition permissions. Targeted PostgreSQL governance and tariff-version tests are included.
 2. 2.2 patient administration: facility-scoped search/registration, duplicate candidate response/review opening and UI are implemented. Duplicate decision/merge, guardian/proxy and consent lifecycle remain open.
 3. 2.3 scheduling/queue: resource policy, availability, booking/rescheduling, walk-ins, check-in, queue state transitions and worklists are implemented. Concurrency/race tests remain open.
 4. 2.4 triage/encounter: facility protocol draft/independent approval/retirement, observations, escalation/handoff, encounter lifecycle, signed/amended notes, diagnoses and follow-up are implemented. Clinical protocol content and real workflow approval remain external gates.
@@ -101,7 +101,7 @@ All routes below are facility-scoped under `/api/v1/facilities/{facilityId}/outp
 - Rescheduling is limited to BOOKED/CONFIRMED appointments and requires a reason. Actor, timestamp and reason are retained.
 - Appointment check-in and queue creation occur in one transaction. Queue cancellation/left transitions require reasons and synchronize linked appointment status.
 - Triage protocols are facility-scoped and require a different clinical governance user to approve the author's draft. Approved protocol definitions are immutable; retirement requires a reason. Observations must reference an effective approved protocol and one of its acuity codes. Escalation requires a reason and assigned handoff recipient; only that recipient can acknowledge once. No automatic acuity score or treatment recommendation is generated.
-- Encounters must reference an accessible patient and an in-service queue ticket when queue-linked. Completion requires a signed clinical note and synchronizes linked queue/appointment completion.
+- Encounters must reference an accessible patient, an active facility attending clinician and an in-service queue ticket when queue-linked. Completion requires a signed clinical note and synchronizes linked queue/appointment completion. Reasoned cancellation records actor/time and cancels linked active queue/appointment states atomically.
 - Signed/amended notes are immutable. Amendments create a new version linked to the previous note with a required reason.
 - Facility default billing policy is used when a new service catalog item is created without an explicit policy. Each service tariff version retains its own PREPAID/POSTPAID policy. Any PREPAID line makes an invoice PREPAID unless a permitted and authorized POSTPAID downgrade is explicitly selected. Orders and invoice lines retain the exact immutable tariff version used.
 - Starting a linked order checks the invoice/payment gate. Payment failure does not mutate or delete the clinical order.
@@ -118,7 +118,7 @@ All routes below are facility-scoped under `/api/v1/facilities/{facilityId}/outp
 | Reception, appointment, queue | Receptionist / scheduler | `appointment.read`, `appointment.manage`, `queue.manage`, patient registration permissions |
 | Triage protocol governance | Facility Clinical Governance Lead | `triage.protocol.read`, `triage.protocol.manage`, `triage.protocol.approve` (independent approver) |
 | Triage and handoff | Triage nurse / assigned clinician | `triage.record`, `triage.read`, `triage.escalate`, `triage.handoff.acknowledge` |
-| Encounter, notes, diagnoses, orders | Clinician | `encounter.read/create/sign/amend`, `order.read/create/cancel` |
+| Encounter, notes, diagnoses, orders | Clinician | `encounter.read/create/document/sign/amend/start/close/cancel`, `order.read/create/authorize/schedule/start/complete/reject/cancel` |
 | Invoices and payments | Cashier / billing officer | `billing.read/manage`, `payment.collect/reverse`, `invoice.reconcile` |
 | Follow-up | Assigned clinician / authorized reception | `followup.manage` |
 | Reports | Facility admin / billing officer | `report.read` |
