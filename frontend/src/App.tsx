@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { getAccessToken, identityConfigured, initializeIdentity, keycloak } from './identity';
 
 type Row = { id:string; name:string; code:string; status?:string; [key:string]:unknown };
