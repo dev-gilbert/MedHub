@@ -119,6 +119,8 @@ public class OutpatientWorkflowService {
         String bookingPolicy=oneOf(in.bookingPolicy()==null?"EXCLUSIVE":in.bookingPolicy(),"EXCLUSIVE","CAPACITY");
         if(in.maxConcurrent()<1||in.maxConcurrent()>20||(bookingPolicy.equals("EXCLUSIVE")&&in.maxConcurrent()!=1))
             throw new IllegalArgumentException("Exclusive schedules allow one booking; capacity schedules allow 1–20 concurrent bookings");
+        try { ZoneId.of(StringUtils.hasText(in.timezone())?in.timezone():"Africa/Kigali"); }
+        catch(java.time.DateTimeException ex) { throw new IllegalArgumentException("Schedule timezone is invalid"); }
         if(in.weekday()<0||in.weekday()>6||in.slotMinutes()<5||in.slotMinutes()>480||
            in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
            in.effectiveFrom()==null||(in.effectiveUntil()!=null&&in.effectiveUntil().isBefore(in.effectiveFrom())))
@@ -227,11 +229,11 @@ public class OutpatientWorkflowService {
         ZoneId zone=ZoneId.of(String.valueOf(schedule.get("timezone")));
         if(date==null||date.getDayOfWeek().getValue()%7!=((Number)schedule.get("weekday")).intValue())
             throw new IllegalArgumentException("Date does not match the schedule weekday");
-        if(date.isBefore(((java.sql.Date)schedule.get("effective_from")).toLocalDate())||
-          (schedule.get("effective_until")!=null&&date.isAfter(((java.sql.Date)schedule.get("effective_until")).toLocalDate())))
+        if(date.isBefore(LocalDate.parse(String.valueOf(schedule.get("effective_from"))))||
+          (schedule.get("effective_until")!=null&&date.isAfter(LocalDate.parse(String.valueOf(schedule.get("effective_until"))))))
             throw new IllegalArgumentException("Date is outside the schedule effective period");
-        LocalTime start=((java.sql.Time)schedule.get("starts_at")).toLocalTime();
-        LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
+        LocalTime start=LocalTime.parse(String.valueOf(schedule.get("starts_at")));
+        LocalTime end=LocalTime.parse(String.valueOf(schedule.get("ends_at")));
         int minutes=((Number)schedule.get("slot_minutes")).intValue();
         int capacity=((Number)schedule.get("max_concurrent")).intValue();
         boolean exclusive="EXCLUSIVE".equals(schedule.get("booking_policy"));
@@ -1061,8 +1063,8 @@ public class OutpatientWorkflowService {
             LocalDate day=local.toLocalDate();
             int weekday=day.getDayOfWeek().getValue()%7;
             if(weekday!=((Number)schedule.get("weekday")).intValue()||
-              day.isBefore(((java.sql.Date)schedule.get("effective_from")).toLocalDate())||
-              (schedule.get("effective_until")!=null&&day.isAfter(((java.sql.Date)schedule.get("effective_until")).toLocalDate())))
+              day.isBefore(LocalDate.parse(String.valueOf(schedule.get("effective_from"))))||
+              (schedule.get("effective_until")!=null&&day.isAfter(LocalDate.parse(String.valueOf(schedule.get("effective_until"))))))
                 throw new IllegalArgumentException("Appointment is outside the schedule's effective day");
             LocalTime start=((java.sql.Time)schedule.get("starts_at")).toLocalTime();
             LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
@@ -1070,7 +1072,7 @@ public class OutpatientWorkflowService {
             LocalDateTime localEnd=in.endsAt().atZoneSameInstant(zone).toLocalDateTime();
             int slotMinutes=((Number)schedule.get("slot_minutes")).intValue();
             long durationMinutes=Duration.between(local,localEnd).toMinutes();
-            if(slotStart.isBefore(start)||localEnd.toLocalTime().isAfter(end)||durationMinutes<slotMinutes||
+            if(!localEnd.toLocalDate().equals(local.toLocalDate())||slotStart.isBefore(start)||localEnd.toLocalTime().isAfter(end)||durationMinutes<slotMinutes||
               (Duration.between(start,slotStart).toMinutes()%slotMinutes)!=0||durationMinutes%slotMinutes!=0)
                 throw new IllegalArgumentException("Appointment is outside the schedule or not aligned to complete slots");
         }
