@@ -20,6 +20,8 @@
 - [x] ✓ V32 approved facility triage protocol schema, RLS, two-person approval and immutable approved definitions; PostgreSQL integration test added.
 - [x] ✓ V33 immutable service/tariff version history linked to orders and invoice lines; PostgreSQL integration test added.
 - [x] ✓ V34 guarded reasoned invoice voiding; V35 stores tariff override reason and actor.
+- [x] ✓ V36 adds reasoned encounter cancellation and protects linked queue/appointment consistency.
+- [x] ✓ V37 adds action-specific encounter and order transition permissions.
 - [ ] ✗ Independent schema and authorization design review for MPI, triage governance, tariff versioning and financial ledger migrations.
 - [ ] ✗ Add trigger-level validation for every state transition and signed-note amendment chain.
 - [ ] ✗ Add PostgreSQL negative tests for every new table, tenant and facility boundary.
@@ -53,6 +55,7 @@
 - [x] ✓ Facility triage protocol draft, independent approval, retirement and immutable approved definitions.
 - [x] ✓ Observation capture, protocol-bound clinician-assigned acuity, reasoned escalation, assigned-recipient acknowledgement API/UI.
 - [x] ✓ Encounter lifecycle, draft/sign/amend note chain, diagnoses and queue/appointment completion synchronization API/UI.
+- [x] ✓ Encounter cancellation requires a reason and atomically cancels linked active queue/appointment work.
 - [x] ✓ Follow-up task creation, assignment validation, status lifecycle, overdue processing and worklist UI.
 - [ ] ✗ Facility-approved diagnosis terminology catalogue, full clinical safety test suite and clinician review.
 
