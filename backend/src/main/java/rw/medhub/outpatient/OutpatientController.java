@@ -49,6 +49,11 @@ public class OutpatientController {
         return Map.of("id",workflows.createSchedule(facilityId,r.toInput()));
     }
 
+    @GetMapping("/availability")
+    public List<Map<String,Object>> availability(@PathVariable UUID facilityId,@RequestParam UUID scheduleId,
+      @RequestParam LocalDate date) {
+        return workflows.availability(facilityId,scheduleId,date);
+    }
     @GetMapping("/appointments")
     public List<Map<String,Object>> appointments(@PathVariable UUID facilityId,
       @RequestParam OffsetDateTime from,@RequestParam OffsetDateTime to) {
@@ -58,6 +63,12 @@ public class OutpatientController {
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> book(@PathVariable UUID facilityId,@Valid @RequestBody AppointmentRequest r) {
         return Map.of("id",workflows.bookAppointment(facilityId,r.toInput()));
+    }
+    @PutMapping("/appointments/{appointmentId}/reschedule")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reschedule(@PathVariable UUID facilityId,@PathVariable UUID appointmentId,@Valid @RequestBody RescheduleRequest r) {
+        workflows.rescheduleAppointment(facilityId,appointmentId,new OutpatientWorkflowService.RescheduleInput(
+          r.departmentId(),r.servicePointId(),r.providerUserId(),r.scheduleId(),r.startsAt(),r.endsAt(),r.reason()));
     }
     @PostMapping("/walk-ins")
     @ResponseStatus(HttpStatus.CREATED)
@@ -226,10 +237,13 @@ public class OutpatientController {
     public record ScheduleRequest(@NotNull UUID departmentId,UUID servicePointId,UUID providerUserId,
       @Size(max=100) String resourceKey,@Min(0) @Max(6) int weekday,@NotNull LocalTime startsAt,
       @NotNull LocalTime endsAt,@Min(5) @Max(480) int slotMinutes,@NotNull LocalDate effectiveFrom,
-      LocalDate effectiveUntil,@Size(max=80) String timezone) {
+      LocalDate effectiveUntil,@Size(max=80) String timezone,String bookingPolicy,@Min(1) @Max(20) Integer maxConcurrent) {
         OutpatientWorkflowService.ScheduleInput toInput(){return new OutpatientWorkflowService.ScheduleInput(
-          departmentId,servicePointId,providerUserId,resourceKey,weekday,startsAt,endsAt,slotMinutes,effectiveFrom,effectiveUntil,timezone);}
+          departmentId,servicePointId,providerUserId,resourceKey,weekday,startsAt,endsAt,slotMinutes,effectiveFrom,effectiveUntil,timezone,
+          bookingPolicy,maxConcurrent==null?1:maxConcurrent);}
     }
+    public record RescheduleRequest(@NotNull UUID departmentId,UUID servicePointId,UUID providerUserId,UUID scheduleId,
+      @NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,@NotBlank @Size(min=5,max=2000) String reason) {}
     public record AppointmentRequest(@NotNull UUID patientId,@NotNull UUID departmentId,UUID servicePointId,
       UUID providerUserId,UUID scheduleId,@NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,
       @Size(max=2000) String reason) {
