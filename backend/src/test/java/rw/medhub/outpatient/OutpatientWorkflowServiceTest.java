@@ -75,6 +75,36 @@ class OutpatientWorkflowServiceTest {
         verifyNoInteractions(jdbc,audit);
     }
 
+    @Test void triageProtocolDraftRequiresGovernancePermission(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"triage.protocol.manage")).thenReturn(false);
+        var request=new OutpatientWorkflowService.TriageProtocolInput("FACILITY_TRIAGE","1","Facility protocol",
+            List.of("RED","GREEN"),java.time.LocalDate.now(),null,"Approved by clinical committee");
+        assertThrows(AccessDeniedException.class,()->service.createTriageProtocol(facility,request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void triageProtocolCannotContainDuplicateAcuityCodes(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"triage.protocol.manage")).thenReturn(true);
+        var request=new OutpatientWorkflowService.TriageProtocolInput("FACILITY_TRIAGE","1","Facility protocol",
+            List.of("RED","red"),java.time.LocalDate.now(),null,"Approved by clinical committee");
+        assertThrows(IllegalArgumentException.class,()->service.createTriageProtocol(facility,request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void triageRejectsInconsistentBloodPressureBeforePatientLookup(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"triage.record")).thenReturn(true);
+        var request=new OutpatientWorkflowService.TriageInput(UUID.randomUUID(),null,null,null,80,90,
+            null,null,null,null,null,null,"URGENT","FACILITY_TRIAGE","1",null,null,null);
+        assertThrows(IllegalArgumentException.class,()->service.recordTriage(facility,request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
     @Test void invoiceReconciliationRequiresDedicatedPermission(){
         UUID facility=UUID.randomUUID();
         TenantContext.setTenantId(UUID.randomUUID());
