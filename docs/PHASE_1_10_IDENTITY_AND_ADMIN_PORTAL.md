@@ -6,7 +6,7 @@
 - Spring Security validates JWT signature, issuer and API audience.
 - Local Keycloak realm import with the MedHub browser client, API audience mapper, TOTP policy and required TOTP enrollment action for new users.
 - Organization registration wizard using verified OIDC identity.
-- Organization overview, branch creation, department and service-point setup, administrator role lookup, invitation history and revocation, plus active-member listing and membership suspension/restoration.
+- Organization overview, branch creation, department and service-point setup, administrator role lookup, facility-scoped invitation history/revocation, and member administration. Organization owners can suspend/restore memberships; facility administrators can only manage invitations and members within their assigned facility.
 - Invitation acceptance handoff from email link to the authenticated API.
 - SMTP invitation sender isolated to the worker profile.
 - Container build files, ingress rate limits and production Compose template.
