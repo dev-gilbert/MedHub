@@ -230,7 +230,7 @@ public class InvitationDeliveryOutbox {
                    and invitation.id = outbox.invitation_id
                    and outbox.tenant_id = ?
                    and invitation.status = 'EXPIRED'
-                   and outbox.status in ('PENDING', 'RETRY', 'PROCESSING')
+                   and outbox.status in ('PENDING', 'RETRY', 'PROCESSING', 'DEAD_LETTER')
                 """, tenantId);
     }
 
