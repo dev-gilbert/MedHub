@@ -698,12 +698,21 @@ public class OutpatientWorkflowService {
           """,Boolean.class,tenant(),facilityId,in.queueTicketId())))
             throw new IllegalStateException("An active encounter already exists for this queue ticket");
         String type=oneOf(in.encounterType(),"OUTPATIENT","EMERGENCY","FOLLOW_UP");
+        UUID creator=actor();
+        UUID attending=in.attendingUserId()==null?creator:in.attendingUserId();
+        Boolean activeClinician=jdbc.queryForObject("""
+          select exists(select 1 from facility_memberships fm join tenant_memberships tm
+            on tm.tenant_id=fm.tenant_id and tm.id=fm.membership_id
+           where fm.tenant_id=? and fm.facility_id=? and tm.user_id=? and tm.membership_status='ACTIVE')
+          """,Boolean.class,tenant(),facilityId,attending);
+        if(!Boolean.TRUE.equals(activeClinician))
+            throw new IllegalArgumentException("Encounter attending clinician must be an active member of this facility");
         UUID id=jdbc.queryForObject("""
           insert into encounters(tenant_id,facility_id,patient_id,appointment_id,queue_ticket_id,
             encounter_number,encounter_type,status,attending_user_id,created_by)
           values(?,?,?,?,?,? ,?,'OPEN',?,?) returning id
           """,UUID.class,tenant(),facilityId,in.patientId(),linkedAppointmentId,in.queueTicketId(),
-          nextNumber(facilityId,"ENC"),type,in.attendingUserId(),actor());
+          nextNumber(facilityId,"ENC"),type,attending,creator);
         audit.record("encounter.opened","encounter",id.toString(),AuditEventService.Outcome.SUCCESS,
             null,null,facilityId,Map.of("encounter_type",type));
         return id;
