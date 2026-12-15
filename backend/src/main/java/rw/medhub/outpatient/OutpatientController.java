@@ -34,8 +34,8 @@ public class OutpatientController {
     }
     @PatchMapping("/catalog/{serviceId}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void catalogStatus(@PathVariable UUID facilityId,@PathVariable UUID serviceId,@Valid @RequestBody StatusRequest r) {
-        workflows.setCatalogStatus(facilityId,serviceId,r.status());
+    public void catalogStatus(@PathVariable UUID facilityId,@PathVariable UUID serviceId,@Valid @RequestBody StatusReasonRequest r) {
+        workflows.setCatalogStatus(facilityId,serviceId,r.status(),r.reason());
     }
     @GetMapping("/billing-policy")
     public Map<String,Object> billingPolicy(@PathVariable UUID facilityId) { return workflows.billingPolicy(facilityId); }
