@@ -283,11 +283,12 @@ public class OutpatientWorkflowService {
     @Transactional
     public UUID recordTriage(UUID facilityId, TriageInput in) {
         require(facilityId,"triage.record");
-        requirePatientAccess(facilityId,in.patientId());
         if(in.systolicBp()!=null&&in.diastolicBp()!=null&&in.systolicBp()<=in.diastolicBp())
             throw new IllegalArgumentException("Systolic pressure must exceed diastolic pressure");
         boolean escalated=StringUtils.hasText(in.escalationReason());
         if(escalated) require(facilityId,"triage.escalate");
+        if(escalated&&in.handoffTo()==null) throw new IllegalArgumentException("A handoff recipient is required when escalating triage");
+        requirePatientAccess(facilityId,in.patientId());
         if(in.queueTicketId()!=null) {
             String status=jdbc.queryForObject("select status from queue_tickets where tenant_id=? and facility_id=? and id=?",
                 String.class,tenant(),facilityId,in.queueTicketId());
