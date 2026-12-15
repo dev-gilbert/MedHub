@@ -1495,8 +1495,9 @@ public class OutpatientWorkflowService {
 
     private void enforcePrepaidGate(UUID facilityId, UUID orderId) {
         Map<String,Object> orderedService=jdbc.queryForMap("""
-          select s.billing_policy from clinical_orders o
-            join service_catalog s on s.tenant_id=o.tenant_id and s.facility_id=o.facility_id and s.id=o.service_id
+          select v.billing_policy from clinical_orders o
+            join service_catalog_versions v on v.tenant_id=o.tenant_id and v.facility_id=o.facility_id
+              and v.service_id=o.service_id and v.id=o.service_version_id
            where o.tenant_id=? and o.facility_id=? and o.id=?
           """,tenant(),facilityId,orderId);
         List<Map<String,Object>> rows=jdbc.queryForList("""
