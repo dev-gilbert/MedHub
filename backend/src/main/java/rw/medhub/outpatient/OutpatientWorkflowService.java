@@ -1372,7 +1372,8 @@ public class OutpatientWorkflowService {
     }
 
     public record CatalogInput(UUID departmentId,String serviceCode,String displayName,String description,
-      String category,BigDecimal defaultPrice,String currency,String billingPolicy,boolean requiresOrder) {}
+      String category,BigDecimal defaultPrice,String currency,String billingPolicy,boolean requiresOrder,
+      String changeReason) {}
     public record BillingPolicyInput(String defaultPolicy,boolean allowPostpaidOverride,
       boolean requirePaymentBeforeService,String currency) {}
     public record ScheduleInput(UUID departmentId,UUID servicePointId,UUID providerUserId,String resourceKey,
