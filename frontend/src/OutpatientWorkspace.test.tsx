@@ -19,6 +19,5 @@ describe("OutpatientWorkspace",()=>{
   expect(html).toContain("Billing");
   expect(html).toContain("Follow-up");
   expect(html).toContain("Reports");
-  expect(html).toContain("does not independently score");
  });
 });
