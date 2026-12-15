@@ -67,6 +67,20 @@ Expected evidence: protocol draft, independent approver, immutable approved defi
 
 Expected evidence: encounter state, note versions and amendment chain, diagnosis coding, order state history, queue/appointment synchronization and audit events.
 
+### Service catalog and tariff versioning
+
+1. Create a catalog service with department, category, currency, tariff, service billing policy and whether a clinical order is required.
+2. Confirm the initial immutable catalog version is created.
+3. Create an order and verify it stores the exact service version used.
+4. Change the tariff/service definition with a specific reason. Confirm a new version is created and the prior version is closed, not overwritten.
+5. Confirm existing orders and invoice lines still reference their original service version and price; new orders use the new version.
+6. Attempt to invoice an order-required service without an order. Confirm rejection. Attempt to link another patient's order or an order for a different service. Confirm rejection.
+7. Test PREPAID and POSTPAID service versions against the facility billing policy. A PREPAID order must not enter service until its invoice is fully paid when the facility requires payment first.
+8. If a tariff override is authorized, confirm the invoice line stores the override reason and actor. Attempt an override without permission or reason. Confirm rejection.
+9. Attempt to edit or delete a historical service version. Confirm the database rejects it.
+
+Expected evidence: version 1 and version 2 snapshots, their effective intervals, orders and invoice lines linked to the correct version, override provenance and audit events.
+
 ## 5. Billing, prepaid/postpaid and reconciliation
 
 1. Create an invoice for a PREPAID service. Confirm service and tariff snapshots, invoice number, currency, line totals and ISSUED state.
