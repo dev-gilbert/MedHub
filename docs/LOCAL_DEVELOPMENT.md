@@ -97,7 +97,7 @@ npm run build
 
 ## Important limitations
 - This is an engineering scaffold, not a usable or production-ready HIMS.
-- OIDC JWT validation is enabled only after an issuer is configured. Without an issuer, non-health API routes are denied. A real identity provider, MFA policy, user provisioning and tenant membership records still need to be configured.
+- Keycloak is included for local development. Production must use a separately hardened Keycloak realm with HTTPS issuer, exact redirect URIs, API audience, verified email, enforced MFA, brute-force protection, backup/restore and restricted administration. Without a configured OIDC issuer, protected API routes fail closed.
 - Tenant selection is checked against active membership and transaction-local PostgreSQL RLS context is applied by the custom transaction manager. Database-backed role/permission checks and append-only audit foundations exist; protected administration endpoints and broader clinical authorization tests remain outstanding.
 - Invitation acceptance requires a real OIDC issuer, a verified email claim and a one-time token. The API runtime role resolves token hashes through a narrowly scoped function and cannot directly read the private capability or rate-limit tables.
 - Configure `MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET` with a random secret of at least 32 characters outside local development. Rotate it through the deployment secret manager. The example fallback is for local development only.
@@ -167,3 +167,4 @@ Suggested operational response:
 6. Record incident context outside sensitive payloads and verify that no recipient/token/provider response was copied into logs.
 
 Delivery remains at-least-once. A crash after provider acceptance but before the database success update can result in duplicate delivery. Provider idempotency must be implemented and tested by the eventual sender adapter. These operations do not activate a sender or enable the worker by default.
+\n\n## Keycloak and administrator email\n\nThe frontend uses the Keycloak browser client with Authorization Code + PKCE S256. It does not contain a client secret or use the password grant. The local SMTP invitation adapter is worker-only and disabled by default. See docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md for provider configuration and production security gates.\n
