@@ -3,6 +3,7 @@ package rw.medhub.platform.invitation;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
  * tenant identifiers, never invitation details, recipients or encrypted data.
  */
 @Service
+@Profile("worker")
 public class InvitationWorkTenantEnumerator {
 
     private final JdbcTemplate jdbcTemplate;
