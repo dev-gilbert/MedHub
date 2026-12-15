@@ -171,15 +171,16 @@ public class OutpatientWorkflowService {
     @Transactional
     public UUID bookAppointment(UUID facilityId, AppointmentInput in) {
         require(facilityId,"appointment.manage");
-        validateAppointment(facilityId,in);
+        AppointmentInput resolved=resolveScheduleDefaults(facilityId,in);
+        validateAppointment(facilityId,resolved);
         UUID tenant=tenant(),actor=actor();
         String number=nextNumber(facilityId,"APPT");
         UUID id=jdbc.queryForObject("""
             insert into appointments(tenant_id,facility_id,patient_id,department_id,service_point_id,
               provider_user_id,schedule_id,appointment_number,appointment_type,status,starts_at,ends_at,reason,created_by)
             values(?,?,?,?,?,?,?,?,'BOOKED','BOOKED',?,?,?,?) returning id
-            """,UUID.class,tenant,facilityId,in.patientId(),in.departmentId(),in.servicePointId(),
-            in.providerUserId(),in.scheduleId(),number,in.startsAt(),in.endsAt(),clean(in.reason()),actor);
+            """,UUID.class,tenant,facilityId,resolved.patientId(),resolved.departmentId(),resolved.servicePointId(),
+            resolved.providerUserId(),resolved.scheduleId(),number,resolved.startsAt(),resolved.endsAt(),clean(resolved.reason()),actor);
         audit.record("appointment.booked","appointment",id.toString(),AuditEventService.Outcome.SUCCESS,
             null,null,facilityId,Map.of("appointment_number",number));
         return id;
@@ -896,6 +897,20 @@ public class OutpatientWorkflowService {
             "encounters",encounterMetrics,"finance",finance);
     }
 
+    private AppointmentInput resolveScheduleDefaults(UUID facilityId,AppointmentInput in) {
+        if(in.scheduleId()==null) return in;
+        Map<String,Object> schedule=jdbc.queryForMap("""
+          select department_id,service_point_id,provider_user_id
+            from provider_schedules where tenant_id=? and facility_id=? and id=? and is_active=true
+          """,tenant(),facilityId,in.scheduleId());
+        if(!Objects.equals(schedule.get("department_id"),in.departmentId()))
+            throw new IllegalArgumentException("Selected schedule belongs to another department");
+        UUID servicePoint=in.servicePointId()==null?(UUID)schedule.get("service_point_id"):in.servicePointId();
+        UUID provider=in.providerUserId()==null?(UUID)schedule.get("provider_user_id"):in.providerUserId();
+        return new AppointmentInput(in.patientId(),in.departmentId(),servicePoint,provider,in.scheduleId(),
+            in.startsAt(),in.endsAt(),in.reason());
+    }
+
     private void validateAppointment(UUID facilityId, AppointmentInput in) {
         requirePatientAccess(facilityId,in.patientId());
         activeDepartment(facilityId,in.departmentId());
@@ -925,9 +940,11 @@ public class OutpatientWorkflowService {
             LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
             LocalTime slotStart=local.toLocalTime();
             LocalDateTime localEnd=in.endsAt().atZoneSameInstant(zone).toLocalDateTime();
-            if(slotStart.isBefore(start)||localEnd.toLocalTime().isAfter(end)||
-              (Duration.between(start,slotStart).toMinutes()%((Number)schedule.get("slot_minutes")).intValue())!=0)
-                throw new IllegalArgumentException("Appointment is outside the schedule or not aligned to a slot");
+            int slotMinutes=((Number)schedule.get("slot_minutes")).intValue();
+            long durationMinutes=Duration.between(local,localEnd).toMinutes();
+            if(slotStart.isBefore(start)||localEnd.toLocalTime().isAfter(end)||durationMinutes<slotMinutes||
+              (Duration.between(start,slotStart).toMinutes()%slotMinutes)!=0||durationMinutes%slotMinutes!=0)
+                throw new IllegalArgumentException("Appointment is outside the schedule or not aligned to complete slots");
         }
         if(in.servicePointId()!=null) activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
     }
