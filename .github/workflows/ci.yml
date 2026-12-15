@@ -80,3 +80,23 @@ jobs:
         run: docker build --file frontend/Dockerfile --tag medhub-web:ci --build-arg VITE_OIDC_URL=http://localhost:8180 --build-arg VITE_OIDC_REALM=medhub --build-arg VITE_OIDC_CLIENT_ID=medhub-web frontend
       - name: Validate local Compose configuration
         run: docker compose -f docker-compose.yml config --quiet
+      - name: Validate Keycloak PKCE and MFA realm policy
+        run: |
+          node -e "const r=require('./infra/keycloak/medhub-realm.json'); const c=r.clients.find(x=>x.clientId==='medhub-web'); const a=r.requiredActions.find(x=>x.alias==='CONFIGURE_TOTP'); if(!c || c.attributes['pkce.code.challenge.method']!=='S256' || !a || !a.enabled || !a.defaultAction || r.otpPolicyType!=='totp') process.exit(1);"
+      - name: Validate production Compose configuration
+        env:
+          DATABASE_URL: jdbc:postgresql://db.example.test:5432/medhub
+          DATABASE_USERNAME: medhub_app
+          DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MIGRATION_DATABASE_USERNAME: medhub_migrator
+          MIGRATION_DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MEDHUB_OIDC_ISSUER_URI: https://identity.example.test/realms/medhub
+          MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET: ci-placeholder-secret-at-least-32-characters
+          MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+          MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION: ci-v1
+          MEDHUB_WORKER_DATABASE_USERNAME: medhub_worker
+          MEDHUB_WORKER_DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MEDHUB_INVITATION_FROM: invitations@example.test
+          MEDHUB_PUBLIC_BASE_URL: https://app.example.test
+          VITE_OIDC_URL: https://identity.example.test
+        run: docker compose -f compose.production.yml --profile observability config --quiet
