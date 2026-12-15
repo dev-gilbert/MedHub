@@ -99,8 +99,9 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
    <section className="panel"><h3>Service queue</h3><label>Service point<select value={servicePoint} onChange={e=>setServicePoint(e.target.value)}>{points.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <div className="list">{queue.map(q=><article className="list-row" key={q.id}><strong>{String(q.ticket_number)} · {String(q.family_name)}, {String(q.given_name)}</strong><small>{String(q.status)} · {String(q.medical_record_number)}</small>
      {q.status==="WAITING"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"CALLED")}>Call</button>}
-     {q.status==="CALLED"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"IN_SERVICE")}>Start service</button>}
+     {q.status==="CALLED"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"WAITING")}>Return to waiting</button><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"IN_SERVICE")}>Start service</button></>}
      {q.status==="IN_SERVICE"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"COMPLETED")}>Complete</button><button className="quiet" onClick={()=>{selectPatient(String(q.patient_id));setSelectedTicket(String(q.id));setTab("triage");}}>Clinical work</button></>}
+     {["WAITING","CALLED","IN_SERVICE"].includes(String(q.status))&&<details><summary>Cancel / mark left</summary><form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/queue/"+q.id,{method:"PATCH",body:JSON.stringify({status:d.get("status"),reason:d.get("reason")})});})}><label>Action<select name="status"><option>CANCELLED</option><option>LEFT</option></select></label><label>Reason<input name="reason" minLength={5} required/></label><button className="quiet">Confirm queue change</button></form></details>}
     </article>)}</div>
    </section>
   </div>}
