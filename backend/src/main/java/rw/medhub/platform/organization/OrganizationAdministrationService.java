@@ -25,8 +25,8 @@ public class OrganizationAdministrationService {
     }
 
     @Transactional(readOnly = true)
-    public OrganizationProfile profile() {
-        require(null, "organization.read");
+    public OrganizationProfile profile(UUID facilityId) {
+        require(facilityId, "organization.read");
         UUID tenant = tenant();
         return jdbc.queryForObject("""
             select id, legal_name, display_name, country_code, status, registration_number,
