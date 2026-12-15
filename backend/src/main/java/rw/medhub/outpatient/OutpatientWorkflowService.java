@@ -292,6 +292,7 @@ public class OutpatientWorkflowService {
         boolean escalated=StringUtils.hasText(in.escalationReason());
         if(escalated) require(facilityId,"triage.escalate");
         if(escalated&&in.handoffTo()==null) throw new IllegalArgumentException("A handoff recipient is required when escalating triage");
+        if(!escalated&&in.handoffTo()!=null) throw new IllegalArgumentException("A handoff recipient requires an escalation reason");
         requirePatientAccess(facilityId,in.patientId());
         if(in.queueTicketId()!=null) {
             String status=jdbc.queryForObject("select status from queue_tickets where tenant_id=? and facility_id=? and id=?",
@@ -329,10 +330,29 @@ public class OutpatientWorkflowService {
           select id,patient_id,appointment_id,queue_ticket_id,recorded_by,observed_at,
             temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,oxygen_saturation,
             weight_kg,height_cm,pain_score,acuity_code,protocol_code,protocol_version,
-            escalation_reason,handoff_to,notes
+            escalation_reason,handoff_to,handoff_acknowledged_by,handoff_acknowledged_at,notes
            from triage_observations where tenant_id=? and facility_id=?
              and (? is null or patient_id=?) order by observed_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
+    }
+
+    @Transactional
+    public void acknowledgeTriageHandoff(UUID facilityId,UUID observationId) {
+        require(facilityId,"triage.record");
+        Map<String,Object> row=jdbc.queryForMap("""
+          select handoff_to,handoff_acknowledged_at from triage_observations
+           where tenant_id=? and facility_id=? and id=? for update
+          """,tenant(),facilityId,observationId);
+        if(row.get("handoff_to")==null) throw new IllegalStateException("This observation has no assigned handoff");
+        if(row.get("handoff_acknowledged_at")!=null) throw new IllegalStateException("Triage handoff has already been acknowledged");
+        UUID actor=actor(),recipient=(UUID)row.get("handoff_to");
+        if(!actor.equals(recipient)) require(facilityId,"triage.escalate");
+        jdbc.update("""
+          update triage_observations set handoff_acknowledged_by=?,handoff_acknowledged_at=now()
+           where tenant_id=? and facility_id=? and id=? and handoff_acknowledged_at is null
+          """,actor,tenant(),facilityId,observationId);
+        audit.record("triage.handoff.acknowledged","triage_observation",observationId.toString(),
+          AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("recipient_acknowledged",actor.equals(recipient)));
     }
 
     @Transactional
