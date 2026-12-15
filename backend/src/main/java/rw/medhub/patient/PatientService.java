@@ -153,6 +153,64 @@ public class PatientService {
         return id;
     }
 
+    @Transactional
+    public void grantFacilityAccess(UUID sourceFacilityId, UUID patientId, UUID targetFacilityId, String reason) {
+        require(sourceFacilityId, "patient.read");
+        require(targetFacilityId, "patient.access.manage");
+        if (sourceFacilityId.equals(targetFacilityId)) throw new IllegalArgumentException("Source and target facilities must differ");
+        if (!java.util.Set.of("CARE_TRANSFER", "CONTINUITY_OF_CARE", "RECORDS_REQUEST").contains(reason)) {
+            throw new IllegalArgumentException("A supported patient-access reason is required");
+        }
+        UUID tenant = tenant();
+        UUID actor = actorUserId(tenant);
+        Integer sourceCount = jdbc.queryForObject("""
+            select count(*) from patient_facility_access
+             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE'
+            """, Integer.class, tenant, sourceFacilityId, patientId);
+        if (sourceCount == null || sourceCount != 1) throw new IllegalArgumentException("Patient is not accessible from the source facility");
+        jdbc.update("""
+            insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
+            values(?,?,?,?,?) on conflict(tenant_id,facility_id,patient_id)
+            do update set access_status='ACTIVE',grant_reason=excluded.grant_reason,
+              granted_by=excluded.granted_by,granted_at=now(),revoked_by=null,revoked_at=null
+            """, tenant, targetFacilityId, patientId, actor, reason);
+        audit.record("patient.facility_access.granted", "patient", patientId.toString(),
+            AuditEventService.Outcome.SUCCESS, reason, null, targetFacilityId,
+            Map.of("source_facility_id", sourceFacilityId.toString()));
+    }
+
+    @Transactional
+    public void revokeFacilityAccess(UUID facilityId, UUID patientId, String reason) {
+        require(facilityId, "patient.access.manage");
+        if (!StringUtils.hasText(reason) || reason.trim().length() < 5) {
+            throw new IllegalArgumentException("A reason of at least five characters is required");
+        }
+        UUID tenant = tenant();
+        Boolean activeClinicalWork = jdbc.queryForObject("""
+            select exists(
+              select 1 from encounters
+               where tenant_id=? and facility_id=? and patient_id=? and status in ('OPEN','IN_PROGRESS')
+              union all
+              select 1 from appointments
+               where tenant_id=? and facility_id=? and patient_id=? and status in ('BOOKED','CONFIRMED','CHECKED_IN','IN_SERVICE')
+            )
+            """, Boolean.class, tenant, facilityId, patientId, tenant, facilityId, patientId);
+        if (Boolean.TRUE.equals(activeClinicalWork)) {
+            throw new IllegalStateException("Patient access cannot be revoked while active clinical work exists");
+        }
+        UUID actor = actorUserId(tenant);
+        if (jdbc.update("""
+            update patient_facility_access
+               set access_status='REVOKED',revoked_by=?,revoked_at=now()
+             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE'
+            """, actor, tenant, facilityId, patientId) != 1) {
+            throw new IllegalArgumentException("Active patient facility access was not found");
+        }
+        audit.record("patient.facility_access.revoked", "patient", patientId.toString(),
+            AuditEventService.Outcome.SUCCESS, "REASON_RECORDED", null, facilityId,
+            Map.of("reason", reason.trim()));
+    }
+
     private void require(UUID facilityId, String permission) {
         if (TenantContext.getTenantId() == null) throw new IllegalStateException("Tenant context is required");
         if (!authorization.hasPermission(facilityId, permission)) throw new org.springframework.security.access.AccessDeniedException("Permission denied");
