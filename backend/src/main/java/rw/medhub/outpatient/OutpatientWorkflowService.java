@@ -804,14 +804,16 @@ public class OutpatientWorkflowService {
         String method=oneOf(in.method(),"CASH","BANK_TRANSFER","CARD","MOBILE_MONEY","OTHER");
         UUID tenant=tenant();
         List<Map<String,Object>> existing=jdbc.queryForList("""
-          select p.id,p.invoice_id,p.amount,p.method,p.payment_number,r.receipt_number
+          select p.id,p.invoice_id,p.amount,p.method,p.currency,p.external_reference,p.payment_number,r.receipt_number
             from payments p left join payment_receipts r
               on r.tenant_id=p.tenant_id and r.payment_id=p.id
            where p.tenant_id=? and p.idempotency_key=?
           """,tenant,in.idempotencyKey());
         if(!existing.isEmpty()) {
             Map<String,Object> old=existing.get(0);
-            if(!old.get("invoice_id").equals(invoiceId)||((BigDecimal)old.get("amount")).compareTo(in.amount())!=0||!old.get("method").equals(method))
+            if(!old.get("invoice_id").equals(invoiceId)||((BigDecimal)old.get("amount")).compareTo(in.amount())!=0||
+              !old.get("method").equals(method)||!old.get("currency").equals(currency(in.currency()==null?String.valueOf(old.get("currency")):in.currency()))||
+              !Objects.equals(old.get("external_reference"),clean(in.externalReference())))
                 throw new IllegalStateException("Idempotency key was already used for a different payment");
             return new PaymentResult((UUID)old.get("id"),String.valueOf(old.get("payment_number")),
                 old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
@@ -870,7 +872,7 @@ public class OutpatientWorkflowService {
             throw new IllegalArgumentException("Refund requires a positive amount, reason and idempotency key");
         UUID tenant=tenant();
         List<Map<String,Object>> existing=jdbc.queryForList("""
-          select r.id,r.invoice_id,r.payment_id,r.amount,r.refund_number,rr.receipt_number
+          select r.id,r.invoice_id,r.payment_id,r.amount,r.currency,r.reason,r.external_reference,r.refund_number,rr.receipt_number
             from payment_refunds r left join payment_refund_receipts rr
               on rr.tenant_id=r.tenant_id and rr.refund_id=r.id
            where r.tenant_id=? and r.idempotency_key=?
@@ -878,7 +880,10 @@ public class OutpatientWorkflowService {
         if(!existing.isEmpty()) {
             Map<String,Object> old=existing.get(0);
             if(!Objects.equals(old.get("payment_id"),paymentId)||
-              ((BigDecimal)old.get("amount")).compareTo(in.amount())!=0)
+              ((BigDecimal)old.get("amount")).compareTo(in.amount())!=0||
+              !Objects.equals(old.get("reason"),in.reason().trim())||
+              !Objects.equals(old.get("external_reference"),clean(in.externalReference()))||
+              (in.currency()!=null&&!Objects.equals(old.get("currency"),currency(in.currency()))))
                 throw new IllegalStateException("Refund idempotency key was already used for a different operation");
             return new RefundResult((UUID)old.get("id"),String.valueOf(old.get("refund_number")),
               old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
