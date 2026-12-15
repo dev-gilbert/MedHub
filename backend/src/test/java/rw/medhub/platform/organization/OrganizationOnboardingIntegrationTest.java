@@ -182,6 +182,13 @@ class OrganizationOnboardingIntegrationTest {
             extraFacility.id());
         administration.revokeInvitation(scopedInvitation.id());
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+        administration.facilityStatus(extraFacility.id(), "INACTIVE");
+        assertThrows(SecurityException.class, () -> administration.departments(extraFacility.id()));
+        assertThrows(IllegalStateException.class,
+            () -> administration.facilityStatus(result.facilityId(), "INACTIVE"));
+        administration.facilityStatus(extraFacility.id(), "ACTIVE");
+        assertEquals(1, administration.departments(extraFacility.id()).size());
     }
 
     @Test
