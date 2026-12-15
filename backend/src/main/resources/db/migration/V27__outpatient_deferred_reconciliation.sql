@@ -16,32 +16,32 @@ AFTER INSERT ON payments
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION medhub_assert_payment_has_receipt();
 
-CREATE FUNCTION medhub_assert_invoice_paid_balance() RETURNS trigger
+CREATE OR REPLACE FUNCTION medhub_assert_invoice_paid_balance() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE ledger NUMERIC(14,2);
+DECLARE ledger NUMERIC(14,2); current_paid NUMERIC(14,2);
+        current_total NUMERIC(14,2); current_status TEXT;
 BEGIN
+  SELECT amount_paid,total,status INTO current_paid,current_total,current_status
+    FROM invoices WHERE tenant_id=NEW.tenant_id AND id=NEW.id;
+  IF current_paid IS NULL THEN RETURN NULL; END IF;
   SELECT coalesce(sum(amount),0) INTO ledger FROM payments
    WHERE tenant_id=NEW.tenant_id AND invoice_id=NEW.id AND status='POSTED';
-  IF NEW.amount_paid<>ledger THEN
+  IF current_paid<>ledger THEN
     RAISE EXCEPTION 'Invoice amount_paid must equal the posted payment ledger' USING ERRCODE='23514';
   END IF;
-  IF NEW.status='PAID' AND NEW.amount_paid<>NEW.total THEN
+  IF current_status='PAID' AND current_paid<>current_total THEN
     RAISE EXCEPTION 'A paid invoice must be settled in full' USING ERRCODE='23514';
   END IF;
-  IF NEW.status='PARTIALLY_PAID' AND NOT (NEW.amount_paid>0 AND NEW.amount_paid<NEW.total) THEN
+  IF current_status='PARTIALLY_PAID' AND NOT (current_paid>0 AND current_paid<current_total) THEN
     RAISE EXCEPTION 'A partially paid invoice must have an outstanding balance' USING ERRCODE='23514';
   END IF;
-  IF NEW.status='ISSUED' AND NEW.amount_paid<>0 THEN
+  IF current_status='ISSUED' AND current_paid<>0 THEN
     RAISE EXCEPTION 'An unpaid issued invoice cannot contain posted payments' USING ERRCODE='23514';
   END IF;
   RETURN NULL;
 END $$;
-CREATE CONSTRAINT TRIGGER trg_invoice_paid_balance
-AFTER INSERT OR UPDATE ON invoices
-DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW EXECUTE FUNCTION medhub_assert_invoice_paid_balance();
 
-CREATE FUNCTION medhub_assert_invoice_totals() RETURNS trigger
+CREATE OR REPLACE FUNCTION medhub_assert_invoice_totals() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE target_tenant UUID; target_invoice UUID; invoice_subtotal NUMERIC(14,2);
         invoice_tax NUMERIC(14,2); invoice_total NUMERIC(14,2); line_sum NUMERIC(14,2);
@@ -63,6 +63,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
+
 CREATE CONSTRAINT TRIGGER trg_invoice_header_totals
 AFTER INSERT OR UPDATE ON invoices
 DEFERRABLE INITIALLY DEFERRED
