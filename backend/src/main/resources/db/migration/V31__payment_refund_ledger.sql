@@ -15,6 +15,7 @@ CREATE TABLE payment_refunds (
   refunded_by UUID NOT NULL REFERENCES app_users(id),
   refunded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY(tenant_id,id),
+  UNIQUE(tenant_id,facility_id,id),
   FOREIGN KEY(tenant_id,facility_id,invoice_id) REFERENCES invoices(tenant_id,facility_id,id),
   FOREIGN KEY(tenant_id,facility_id,payment_id) REFERENCES payments(tenant_id,facility_id,id),
   UNIQUE(tenant_id,idempotency_key),
