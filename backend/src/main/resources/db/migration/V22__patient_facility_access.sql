@@ -24,7 +24,7 @@ ON CONFLICT DO NOTHING;
 
 -- PostgreSQL truncates generated long FK names at NAMEDATALEN. Discover and
 -- drop only constraints that reference patient_records on these patient tables.
-DO $
+DO $migration$
 DECLARE item RECORD;
 BEGIN
   FOR item IN
@@ -49,23 +49,24 @@ BEGIN
   LOOP
     EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', item.table_name, item.conname);
   END LOOP;
-END $;
+END $migration$;
 
+
+-- PostgreSQL truncates generated long FK names at NAMEDATALEN. Discover and
+-- drop only constraints that reference patient_records on these patient tables.
 -- Replace origin-facility-only patient references with tenant identity plus an
 -- explicit active facility-access relationship.
-ALTER TABLE patient_records DROP CONSTRAINT patient_records_tenant_id_facility_id_merged_into_patient_id_fkey;
+
 ALTER TABLE patient_records ADD CONSTRAINT fk_patient_merge_target_tenant
   FOREIGN KEY (tenant_id,merged_into_patient_id) REFERENCES patient_records(tenant_id,id);
 
-ALTER TABLE patient_identifiers DROP CONSTRAINT patient_identifiers_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE patient_identifiers ADD CONSTRAINT fk_patient_identifier_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE patient_identifiers ADD CONSTRAINT fk_patient_identifier_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE patient_relationships DROP CONSTRAINT patient_relationships_tenant_id_facility_id_patient_id_fkey;
-ALTER TABLE patient_relationships DROP CONSTRAINT patient_relationships_tenant_id_facility_id_related_patient_id_fkey;
+
 ALTER TABLE patient_relationships ADD CONSTRAINT fk_patient_relationship_subject
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE patient_relationships ADD CONSTRAINT fk_patient_relationship_related
@@ -77,15 +78,13 @@ ALTER TABLE patient_relationships ADD CONSTRAINT fk_patient_relationship_related
   FOREIGN KEY (tenant_id,facility_id,related_patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE patient_consents DROP CONSTRAINT patient_consents_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE patient_consents ADD CONSTRAINT fk_patient_consent_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE patient_consents ADD CONSTRAINT fk_patient_consent_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE patient_duplicate_reviews DROP CONSTRAINT patient_duplicate_reviews_tenant_id_facility_id_candidate_patient_id_fkey;
-ALTER TABLE patient_duplicate_reviews DROP CONSTRAINT patient_duplicate_reviews_tenant_id_facility_id_possible_match_patient_id_fkey;
+
 ALTER TABLE patient_duplicate_reviews ADD CONSTRAINT fk_duplicate_candidate_identity
   FOREIGN KEY (tenant_id,candidate_patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE patient_duplicate_reviews ADD CONSTRAINT fk_duplicate_match_identity
@@ -97,8 +96,7 @@ ALTER TABLE patient_duplicate_reviews ADD CONSTRAINT fk_duplicate_match_access
   FOREIGN KEY (tenant_id,facility_id,possible_match_patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE patient_merge_history DROP CONSTRAINT patient_merge_history_tenant_id_facility_id_surviving_patient_id_fkey;
-ALTER TABLE patient_merge_history DROP CONSTRAINT patient_merge_history_tenant_id_facility_id_merged_patient_id_fkey;
+
 ALTER TABLE patient_merge_history ADD CONSTRAINT fk_merge_survivor_identity
   FOREIGN KEY (tenant_id,surviving_patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE patient_merge_history ADD CONSTRAINT fk_merge_source_identity
@@ -110,42 +108,36 @@ ALTER TABLE patient_merge_history ADD CONSTRAINT fk_merge_source_access
   FOREIGN KEY (tenant_id,facility_id,merged_patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE appointments DROP CONSTRAINT appointments_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE appointments ADD CONSTRAINT fk_appointment_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE appointments ADD CONSTRAINT fk_appointment_patient_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE queue_tickets DROP CONSTRAINT queue_tickets_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE queue_tickets ADD CONSTRAINT fk_queue_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE queue_tickets ADD CONSTRAINT fk_queue_patient_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE triage_observations DROP CONSTRAINT triage_observations_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE triage_observations ADD CONSTRAINT fk_triage_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE triage_observations ADD CONSTRAINT fk_triage_patient_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE encounters DROP CONSTRAINT encounters_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE encounters ADD CONSTRAINT fk_encounter_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE encounters ADD CONSTRAINT fk_encounter_patient_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE invoices DROP CONSTRAINT invoices_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE invoices ADD CONSTRAINT fk_invoice_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE invoices ADD CONSTRAINT fk_invoice_patient_facility_access
   FOREIGN KEY (tenant_id,facility_id,patient_id)
   REFERENCES patient_facility_access(tenant_id,facility_id,patient_id);
 
-ALTER TABLE follow_up_tasks DROP CONSTRAINT follow_up_tasks_tenant_id_facility_id_patient_id_fkey;
 ALTER TABLE follow_up_tasks ADD CONSTRAINT fk_followup_patient_identity
   FOREIGN KEY (tenant_id,patient_id) REFERENCES patient_records(tenant_id,id);
 ALTER TABLE follow_up_tasks ADD CONSTRAINT fk_followup_patient_facility_access
