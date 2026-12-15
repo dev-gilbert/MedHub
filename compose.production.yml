@@ -26,10 +26,10 @@ services:
       retries: 5
   worker:
     build: { context: ., dockerfile: backend/Dockerfile }
-    command: ["java","-XX:MaxRAMPercentage=75.0","-jar","/app/medhub.jar","--spring.profiles.active=worker"]
+    command: ["java","-XX:MaxRAMPercentage=75.0","-jar","/app/medhub.jar","--spring.profiles.active=production,worker"]
     restart: unless-stopped
     environment:
-      SPRING_PROFILES_ACTIVE: worker
+      SPRING_PROFILES_ACTIVE: production,worker
       DATABASE_URL: ${DATABASE_URL:?Set managed PostgreSQL JDBC URL}
       MEDHUB_WORKER_DATABASE_USERNAME: ${MEDHUB_WORKER_DATABASE_USERNAME:?Set worker DB role}
       MEDHUB_WORKER_DATABASE_PASSWORD: ${MEDHUB_WORKER_DATABASE_PASSWORD:?Set worker DB secret}
