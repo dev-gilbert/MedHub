@@ -6,6 +6,11 @@ ALTER TABLE public.invoices
   ADD COLUMN voided_at TIMESTAMPTZ,
   ADD COLUMN void_reason VARCHAR(2000);
 
+UPDATE public.invoices
+   SET voided_by=created_by,voided_at=coalesce(updated_at,created_at),
+       void_reason='LEGACY_VOID_REASON_NOT_RECORDED'
+ WHERE status='VOID';
+
 DO $migration$
 DECLARE item RECORD;
 BEGIN
