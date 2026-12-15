@@ -28,6 +28,7 @@ public class TenantMembershipFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return path.equals("/api/v1/system/health")
                 || path.startsWith("/actuator/health")
+                || path.equals("/actuator/prometheus")
                 || ("POST".equals(request.getMethod()) && path.equals("/api/v1/invitations/accept"))
                 || ("POST".equals(request.getMethod()) && path.equals("/api/v1/onboarding/organizations"));
     }
