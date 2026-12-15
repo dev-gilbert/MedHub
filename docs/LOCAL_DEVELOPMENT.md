@@ -61,7 +61,7 @@ Check the API:
 
 ```bash
 curl http://localhost:8080/api/v1/system/health
-curl http://localhost:8080/actuator/health
+curl http://localhost:9090/actuator/health
 ```
 
 ## Start the frontend
