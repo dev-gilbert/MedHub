@@ -29,14 +29,14 @@ public class PatientService {
         this.audit = audit;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PatientSummary> search(UUID facilityId, String query) {
         require(facilityId, "patient.read");
         if (!StringUtils.hasText(query) || query.trim().length() < 2) {
             throw new IllegalArgumentException("Search must contain at least two characters");
         }
         String term = query.trim();
-        return jdbc.query("""
+        List<PatientSummary> results = jdbc.query("""
             select distinct p.id,p.medical_record_number,p.given_name,p.middle_name,p.family_name,
                    p.date_of_birth,p.phone,p.record_status
               from patient_records p
@@ -59,6 +59,9 @@ public class PatientService {
                 rs.getObject("date_of_birth", LocalDate.class), rs.getString("phone"), rs.getString("record_status")),
             tenant(), facilityId, "%" + term + "%", "%" + term + "%", "%" + term + "%",
             "%" + term + "%", "%" + term + "%", "%" + term + "%", "%" + term.toLowerCase(java.util.Locale.ROOT) + "%");
+        audit.record("patient.search", "patient_search", facilityId.toString(),
+            AuditEventService.Outcome.SUCCESS, null, null, facilityId, Map.of("result_count", results.size()));
+        return results;
     }
 
     @Transactional
