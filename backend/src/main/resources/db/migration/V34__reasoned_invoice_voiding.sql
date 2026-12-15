@@ -55,5 +55,5 @@ BEGIN
 END $$;
 
 CREATE TRIGGER trg_guard_invoice_void
-BEFORE UPDATE OF status,voided_by,voided_at,void_reason ON public.invoices
+BEFORE UPDATE ON public.invoices
 FOR EACH ROW EXECUTE FUNCTION public.medhub_guard_invoice_void();
