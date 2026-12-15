@@ -14,7 +14,8 @@ INSERT INTO public.permission_catalog(permission_key,description) VALUES
  ('triage.read','Read triage observations'),
  ('triage.handoff.acknowledge','Acknowledge an assigned triage handoff'),
  ('followup.manage','Create and manage patient follow-up tasks'),
- ('payment.reverse','Reverse or refund eligible patient payments')
+ ('payment.reverse','Reverse or refund eligible patient payments'),
+ ('followup.manage','Create and manage patient follow-up tasks')
 ON CONFLICT(permission_key) DO NOTHING;
 
 CREATE FUNCTION public.medhub_seed_outpatient_role_templates() RETURNS trigger
