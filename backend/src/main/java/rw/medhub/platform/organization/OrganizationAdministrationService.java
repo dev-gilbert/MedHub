@@ -80,6 +80,31 @@ public class OrganizationAdministrationService {
         return facility(id);
     }
 
+    @Transactional
+    public void facilityStatus(UUID facilityId, String requestedStatus) {
+        require(facilityId, "facility.manage");
+        UUID tenant = tenant();
+        String state = status(requestedStatus);
+        jdbc.queryForObject("select id from organizations where id = ? for update", UUID.class, tenant);
+        if ("INACTIVE".equals(state)) {
+            Boolean anotherActiveFacility = jdbc.queryForObject("""
+                select exists(select 1 from facilities
+                               where tenant_id = ? and id <> ? and status = 'ACTIVE')
+                """, Boolean.class, tenant, facilityId);
+            if (!Boolean.TRUE.equals(anotherActiveFacility)) {
+                throw new IllegalStateException("An organization must retain at least one active facility");
+            }
+        }
+        if (jdbc.update("""
+            update facilities set status = ?, updated_at = now()
+             where tenant_id = ? and id = ?
+            """, state, tenant, facilityId) != 1) {
+            throw new IllegalArgumentException("Facility not found");
+        }
+        audit.record("facility.status_changed", "facility", facilityId.toString(),
+            AuditEventService.Outcome.SUCCESS, null, null, facilityId, Map.of("status", state));
+    }
+
     @Transactional(readOnly = true)
     public List<Department> departments(UUID facilityId) {
         require(facilityId,"department.read"); UUID tenant=tenant();
