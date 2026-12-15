@@ -205,6 +205,12 @@ public class OutpatientController {
     public void issueInvoice(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
         workflows.issueInvoice(facilityId,invoiceId);
     }
+    @PostMapping("/invoices/{invoiceId}/void")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void voidInvoice(@PathVariable UUID facilityId,@PathVariable UUID invoiceId,
+      @Valid @RequestBody InvoiceVoidRequest r) {
+        workflows.voidInvoice(facilityId,invoiceId,r.reason());
+    }
     @GetMapping("/invoices/{invoiceId}/payments")
     public List<Map<String,Object>> invoicePayments(@PathVariable UUID facilityId,@PathVariable UUID invoiceId) {
         return workflows.invoicePayments(facilityId,invoiceId);
@@ -333,6 +339,7 @@ public class OutpatientController {
       @DecimalMin("0.00") BigDecimal unitPrice,@Size(max=2000) String priceOverrideReason) {
       OutpatientWorkflowService.InvoiceLineInput toInput(){return new OutpatientWorkflowService.InvoiceLineInput(serviceId,orderId,quantity,unitPrice,priceOverrideReason);}
     }
+    public record InvoiceVoidRequest(@NotBlank @Size(min=5,max=2000) String reason) {}
     public record InvoiceRequest(@NotNull UUID patientId,UUID encounterId,String billingPolicy,
       @NotEmpty @Size(max=100) List<@Valid InvoiceLineRequest> lines) {
       OutpatientWorkflowService.InvoiceInput toInput(){return new OutpatientWorkflowService.InvoiceInput(patientId,encounterId,billingPolicy,
