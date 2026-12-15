@@ -608,7 +608,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> triageObservations(UUID facilityId, UUID patientId) {
         require(facilityId,"triage.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select t.id,t.patient_id,t.appointment_id,t.queue_ticket_id,t.recorded_by,t.observed_at,
             temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,oxygen_saturation,
             weight_kg,height_cm,pain_score,acuity_code,protocol_code,protocol_version,
@@ -619,6 +619,8 @@ public class OutpatientWorkflowService {
           where t.tenant_id=? and t.facility_id=? and (? is null or t.patient_id=?)
           order by t.observed_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
+        auditRead("outpatient.triage.read","triage_observation",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -809,7 +811,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> encounters(UUID facilityId, UUID patientId) {
         require(facilityId,"encounter.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select e.id,e.patient_id,e.appointment_id,e.queue_ticket_id,e.encounter_number,e.encounter_type,
             e.status,e.started_at,e.ended_at,e.attending_user_id from encounters e
            join patient_facility_access pfa on pfa.tenant_id=e.tenant_id and pfa.facility_id=e.facility_id
@@ -817,12 +819,14 @@ public class OutpatientWorkflowService {
           where e.tenant_id=? and e.facility_id=? and (? is null or e.patient_id=?)
            order by e.started_at desc limit 200
           """,tenant(),facilityId,patientId,patientId);
+        auditRead("outpatient.encounters.read","encounter",facilityId,rows.size());
+        return rows;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> notes(UUID facilityId, UUID encounterId) {
         require(facilityId,"encounter.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select n.id,n.note_type,n.version_number,n.status,n.content,n.created_by,n.signed_by,n.signed_at,
             n.amends_note_id,n.amendment_reason,n.created_at
            from encounter_notes n join encounters e on e.tenant_id=n.tenant_id and e.facility_id=n.facility_id and e.id=n.encounter_id
@@ -831,12 +835,14 @@ public class OutpatientWorkflowService {
           where n.tenant_id=? and n.facility_id=? and n.encounter_id=?
           order by n.note_type,n.version_number
           """,tenant(),facilityId,encounterId);
+        auditRead("outpatient.clinical_notes.read","encounter_note",facilityId,rows.size());
+        return rows;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<Map<String,Object>> diagnoses(UUID facilityId, UUID encounterId) {
         require(facilityId,"encounter.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select d.id,d.code_system,d.code,d.display_text,d.diagnosis_type,d.clinical_status,d.recorded_by,d.recorded_at
            from encounter_diagnoses d join encounters e on e.tenant_id=d.tenant_id and e.facility_id=d.facility_id and e.id=d.encounter_id
            join patient_facility_access pfa on pfa.tenant_id=e.tenant_id and pfa.facility_id=e.facility_id
@@ -844,6 +850,8 @@ public class OutpatientWorkflowService {
           where d.tenant_id=? and d.facility_id=? and d.encounter_id=?
           order by d.recorded_at
           """,tenant(),facilityId,encounterId);
+        auditRead("outpatient.diagnoses.read","encounter_diagnosis",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
@@ -902,7 +910,7 @@ public class OutpatientWorkflowService {
     @Transactional(readOnly = true)
     public List<Map<String,Object>> orders(UUID facilityId, UUID encounterId) {
         require(facilityId,"order.read");
-        return jdbc.queryForList("""
+        List<Map<String,Object>> rows=jdbc.queryForList("""
           select o.id,o.order_number,o.encounter_id,o.patient_id,o.service_id,v.service_code,
             v.display_name,o.service_version_id,v.version_number,v.default_price,v.currency,v.billing_policy,
             o.status,o.priority_code,o.clinical_indication,o.ordered_at,o.completed_at
@@ -914,6 +922,8 @@ public class OutpatientWorkflowService {
           where o.tenant_id=? and o.facility_id=? and (? is null or o.encounter_id=?)
           order by o.ordered_at desc limit 300
           """,tenant(),facilityId,encounterId,encounterId);
+        auditRead("outpatient.orders.read","clinical_order",facilityId,rows.size());
+        return rows;
     }
 
     @Transactional
