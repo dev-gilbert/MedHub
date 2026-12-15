@@ -3,7 +3,14 @@
 ALTER TABLE public.encounters
   ADD COLUMN cancellation_reason VARCHAR(2000),
   ADD COLUMN cancelled_by UUID REFERENCES public.app_users(id),
-  ADD COLUMN cancelled_at TIMESTAMPTZ,
+  ADD COLUMN cancelled_at TIMESTAMPTZ;
+
+UPDATE public.encounters
+   SET cancellation_reason='LEGACY_CANCELLATION_REASON_NOT_RECORDED',
+       cancelled_by=created_by,cancelled_at=coalesce(ended_at,started_at)
+ WHERE status='CANCELLED';
+
+ALTER TABLE public.encounters
   ADD CONSTRAINT ck_encounter_cancellation_metadata CHECK(
     (status='CANCELLED' AND cancellation_reason IS NOT NULL
       AND length(btrim(cancellation_reason))>=5 AND cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL)
