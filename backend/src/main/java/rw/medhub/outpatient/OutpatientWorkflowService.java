@@ -101,6 +101,19 @@ public class OutpatientWorkflowService {
                    "require_payment_before_service",in.requirePaymentBeforeService()));
     }
 
+    @Transactional
+    public void setCatalogStatus(UUID facilityId,UUID serviceId,String status) {
+        require(facilityId,"catalog.manage");
+        String target=oneOf(status,"ACTIVE","INACTIVE");
+        int changed=jdbc.update("""
+          update service_catalog set is_active=?,updated_at=now()
+           where tenant_id=? and facility_id=? and id=?
+          """,target.equals("ACTIVE"),tenant(),facilityId,serviceId);
+        if(changed!=1) throw new IllegalArgumentException("Service catalog item was not found");
+        audit.record("catalog.item."+target.toLowerCase(Locale.ROOT),"service_catalog",serviceId.toString(),
+          AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of());
+    }
+
     @Transactional(readOnly = true)
     public Map<String,Object> billingPolicy(UUID facilityId) {
         require(facilityId,"billing.read");
