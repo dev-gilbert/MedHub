@@ -105,6 +105,24 @@ class OutpatientWorkflowServiceTest {
         verifyNoInteractions(jdbc,audit);
     }
 
+    @Test void orderAuthorizationRequiresActionSpecificPermission(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"order.authorize")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.transitionOrder(facility,UUID.randomUUID(),
+            new OutpatientWorkflowService.OrderTransition("AUTHORIZED",null)));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void encounterClosureRequiresActionSpecificPermission(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"encounter.close")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.transitionEncounter(facility,UUID.randomUUID(),
+            new OutpatientWorkflowService.EncounterTransition("COMPLETED",null)));
+        verifyNoInteractions(jdbc,audit);
+    }
+
     @Test void invoiceReconciliationRequiresDedicatedPermission(){
         UUID facility=UUID.randomUUID();
         TenantContext.setTenantId(UUID.randomUUID());
