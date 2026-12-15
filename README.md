@@ -29,7 +29,7 @@ The product is intended for commercial use by multiple independent healthcare or
 | [UI/UX specification](docs/UI_UX_SPECIFICATION.md) | Navigation, design system and screen behavior |
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
-| [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
+| [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |\n| [Phase 1.10 identity and admin portal](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md) | Keycloak, onboarding portal, SMTP delivery and deployment gates |
 | [Tenant identity and RLS](docs/TENANCY_AND_IDENTITY.md) | OIDC identity mapping, membership checks and database isolation |
 | [Contributing](CONTRIBUTING.md) | Branch, review and engineering requirements |
 
@@ -51,7 +51,7 @@ Validate dependency versions, hosting, residency, cost and operational capacity 
 
 **Phase 1 platform foundation is in progress on branch `phase-1/platform-foundation`.** The branch now includes repository conventions, Spring Boot and React/TypeScript scaffolds, PostgreSQL migrations, separate local migration/runtime database roles, conditional OIDC JWT validation, active tenant-membership verification, request tenant context, transaction-local PostgreSQL RLS context, a health endpoint, integration tests and CI against PostgreSQL.
 
-The backend has integration coverage for tenant-scoped row visibility, cross-tenant write rejection and active membership checks. This is still an engineering foundation, not a usable or production-ready clinical system. A real OIDC provider and MFA policy, user provisioning, application roles/permissions, audit application services, patient workflows and clinical workflows remain to be implemented. CI results must be green for the latest branch head before merge.
+The backend has integration coverage for tenant-scoped row visibility, cross-tenant write rejection and active membership checks. This is still an engineering foundation, not a usable or production-ready clinical system. A local Keycloak realm and browser OIDC client are included. Production MFA policy, production realm configuration, operational email credentials, independent security review, patient workflows and clinical workflows remain outstanding. CI results must be green for the latest branch head before merge.
 
 ## Development principles
 
@@ -72,3 +72,4 @@ MedHub is software infrastructure, not a substitute for clinical judgment, facil
 ## Organization onboarding and administration
 
 Phase 1.9 adds a verified-OIDC organization onboarding API, first-facility provisioning, initial organization-owner and facility-administrator role templates, default General Services/Reception setup, and tenant-scoped facility/department/service-point administration. See [`docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](docs/ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md). A browser onboarding/admin UI is still pending OIDC frontend integration; the current frontend remains a shell.
+\n\n## Phase 1.10 identity and administration portal\n\nThe React portal uses Keycloak Authorization Code + PKCE (S256). Local Keycloak is available through Docker Compose on port 8180. The portal supports organization registration, facility and department/service-point setup, organization overview, administrator invitations and invitation revocation. SMTP delivery is implemented as a worker-only adapter but remains disabled by default. See [Phase 1.10 documentation](docs/PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md).\n
