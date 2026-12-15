@@ -2,7 +2,7 @@ import { useCallback,useEffect,useState } from "react";
 import type { FormEvent } from "react";
 type ApiCall=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Patient={id:string;medicalRecordNumber:string;givenName:string;familyName:string};
-type Item={id:string;displayName:string;serviceCode:string;category:string;defaultPrice:number;currency:string;billingPolicy:string;isActive:boolean};
+type Item={id:string;display_name:string;service_code:string;category:string;default_price:number;currency:string;billing_policy:string;is_active:boolean};
 type Row={id:string;status?:string;[key:string]:unknown};
 type Dept={id:string;name:string;status?:string};
 type Point={id:string;name:string;status?:string};
@@ -11,7 +11,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  const [tab,setTab]=useState("reception"),[patientQuery,setPatientQuery]=useState(""),[patients,setPatients]=useState<Patient[]>([]),[patientId,setPatientId]=useState("");
  const [catalog,setCatalog]=useState<Item[]>([]),[appointments,setAppointments]=useState<Row[]>([]),[queue,setQueue]=useState<Row[]>([]);
  const [servicePoint,setServicePoint]=useState(points[0]?.id??""),[encounters,setEncounters]=useState<Row[]>([]),[encounterId,setEncounterId]=useState("");
- const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]);
+ const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState('');
  const [report,setReport]=useState<unknown>(null),[reconciliation,setReconciliation]=useState<unknown>(null),[draftNote,setDraftNote]=useState("");
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{
@@ -21,9 +21,9 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
    const results=await Promise.all([
     call<Item[]>(base+"/catalog"),
     call<Row[]>(base+"/appointments?from="+encodeURIComponent(from.toISOString())+"&to="+encodeURIComponent(to.toISOString())),
-    call<Row[]>(base+"/invoices"),call<Row[]>(base+"/follow-ups")
+    call<Row[]>(base+"/invoices"),call<Row[]>(base+"/follow-ups"),call<Row[]>(base+"/schedules")
    ]);
-   setCatalog(results[0]);setAppointments(results[1]);setInvoices(results[2]);setFollowups(results[3]);
+   setCatalog(results[0]);setAppointments(results[1]);setInvoices(results[2]);setFollowups(results[3]);setSchedules(results[4]);
    if(servicePoint)setQueue(await call<Row[]>(base+"/queue/"+servicePoint));
   }catch(e){setError(e instanceof Error?e.message:"Unable to load outpatient worklists.");}
   finally{setBusy(false);}
@@ -60,10 +60,10 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   {tab==="reception"&&<div className="two-column">
    <section className="panel"><h3>Book appointment</h3><form className="stack" onSubmit={e=>run(e,async d=>{
     if(!patientId)throw new Error("Select a patient first.");
-    await call(base+"/appointments",{method:"POST",body:JSON.stringify({patientId:patientId,departmentId:d.get("departmentId"),servicePointId:d.get("servicePointId")||null,startsAt:new Date(String(d.get("startsAt"))).toISOString(),endsAt:new Date(String(d.get("endsAt"))).toISOString(),reason:d.get("reason")})});
+    await call(base+"/appointments",{method:"POST",body:JSON.stringify({patientId:patientId,departmentId:d.get("departmentId"),servicePointId:d.get("servicePointId")||null,scheduleId:d.get("scheduleId")||null,startsAt:new Date(String(d.get("startsAt"))).toISOString(),endsAt:new Date(String(d.get("endsAt"))).toISOString(),reason:d.get("reason")})});
    })}>
     <label>Department<select name="departmentId">{departments.filter(d=>d.status!=="INACTIVE").map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-    <label>Service point<select name="servicePointId"><option value="">Unassigned</option>{points.filter(p=>p.status!=="INACTIVE").map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <label>Service point<select name="servicePointId"><option value="">Unassigned</option>{points.filter(p=>p.status!=="INACTIVE").map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Schedule (optional, validates provider/resource slot)<select name="scheduleId"><option value="">No specific schedule</option>{schedules.map(s=><option key={String(s.id)} value={String(s.id)}>{String(s.resource_key??s.provider_user_id??s.service_point_id??s.department_id)} · weekday {String(s.weekday)} · {String(s.starts_at)}–{String(s.ends_at)}</option>)}</select></label>
     <label>Start<input name="startsAt" type="datetime-local" required/></label><label>End<input name="endsAt" type="datetime-local" required/></label>
     <label>Reason<input name="reason" maxLength={2000}/></label><button className="primary" disabled={!patientId||busy}>Book appointment</button>
    </form></section>
@@ -82,7 +82,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
     <div className="list">{queue.map(q=><article className="list-row" key={q.id}><strong>{String(q.ticket_number)} · {String(q.family_name)}, {String(q.given_name)}</strong><small>{String(q.status)} · {String(q.medical_record_number)}</small>
      {q.status==="WAITING"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"CALLED")}>Call</button>}
      {q.status==="CALLED"&&<button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"IN_SERVICE")}>Start service</button>}
-     {q.status==="IN_SERVICE"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"COMPLETED")}>Complete</button><button className="quiet" onClick={()=>{setPatientId(String(q.patient_id));setTab("triage");}}>Clinical work</button></>}
+     {q.status==="IN_SERVICE"&&<><button className="quiet" onClick={()=>void transition(base+"/queue/"+q.id,"COMPLETED")}>Complete</button><button className="quiet" onClick={()=>{setPatientId(String(q.patient_id));setSelectedTicket(String(q.id));setTab("triage");}}>Clinical work</button></>}
     </article>)}</div>
    </section>
   </div>}
@@ -90,7 +90,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   {tab==="triage"&&<section className="panel"><h3>Triage observations and handoff</h3><p className="lead">Acuity and thresholds are governed by the facility's approved clinical protocol. MedHub records observations and handoffs; it does not independently score or make clinical decisions.</p>
    <form className="stack" onSubmit={e=>run(e,async d=>{
     if(!patientId)throw new Error("Select a patient first.");
-    await call(base+"/triage",{method:"POST",body:JSON.stringify({patientId:patientId,queueTicketId:d.get("queueTicketId")||null,temperatureC:d.get("temperatureC")||null,systolicBp:d.get("systolicBp")||null,diastolicBp:d.get("diastolicBp")||null,pulseBpm:d.get("pulseBpm")||null,respiratoryRate:d.get("respiratoryRate")||null,oxygenSaturation:d.get("oxygenSaturation")||null,weightKg:d.get("weightKg")||null,heightCm:d.get("heightCm")||null,painScore:d.get("painScore")||null,acuityCode:d.get("acuityCode")||null,protocolCode:d.get("protocolCode")||null,protocolVersion:d.get("protocolVersion")||null,escalationReason:d.get("escalationReason")||null,handoffTo:d.get("handoffTo")||null,notes:d.get("notes")||null})});
+    await call(base+"/triage",{method:"POST",body:JSON.stringify({patientId:patientId,queueTicketId:d.get("queueTicketId")||selectedTicket||null,temperatureC:d.get("temperatureC")||null,systolicBp:d.get("systolicBp")||null,diastolicBp:d.get("diastolicBp")||null,pulseBpm:d.get("pulseBpm")||null,respiratoryRate:d.get("respiratoryRate")||null,oxygenSaturation:d.get("oxygenSaturation")||null,weightKg:d.get("weightKg")||null,heightCm:d.get("heightCm")||null,painScore:d.get("painScore")||null,acuityCode:d.get("acuityCode")||null,protocolCode:d.get("protocolCode")||null,protocolVersion:d.get("protocolVersion")||null,escalationReason:d.get("escalationReason")||null,handoffTo:d.get("handoffTo")||null,notes:d.get("notes")||null})});
    })}>
     <label>Queue ticket UUID (optional)<input name="queueTicketId" placeholder="Selected queue ticket UUID"/></label>
     <div className="two-column"><label>Temperature °C<input name="temperatureC" type="number" min="25" max="45" step="0.1"/></label><label>Systolic BP<input name="systolicBp" type="number" min="40" max="300"/></label><label>Diastolic BP<input name="diastolicBp" type="number" min="20" max="200"/></label><label>Pulse / min<input name="pulseBpm" type="number" min="20" max="250"/></label><label>Respiratory rate<input name="respiratoryRate" type="number" min="4" max="80"/></label><label>Oxygen saturation %<input name="oxygenSaturation" type="number" min="0" max="100" step="0.01"/></label><label>Weight kg<input name="weightKg" type="number" min="0.2" max="500" step="0.01"/></label><label>Height cm<input name="heightCm" type="number" min="20" max="260" step="0.01"/></label><label>Pain score 0–10<input name="painScore" type="number" min="0" max="10"/></label><label>Clinician-assigned acuity code<input name="acuityCode"/></label><label>Protocol code<input name="protocolCode"/></label><label>Protocol version<input name="protocolVersion"/></label></div>
@@ -102,7 +102,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   {tab==="encounters"&&<div className="two-column">
    <section className="panel"><h3>Encounter lifecycle</h3><button className="quiet" disabled={!patientId} onClick={()=>void loadEncounters()}>Load patient encounters</button>
     <form className="stack" onSubmit={e=>run(e,async d=>{if(!patientId)throw new Error("Select a patient first.");const x=await call<Row>(base+"/encounters",{method:"POST",body:JSON.stringify({patientId:patientId,queueTicketId:d.get("queueTicketId")||null,encounterType:d.get("encounterType")})});setEncounterId(String(x.id));await loadEncounters();})}>
-     <label>Queue ticket UUID (must be IN_SERVICE)<input name="queueTicketId"/></label><label>Encounter type<select name="encounterType"><option>OUTPATIENT</option><option>EMERGENCY</option><option>FOLLOW_UP</option></select></label><button className="primary" disabled={!patientId}>Open encounter</button>
+     <label>Queue ticket UUID (must be IN_SERVICE)<input name="queueTicketId" defaultValue={selectedTicket}/></label><label>Encounter type<select name="encounterType"><option>OUTPATIENT</option><option>EMERGENCY</option><option>FOLLOW_UP</option></select></label><button className="primary" disabled={!patientId}>Open encounter</button>
     </form>
     <div className="list">{encounters.map(x=><button className="list-row quiet" key={x.id} onClick={()=>setEncounterId(String(x.id))}><strong>{String(x.encounter_number)}</strong><small>{String(x.encounter_type)} · {String(x.status)}</small></button>)}</div>
     {encounterId&&<div className="stack"><p>Selected encounter: {encounterId}</p><button className="quiet" onClick={()=>void transition(base+"/encounters/"+encounterId,"IN_PROGRESS")}>Mark in progress</button>
@@ -118,14 +118,14 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   </div>}
 
   {tab==="orders"&&<div className="two-column">
-   <section className="panel"><h3>Service catalog</h3><div className="list">{catalog.map(s=><div className="list-row" key={s.id}><strong>{s.displayName}</strong><small>{s.serviceCode} · {s.category} · {s.currency} {Number(s.defaultPrice).toLocaleString()} · {s.billingPolicy}</small></div>)}</div>
+   <section className="panel"><h3>Service catalog</h3><div className="list">{catalog.map(s=><div className="list-row" key={s.id}><strong>{s.display_name}</strong><small>{s.service_code} · {s.category} · {s.currency} {Number(s.default_price).toLocaleString()} · {s.billing_policy}</small></div>)}</div>
     <form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/catalog",{method:"POST",body:JSON.stringify({serviceCode:d.get("serviceCode"),displayName:d.get("displayName"),category:d.get("category"),defaultPrice:Number(d.get("defaultPrice")),currency:"RWF",billingPolicy:d.get("billingPolicy"),departmentId:d.get("departmentId")||null,requiresOrder:true})});})}>
      <h4>Add service (catalog.manage)</h4><label>Code<input name="serviceCode" required/></label><label>Name<input name="displayName" required/></label><label>Category<select name="category"><option>CONSULTATION</option><option>PROCEDURE</option><option>LABORATORY</option><option>IMAGING</option><option>OTHER</option></select></label><label>Price RWF<input name="defaultPrice" type="number" min="0" step="0.01" required/></label><label>Billing policy<select name="billingPolicy"><option>PREPAID</option><option>POSTPAID</option></select></label><label>Department<select name="departmentId"><option value="">None</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button className="primary">Add catalog service</button>
     </form>
    </section>
    <section className="panel"><h3>Clinical orders</h3><label>Encounter UUID<input value={encounterId} onChange={e=>setEncounterId(e.target.value)}/></label><button className="quiet" onClick={()=>void loadOrders()} disabled={!encounterId}>Load orders</button>
     <form className="stack" onSubmit={e=>run(e,async d=>{if(!encounterId)throw new Error("Select an encounter.");await call(base+"/encounters/"+encounterId+"/orders",{method:"POST",body:JSON.stringify({serviceId:d.get("serviceId"),priorityCode:d.get("priorityCode"),clinicalIndication:d.get("clinicalIndication")})});await loadOrders();})}>
-     <label>Service<select name="serviceId">{catalog.map(s=><option key={s.id} value={s.id}>{s.displayName}</option>)}</select></label><label>Priority<select name="priorityCode"><option>ROUTINE</option><option>URGENT</option><option>STAT</option></select></label><label>Clinical indication<textarea name="clinicalIndication"/></label><button className="primary" disabled={!encounterId||!catalog.length}>Request order</button>
+     <label>Service<select name="serviceId">{catalog.map(s=><option key={s.id} value={s.id}>{s.display_name}</option>)}</select></label><label>Priority<select name="priorityCode"><option>ROUTINE</option><option>URGENT</option><option>STAT</option></select></label><label>Clinical indication<textarea name="clinicalIndication"/></label><button className="primary" disabled={!encounterId||!catalog.length}>Request order</button>
     </form>
     <div className="list">{orders.map(o=><article className="list-row" key={o.id}><strong>{String(o.display_name)} · {String(o.order_number)}</strong><small>{o.status}</small>
      {o.status==="REQUESTED"&&<button className="quiet" onClick={()=>void transition(base+"/orders/"+o.id,"AUTHORIZED")}>Authorize</button>}
@@ -140,7 +140,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
     <label>Default policy<select name="defaultPolicy"><option>PREPAID</option><option>POSTPAID</option></select></label><label><input name="allowPostpaidOverride" type="checkbox"/> Allow authorized overrides</label><label><input name="requirePaymentBeforeService" type="checkbox" defaultChecked/> Require full payment before prepaid service</label><button className="primary">Save policy</button>
    </form>
    <h3>Create invoice</h3><form className="stack" onSubmit={e=>run(e,async d=>{if(!patientId)throw new Error("Select a patient.");const inv=await call<Row>(base+"/invoices",{method:"POST",body:JSON.stringify({patientId:patientId,encounterId:encounterId||null,billingPolicy:d.get("billingPolicy")||null,lines:[{serviceId:d.get("serviceId"),quantity:Number(d.get("quantity")||1)}]})});await call(base+"/invoices/"+inv.id+"/issue",{method:"POST"});})}>
-    <label>Service<select name="serviceId">{catalog.map(s=><option key={s.id} value={s.id}>{s.displayName} · {s.defaultPrice} {s.currency}</option>)}</select></label><label>Quantity<input name="quantity" type="number" min="0.001" step="0.001" defaultValue="1"/></label><label>Policy override<select name="billingPolicy"><option value="">Configured policy</option><option>PREPAID</option><option>POSTPAID</option></select></label><button className="primary" disabled={!patientId||!catalog.length}>Create and issue invoice</button>
+    <label>Service<select name="serviceId">{catalog.map(s=><option key={s.id} value={s.id}>{s.displayName} · {s.default_price} {s.currency}</option>)}</select></label><label>Quantity<input name="quantity" type="number" min="0.001" step="0.001" defaultValue="1"/></label><label>Policy override<select name="billingPolicy"><option value="">Configured policy</option><option>PREPAID</option><option>POSTPAID</option></select></label><button className="primary" disabled={!patientId||!catalog.length}>Create and issue invoice</button>
    </form></section>
    <section className="panel"><h3>Invoices and manual payments</h3><div className="list">{invoices.map(i=><article className="list-row" key={i.id}><strong>{String(i.invoice_number)} · {String(i.status)}</strong><small>{String(i.billing_policy)} · {String(i.currency)} {Number(i.total).toLocaleString()} · paid {Number(i.amount_paid).toLocaleString()}</small>
     {["ISSUED","PARTIALLY_PAID"].includes(String(i.status))&&<form className="stack" onSubmit={e=>run(e,async d=>{const pay=await call<Row>(base+"/invoices/"+i.id+"/payments",{method:"POST",body:JSON.stringify({amount:Number(d.get("amount")),currency:i.currency,method:d.get("method"),externalReference:d.get("reference")||null,idempotencyKey:crypto.randomUUID()})});setMessage("Payment "+pay.paymentNumber+" captured. Receipt "+pay.receiptNumber);})}>
