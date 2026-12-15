@@ -38,6 +38,10 @@ class OutpatientRoleTemplateIntegrationTest {
                   insert into tenant_roles(tenant_id,role_key,display_name,description,scope,is_system_template,is_active)
                   values(?,'ORGANIZATION_OWNER','Organization Owner','Tenant owner','ORGANIZATION',true,true)
                   """,tenant);
+                jdbc.update("""
+                  insert into tenant_roles(tenant_id,role_key,display_name,description,scope,is_system_template,is_active)
+                  values(?,'FACILITY_ADMIN','Facility Administrator','Facility administrator','FACILITY',true,true)
+                  """,tenant);
             });
 
             Set<String> roles=tx.execute(status->jdbc.queryForList("""
