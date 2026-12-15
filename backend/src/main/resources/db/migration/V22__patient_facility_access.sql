@@ -22,6 +22,35 @@ INSERT INTO patient_facility_access(tenant_id,facility_id,patient_id,granted_by,
 SELECT tenant_id,facility_id,id,created_by,'REGISTRATION' FROM patient_records
 ON CONFLICT DO NOTHING;
 
+-- PostgreSQL truncates generated long FK names at NAMEDATALEN. Discover and
+-- drop only constraints that reference patient_records on these patient tables.
+DO $
+DECLARE item RECORD;
+BEGIN
+  FOR item IN
+    SELECT conrelid::regclass AS table_name, conname
+      FROM pg_constraint
+     WHERE contype='f'
+       AND confrelid='public.patient_records'::regclass
+       AND conrelid IN (
+         'public.patient_records'::regclass,
+         'public.patient_identifiers'::regclass,
+         'public.patient_relationships'::regclass,
+         'public.patient_consents'::regclass,
+         'public.patient_duplicate_reviews'::regclass,
+         'public.patient_merge_history'::regclass,
+         'public.appointments'::regclass,
+         'public.queue_tickets'::regclass,
+         'public.triage_observations'::regclass,
+         'public.encounters'::regclass,
+         'public.invoices'::regclass,
+         'public.follow_up_tasks'::regclass
+       )
+  LOOP
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', item.table_name, item.conname);
+  END LOOP;
+END $;
+
 -- Replace origin-facility-only patient references with tenant identity plus an
 -- explicit active facility-access relationship.
 ALTER TABLE patient_records DROP CONSTRAINT patient_records_tenant_id_facility_id_merged_into_patient_id_fkey;
