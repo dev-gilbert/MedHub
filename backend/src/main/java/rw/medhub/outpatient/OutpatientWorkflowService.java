@@ -364,8 +364,8 @@ public class OutpatientWorkflowService {
         requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
         String current=String.valueOf(row.get("status"));
         if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Invalid appointment transition "+current+" -> "+target);
-        if(Set.of("CANCELLED","NO_SHOW").contains(target)&&!StringUtils.hasText(in.reason()))
-            throw new IllegalArgumentException("A reason is required for cancellation or no-show");
+        if(Set.of("CANCELLED","NO_SHOW").contains(target)&&(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5))
+            throw new IllegalArgumentException("A specific reason of at least five characters is required for cancellation or no-show");
         if(target.equals("CHECKED_IN")&&row.get("service_point_id")==null) throw new IllegalStateException("Assign a service point before check-in");
         int changed=jdbc.update("""
             update appointments set status=?,cancellation_reason=?,checked_in_at=
@@ -423,8 +423,8 @@ public class OutpatientWorkflowService {
     public void transitionQueue(UUID facilityId, UUID ticketId, QueueTransition in) {
         require(facilityId,"queue.manage");
         String target=oneOf(in.status(),"CALLED","WAITING","IN_SERVICE","COMPLETED","CANCELLED","LEFT");
-        if(Set.of("CANCELLED","LEFT").contains(target)&&!StringUtils.hasText(in.reason()))
-            throw new IllegalArgumentException("A reason is required when cancelling a queue ticket or marking the patient left");
+        if(Set.of("CANCELLED","LEFT").contains(target)&&(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5))
+            throw new IllegalArgumentException("A specific reason of at least five characters is required for queue cancellation or patient-left status");
         UUID tenant=tenant();
         Map<String,Object> row=lockRow("queue_tickets",facilityId,ticketId);
         requirePatientAccess(facilityId,(UUID)row.get("patient_id"));
@@ -553,8 +553,20 @@ public class OutpatientWorkflowService {
             throw new IllegalArgumentException("Systolic pressure must exceed diastolic pressure");
         boolean escalated=StringUtils.hasText(in.escalationReason());
         if(escalated) require(facilityId,"triage.escalate");
+        if(escalated&&(!StringUtils.hasText(in.escalationReason())||in.escalationReason().trim().length()<5))
+            throw new IllegalArgumentException("A specific triage escalation reason is required");
         if(escalated&&in.handoffTo()==null) throw new IllegalArgumentException("A handoff recipient is required when escalating triage");
         if(!escalated&&in.handoffTo()!=null) throw new IllegalArgumentException("A handoff recipient requires an escalation reason");
+        if(in.handoffTo()!=null) {
+            UUID actorId=actor();
+            if(actorId.equals(in.handoffTo())) throw new IllegalArgumentException("Triage handoff must be assigned to another active facility member");
+            Boolean member=jdbc.queryForObject("""
+              select exists(select 1 from facility_memberships fm join tenant_memberships tm
+                on tm.tenant_id=fm.tenant_id and tm.id=fm.membership_id
+               where fm.tenant_id=? and fm.facility_id=? and tm.user_id=? and tm.membership_status='ACTIVE')
+              """,Boolean.class,tenant(),facilityId,in.handoffTo());
+            if(!Boolean.TRUE.equals(member)) throw new IllegalArgumentException("Triage handoff recipient must be an active member of this facility");
+        }
         requirePatientAccess(facilityId,in.patientId());
         if(!StringUtils.hasText(in.protocolCode())||!StringUtils.hasText(in.protocolVersion())||!StringUtils.hasText(in.acuityCode()))
             throw new IllegalArgumentException("A clinician-assigned acuity and an approved facility triage protocol are required");
