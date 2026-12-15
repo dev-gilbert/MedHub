@@ -1,5 +1,6 @@
 package rw.medhub.platform.invitation;
 
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -115,7 +116,7 @@ public class InvitationService {
                 ) values (?, ?, ?, ?, ?, ?, ?)
                 returning id
                 """, UUID.class, tenantId, normalizedEmail, tokenHash, inviterMembershipId,
-                roleId, facilityId, expiresAt);
+                roleId, facilityId, Timestamp.from(expiresAt));
 
         deliveryOutbox.enqueue(tenantId, invitationId, normalizedEmail, token);
 
