@@ -13,7 +13,7 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
  const [servicePoint,setServicePoint]=useState(points[0]?.id??""),[encounters,setEncounters]=useState<Row[]>([]),[encounterId,setEncounterId]=useState("");
  const [orders,setOrders]=useState<Row[]>([]),[invoices,setInvoices]=useState<Row[]>([]),[followups,setFollowups]=useState<Row[]>([]),[schedules,setSchedules]=useState<Row[]>([]),[selectedTicket,setSelectedTicket]=useState(''),[policy,setPolicy]=useState<Row|null>(null);
  const [report,setReport]=useState<unknown>(null),[reconciliation,setReconciliation]=useState<unknown>(null),[draftNote,setDraftNote]=useState("");
- const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt], [availableSlots,setAvailableSlots]=useState<Row[]>([])=useState<Row|null>(null);
+ const [triageRows,setTriageRows]=useState<Row[]>([]),[notes,setNotes]=useState<Row[]>([]),[diagnoses,setDiagnoses]=useState<Row[]>([]),[invoicePayments,setInvoicePayments]=useState<Row[]>([]),[selectedInvoiceId,setSelectedInvoiceId]=useState(''),[receipt,setReceipt]=useState<Row|null>(null),[availableSlots,setAvailableSlots]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{
   setBusy(true);setError("");
