@@ -852,7 +852,8 @@ public class OutpatientWorkflowService {
         require(facilityId,"billing.read");
         return jdbc.queryForList("""
           select p.id,p.payment_number,p.amount,p.currency,p.method,p.status,p.external_reference,
-            p.received_at,r.receipt_number
+            p.received_at,r.receipt_number,
+            coalesce((select sum(pr.amount) from payment_refunds pr where pr.tenant_id=p.tenant_id and pr.payment_id=p.id),0) as refunded_amount
            from payments p left join payment_receipts r
              on r.tenant_id=p.tenant_id and r.facility_id=p.facility_id and r.payment_id=p.id
           where p.tenant_id=? and p.facility_id=? and p.invoice_id=?
@@ -883,7 +884,7 @@ public class OutpatientWorkflowService {
               old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
         }
         Map<String,Object> payment=jdbc.queryForMap("""
-          select id,invoice_id,amount,currency,status from payments
+          select id,invoice_id,payment_number,amount,currency,status from payments
            where tenant_id=? and facility_id=? and id=? for update
           """,tenant,facilityId,paymentId);
         if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only a posted payment can be refunded");
