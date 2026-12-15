@@ -41,19 +41,19 @@ Customer/data processing agreements; approved hosting/data location; tenant setu
 
 ## Phase 1 engineering status (15 December 2026)
 
-Implemented on `phase-1/platform-foundation` and covered by the current draft PR:
+The Phase 1 implementation is maintained on `phase-1/platform-foundation`. The code-level foundation now includes repository conventions and CI, Java/React scaffolding, PostgreSQL/Flyway, restricted database roles, forced RLS, tenant membership verification, Keycloak OIDC/PKCE with local TOTP enrollment policy, organization onboarding, scoped RBAC, append-only audit, invitation outbox/worker operations, structured logs, Prometheus metrics and production deployment templates.
 
-- Platform scaffolding, PostgreSQL/Flyway, CI and local development.
-- Tenant membership verification, transaction-local RLS, separate API/migrator/worker roles.
-- Database-backed organization/facility authorization and append-only audit.
-- Secure invitation acceptance, encrypted transactional delivery outbox, isolated worker, retries and operational dead-letter controls.
-- Verified-identity organization onboarding, first facility, organization owner, default department/service point, facility administrator role template and scoped organization administration APIs.
+The full item-by-item status uses explicit checked/unchecked markers in [Phase 1 platform foundation checklist](PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md). Do not use this summary instead of the detailed checklist.
 
-Current Phase 1 exit gaps:
-- Configure a real OIDC provider and frontend browser client; frontend remains a shell.
-- Implement a real invitation email/SMS sender and provider-specific idempotency; delivery stays disabled.
-- Add platform-level abuse/rate limiting for public onboarding and production ingress controls.
-- Add organization/facility profile editing and a user-facing administration workspace.
-- Complete production deployment/secrets/monitoring, independent security review and operational recovery drills.
+Automated PostgreSQL integration tests cover organization onboarding, rejection of unverified email, tenantless/cross-tenant row isolation, facility-scoped authorization, invitation security and membership-owner safeguards. CI also validates Keycloak PKCE/TOTP settings, production Compose syntax, backend/frontend builds and container images.
 
-Do not treat Phase 1 as production-ready or load real patient data. The next product slice is the outpatient MVP, but complete the Phase 1 exit gaps and obtain facility stakeholder review before clinical workflows.
+### Remaining Phase 1 exit gates
+
+- Complete a fresh Keycloak realm import and real browser login, TOTP enrollment, token refresh/logout and organization-onboarding smoke test.
+- Provision production Keycloak with HTTPS, exact redirect URIs, enforced MFA, brute-force controls and restricted administrators.
+- Inject production database, encryption, HMAC and identity secrets through a managed secret store.
+- Provision the production database, ingress/TLS/WAF/trusted-proxy policy, worker supervision, backups and recovery drills.
+- Configure production Prometheus alerting, centralized logs, trace export and on-call ownership.
+- Obtain independent security, privacy/legal and hosting approval.
+
+The automated tenant-onboarding and negative-isolation exit tests are implemented. The full Phase 1 release remains open until the real Keycloak smoke test and external release gates are signed off. Do not process live patient data.
