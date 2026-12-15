@@ -146,7 +146,17 @@ export default function OutpatientWorkspace({facilityId,departments,points,call}
   </div>}
 
   {tab==="orders"&&<div className="two-column">
-   <section className="panel"><h3>Service catalog</h3><div className="list">{catalog.map(s=><div className="list-row" key={s.id}><strong>{s.display_name}</strong><small>{s.service_code} · {s.category} · {s.currency} {Number(s.default_price).toLocaleString()} · {s.billing_policy}</small></div>)}</div>
+   <section className="panel"><h3>Service catalog</h3><div className="list">{catalog.map(s=><article className="list-row" key={s.id}><strong>{s.display_name}</strong><small>{s.service_code} · {s.category} · {s.currency} {Number(s.default_price).toLocaleString()} · {s.billing_policy} · {s.is_active?"ACTIVE":"INACTIVE"}</small>
+     <button className="quiet" onClick={async()=>{try{await call(base+"/catalog/"+s.id+"/status",{method:"PATCH",body:JSON.stringify({status:s.is_active?"INACTIVE":"ACTIVE"})});await load();}catch(e){setError(String(e));}}}>{s.is_active?"Deactivate":"Activate"}</button>
+     <details><summary>Edit tariff/service</summary><form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/catalog/"+s.id,{method:"PATCH",body:JSON.stringify({serviceCode:d.get("serviceCode"),displayName:d.get("displayName"),category:d.get("category"),defaultPrice:Number(d.get("defaultPrice")),currency:s.currency,billingPolicy:d.get("billingPolicy"),departmentId:d.get("departmentId")||null,requiresOrder:true})});})}>
+      <label>Code<input name="serviceCode" defaultValue={s.service_code} required/></label><label>Name<input name="displayName" defaultValue={s.display_name} required/></label>
+      <label>Category<select name="category" defaultValue={s.category}><option>CONSULTATION</option><option>PROCEDURE</option><option>LABORATORY</option><option>IMAGING</option><option>OTHER</option></select></label>
+      <label>Price<input name="defaultPrice" type="number" min="0" step="0.01" defaultValue={Number(s.default_price)} required/></label>
+      <label>Billing policy<select name="billingPolicy" defaultValue={s.billing_policy}><option>PREPAID</option><option>POSTPAID</option></select></label>
+      <label>Department<select name="departmentId"><option value="">None</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <button className="primary">Save service</button>
+     </form></details>
+    </article>)}</div>
     <form className="stack" onSubmit={e=>run(e,async d=>{await call(base+"/catalog",{method:"POST",body:JSON.stringify({serviceCode:d.get("serviceCode"),displayName:d.get("displayName"),category:d.get("category"),defaultPrice:Number(d.get("defaultPrice")),currency:"RWF",billingPolicy:d.get("billingPolicy"),departmentId:d.get("departmentId")||null,requiresOrder:true})});})}>
      <h4>Add service (catalog.manage)</h4><label>Code<input name="serviceCode" required/></label><label>Name<input name="displayName" required/></label><label>Category<select name="category"><option>CONSULTATION</option><option>PROCEDURE</option><option>LABORATORY</option><option>IMAGING</option><option>OTHER</option></select></label><label>Price RWF<input name="defaultPrice" type="number" min="0" step="0.01" required/></label><label>Billing policy<select name="billingPolicy"><option>PREPAID</option><option>POSTPAID</option></select></label><label>Department<select name="departmentId"><option value="">None</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button className="primary">Add catalog service</button>
     </form>
