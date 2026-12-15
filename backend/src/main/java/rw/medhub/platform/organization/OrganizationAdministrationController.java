@@ -23,7 +23,7 @@ public class OrganizationAdministrationController {
     }
 
     @GetMapping
-    public OrganizationAdministrationService.OrganizationProfile profile() { return admin.profile(); }
+    public OrganizationAdministrationService.OrganizationProfile profile(@RequestParam(required=false) UUID facilityId) { return admin.profile(facilityId); }
 
     @GetMapping("/facilities")
     public List<OrganizationAdministrationService.Facility> facilities() { return admin.facilities(); }
