@@ -1,0 +1,979 @@
+package rw.medhub.outpatient;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.*;
+import java.util.*;
+import rw.medhub.platform.audit.AuditEventService;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/**
+ * Transactional use cases for the outpatient MVP. Every public operation
+ * authorizes its facility scope before accessing tenant data. Clinical and
+ * financial lifecycles are deliberately independent.
+ */
+@Service
+public class OutpatientWorkflowService {
+    private final JdbcTemplate jdbc;
+    private final MedHubAuthorization authorization;
+    private final AuditEventService audit;
+
+    public OutpatientWorkflowService(JdbcTemplate jdbc, MedHubAuthorization authorization, AuditEventService audit) {
+        this.jdbc = jdbc;
+        this.authorization = authorization;
+        this.audit = audit;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> catalog(UUID facilityId) {
+        require(facilityId,"catalog.read");
+        return jdbc.queryForList("""
+            select id,department_id,service_code,display_name,description,category,default_price,
+                   currency,billing_policy,requires_order,is_active,effective_from,effective_until
+              from service_catalog where tenant_id=? and facility_id=? order by display_name
+            """,tenant(),facilityId);
+    }
+
+    @Transactional
+    public UUID saveCatalogItem(UUID facilityId, CatalogInput in) {
+        require(facilityId,"catalog.manage");
+        if(!StringUtils.hasText(in.serviceCode()) || !StringUtils.hasText(in.displayName()))
+            throw new IllegalArgumentException("Service code and display name are required");
+        if(in.defaultPrice()==null || in.defaultPrice().signum()<0) throw new IllegalArgumentException("Service price cannot be negative");
+        String policy=oneOf(in.billingPolicy(),"PREPAID","POSTPAID");
+        String category=oneOf(in.category(),"CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER");
+        UUID tenant=tenant(), actor=actor();
+        UUID id=jdbc.queryForObject("""
+            insert into service_catalog(tenant_id,facility_id,department_id,service_code,display_name,
+              description,category,default_price,currency,billing_policy,requires_order,is_active,effective_from)
+            values(?,?,?,?,?,?,?,?,?,?,?,true,current_date) returning id
+            """,UUID.class,tenant,facilityId,in.departmentId(),in.serviceCode().trim().toUpperCase(Locale.ROOT),
+            in.displayName().trim(),clean(in.description()),category,in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
+            currency(in.currency()),policy,in.requiresOrder());
+        audit.record("catalog.item.created","service_catalog",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("service_code",in.serviceCode().trim().toUpperCase(Locale.ROOT)));
+        return id;
+    }
+
+    @Transactional
+    public void updateCatalogItem(UUID facilityId, UUID serviceId, CatalogInput in) {
+        require(facilityId,"catalog.manage");
+        if(in.defaultPrice()==null || in.defaultPrice().signum()<0) throw new IllegalArgumentException("Service price cannot be negative");
+        int changed=jdbc.update("""
+            update service_catalog set department_id=?,display_name=?,description=?,category=?,
+              default_price=?,currency=?,billing_policy=?,requires_order=?,updated_at=now()
+             where tenant_id=? and facility_id=? and id=? and is_active=true
+            """,in.departmentId(),in.displayName().trim(),clean(in.description()),oneOf(in.category(),
+            "CONSULTATION","PROCEDURE","LABORATORY","IMAGING","OTHER"),in.defaultPrice().setScale(2,RoundingMode.HALF_UP),
+            currency(in.currency()),oneOf(in.billingPolicy(),"PREPAID","POSTPAID"),in.requiresOrder(),tenant(),facilityId,serviceId);
+        if(changed!=1) throw new IllegalArgumentException("Active service catalog item was not found");
+        audit.record("catalog.item.updated","service_catalog",serviceId.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of());
+    }
+
+    @Transactional
+    public void setBillingPolicy(UUID facilityId, BillingPolicyInput in) {
+        require(facilityId,"billing.policy.manage");
+        String policy=oneOf(in.defaultPolicy(),"PREPAID","POSTPAID");
+        UUID actor=actor(),tenant=tenant();
+        jdbc.update("""
+            insert into facility_billing_policies(tenant_id,facility_id,default_policy,
+              allow_postpaid_override,require_payment_before_service,currency,updated_by)
+            values(?,?,?,?,?,?,?)
+            on conflict(tenant_id,facility_id) do update set
+              default_policy=excluded.default_policy,
+              allow_postpaid_override=excluded.allow_postpaid_override,
+              require_payment_before_service=excluded.require_payment_before_service,
+              currency=excluded.currency,updated_by=excluded.updated_by,updated_at=now()
+            """,tenant,facilityId,policy,in.allowPostpaidOverride(),in.requirePaymentBeforeService(),
+            currency(in.currency()),actor);
+        audit.record("billing.policy.updated","facility_billing_policy",facilityId.toString(),
+            AuditEventService.Outcome.SUCCESS,null,null,facilityId,
+            Map.of("default_policy",policy,"allow_postpaid_override",in.allowPostpaidOverride(),
+                   "require_payment_before_service",in.requirePaymentBeforeService()));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String,Object> billingPolicy(UUID facilityId) {
+        require(facilityId,"billing.read");
+        List<Map<String,Object>> rows=jdbc.queryForList("""
+            select default_policy,allow_postpaid_override,require_payment_before_service,currency
+              from facility_billing_policies where tenant_id=? and facility_id=?
+            """,tenant(),facilityId);
+        if(rows.isEmpty()) return Map.of("defaultPolicy","PREPAID","allowPostpaidOverride",false,
+            "requirePaymentBeforeService",true,"currency","RWF");
+        return rows.get(0);
+    }
+
+    @Transactional
+    public UUID createSchedule(UUID facilityId, ScheduleInput in) {
+        require(facilityId,"schedule.manage");
+        if(in.weekday()<0||in.weekday()>6||in.slotMinutes()<5||in.slotMinutes()>480||
+           in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
+           in.effectiveFrom()==null||(in.effectiveUntil()!=null&&in.effectiveUntil().isBefore(in.effectiveFrom())))
+            throw new IllegalArgumentException("Invalid provider/resource schedule");
+        UUID id=jdbc.queryForObject("""
+            insert into provider_schedules(tenant_id,facility_id,department_id,service_point_id,
+              provider_user_id,resource_key,weekday,starts_at,ends_at,slot_minutes,effective_from,
+              effective_until,timezone)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,tenant(),facilityId,in.departmentId(),in.servicePointId(),in.providerUserId(),
+            clean(in.resourceKey()),in.weekday(),in.startsAt(),in.endsAt(),in.slotMinutes(),in.effectiveFrom(),
+            in.effectiveUntil(),StringUtils.hasText(in.timezone())?in.timezone():"Africa/Kigali");
+        audit.record("schedule.created","provider_schedule",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("weekday",in.weekday(),"slot_minutes",in.slotMinutes()));
+        return id;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> schedules(UUID facilityId) {
+        require(facilityId,"appointment.read");
+        return jdbc.queryForList("""
+            select id,department_id,service_point_id,provider_user_id,resource_key,weekday,
+              starts_at,ends_at,slot_minutes,effective_from,effective_until,timezone,is_active
+              from provider_schedules where tenant_id=? and facility_id=? and is_active order by weekday,starts_at
+            """,tenant(),facilityId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> appointments(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
+        require(facilityId,"appointment.read");
+        range(from,to);
+        return jdbc.queryForList("""
+            select a.id,a.appointment_number,a.patient_id,a.department_id,a.service_point_id,
+              a.provider_user_id,a.schedule_id,a.appointment_type,a.status,a.starts_at,a.ends_at,
+              a.reason,a.cancellation_reason,p.medical_record_number,p.given_name,p.family_name
+             from appointments a join patient_records p
+               on p.tenant_id=a.tenant_id and p.id=a.patient_id
+            where a.tenant_id=? and a.facility_id=? and a.starts_at < ? and a.ends_at > ?
+            order by a.starts_at limit 500
+            """,tenant(),facilityId,to,from);
+    }
+
+    @Transactional
+    public UUID bookAppointment(UUID facilityId, AppointmentInput in) {
+        require(facilityId,"appointment.manage");
+        validateAppointment(facilityId,in);
+        UUID tenant=tenant(),actor=actor();
+        String number=nextNumber(facilityId,"APPT");
+        UUID id=jdbc.queryForObject("""
+            insert into appointments(tenant_id,facility_id,patient_id,department_id,service_point_id,
+              provider_user_id,schedule_id,appointment_number,appointment_type,status,starts_at,ends_at,reason,created_by)
+            values(?,?,?,?,?,?,?,?,'BOOKED','BOOKED',?,?,?,?) returning id
+            """,UUID.class,tenant,facilityId,in.patientId(),in.departmentId(),in.servicePointId(),
+            in.providerUserId(),in.scheduleId(),number,in.startsAt(),in.endsAt(),clean(in.reason()),actor);
+        audit.record("appointment.booked","appointment",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("appointment_number",number));
+        return id;
+    }
+
+    @Transactional
+    public CheckInResult createWalkIn(UUID facilityId, WalkInInput in) {
+        require(facilityId,"appointment.manage");
+        requirePatientAccess(facilityId,in.patientId());
+        activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
+        OffsetDateTime now=OffsetDateTime.now();
+        UUID tenant=tenant(),actor=actor();
+        String number=nextNumber(facilityId,"APPT");
+        UUID appointment=jdbc.queryForObject("""
+            insert into appointments(tenant_id,facility_id,patient_id,department_id,service_point_id,
+              appointment_number,appointment_type,status,starts_at,ends_at,reason,created_by,checked_in_at)
+            values(?,?,?,?,?,?,'WALK_IN','CHECKED_IN',?,?,?, ?,now()) returning id
+            """,UUID.class,tenant,facilityId,in.patientId(),in.departmentId(),in.servicePointId(),
+            number,now,now.plusMinutes(15),clean(in.reason()),actor);
+        UUID ticket=createQueueTicket(facilityId,appointment,in.patientId(),in.servicePointId(),actor,"ROUTINE");
+        audit.record("walk_in.registered","appointment",appointment.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("appointment_number",number));
+        return new CheckInResult(appointment,ticket,number);
+    }
+
+    @Transactional
+    public CheckInResult transitionAppointment(UUID facilityId, UUID appointmentId, AppointmentTransition in) {
+        require(facilityId,"appointment.manage");
+        String target=oneOf(in.status(),"CONFIRMED","CHECKED_IN","CANCELLED","NO_SHOW","IN_SERVICE","COMPLETED");
+        UUID tenant=tenant();
+        Map<String,Object> row=lockRow("appointments",facilityId,appointmentId);
+        String current=String.valueOf(row.get("status"));
+        if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Invalid appointment transition "+current+" -> "+target);
+        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Cancellation reason is required");
+        if(target.equals("CHECKED_IN")&&row.get("service_point_id")==null) throw new IllegalStateException("Assign a service point before check-in");
+        int changed=jdbc.update("""
+            update appointments set status=?,cancellation_reason=?,checked_in_at=
+              case when ?='CHECKED_IN' then now() else checked_in_at end,updated_at=now()
+             where tenant_id=? and facility_id=? and id=? and status=?
+            """,target,target.equals("CANCELLED")?in.reason():row.get("cancellation_reason"),
+            target,tenant,facilityId,appointmentId,current);
+        if(changed!=1) throw new IllegalStateException("Appointment changed concurrently; refresh and retry");
+        UUID ticket=null;
+        if(target.equals("CHECKED_IN")) ticket=createQueueTicket(facilityId,appointmentId,
+            (UUID)row.get("patient_id"),(UUID)row.get("service_point_id"),actor(),"ROUTINE");
+        audit.record("appointment."+target.toLowerCase(Locale.ROOT),"appointment",appointmentId.toString(),
+            AuditEventService.Outcome.SUCCESS,target.equals("CANCELLED")?"CANCELLATION_REASON":null,null,
+            facilityId,Map.of("from",current,"to",target));
+        return new CheckInResult(appointmentId,ticket,String.valueOf(row.get("appointment_number")));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> queue(UUID facilityId, UUID servicePointId) {
+        require(facilityId,"appointment.read");
+        return jdbc.queryForList("""
+            select q.id,q.ticket_number,q.status,q.priority_code,q.arrived_at,q.called_at,
+              q.service_started_at,q.completed_at,q.appointment_id,q.patient_id,
+              p.medical_record_number,p.given_name,p.family_name
+             from queue_tickets q join patient_records p
+               on p.tenant_id=q.tenant_id and p.id=q.patient_id
+            where q.tenant_id=? and q.facility_id=? and q.service_point_id=?
+              and q.status in ('WAITING','CALLED','IN_SERVICE')
+            order by case q.priority_code when 'URGENT' then 0 when 'HIGH' then 1 else 2 end,q.arrived_at
+            """,tenant(),facilityId,servicePointId);
+    }
+
+    @Transactional
+    public void transitionQueue(UUID facilityId, UUID ticketId, QueueTransition in) {
+        require(facilityId,"queue.manage");
+        String target=oneOf(in.status(),"CALLED","WAITING","IN_SERVICE","COMPLETED","CANCELLED","LEFT");
+        UUID tenant=tenant();
+        Map<String,Object> row=lockRow("queue_tickets",facilityId,ticketId);
+        String current=String.valueOf(row.get("status"));
+        if(!queueTransitionAllowed(current,target)) throw new IllegalStateException("Invalid queue transition "+current+" -> "+target);
+        int changed=jdbc.update("""
+            update queue_tickets set status=?,called_at=case when ?='CALLED' then now() else called_at end,
+              service_started_at=case when ?='IN_SERVICE' then now() else service_started_at end,
+              completed_at=case when ? in ('COMPLETED','CANCELLED','LEFT') then now() else completed_at end
+             where tenant_id=? and facility_id=? and id=? and status=?
+            """,target,target,target,target,tenant,facilityId,ticketId,current);
+        if(changed!=1) throw new IllegalStateException("Queue ticket changed concurrently");
+        UUID appointment=(UUID)row.get("appointment_id");
+        if(appointment!=null&&target.equals("IN_SERVICE")) updateAppointmentFromQueue(facilityId,appointment,"IN_SERVICE");
+        if(appointment!=null&&target.equals("COMPLETED")) updateAppointmentFromQueue(facilityId,appointment,"COMPLETED");
+        audit.record("queue."+target.toLowerCase(Locale.ROOT),"queue_ticket",ticketId.toString(),
+            AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("from",current,"to",target));
+    }
+
+    @Transactional
+    public UUID recordTriage(UUID facilityId, TriageInput in) {
+        require(facilityId,"triage.record");
+        requirePatientAccess(facilityId,in.patientId());
+        if(in.systolicBp()!=null&&in.diastolicBp()!=null&&in.systolicBp()<=in.diastolicBp())
+            throw new IllegalArgumentException("Systolic pressure must exceed diastolic pressure");
+        boolean escalated=StringUtils.hasText(in.escalationReason());
+        if(escalated) require(facilityId,"triage.escalate");
+        if(in.queueTicketId()!=null) {
+            String status=jdbc.queryForObject("select status from queue_tickets where tenant_id=? and facility_id=? and id=?",
+                String.class,tenant(),facilityId,in.queueTicketId());
+            if(!Set.of("WAITING","CALLED","IN_SERVICE").contains(status)) throw new IllegalStateException("Triage requires an active queue ticket");
+        }
+        if(in.handoffTo()!=null) {
+            Boolean member=jdbc.queryForObject("""
+              select exists(select 1 from facility_memberships fm join tenant_memberships tm
+                on tm.tenant_id=fm.tenant_id and tm.id=fm.membership_id
+                where fm.tenant_id=? and fm.facility_id=? and tm.user_id=? and tm.membership_status='ACTIVE')
+              """,Boolean.class,tenant(),facilityId,in.handoffTo());
+            if(!Boolean.TRUE.equals(member)) throw new IllegalArgumentException("Handoff recipient is not an active member of this facility");
+        }
+        UUID id=jdbc.queryForObject("""
+            insert into triage_observations(tenant_id,facility_id,patient_id,appointment_id,queue_ticket_id,
+              recorded_by,temperature_c,systolic_bp,diastolic_bp,pulse_bpm,respiratory_rate,
+              oxygen_saturation,weight_kg,height_cm,pain_score,acuity_code,protocol_code,
+              protocol_version,escalation_reason,handoff_to,notes)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,tenant(),facilityId,in.patientId(),in.appointmentId(),in.queueTicketId(),actor(),
+            in.temperatureC(),in.systolicBp(),in.diastolicBp(),in.pulseBpm(),in.respiratoryRate(),
+            in.oxygenSaturation(),in.weightKg(),in.heightCm(),in.painScore(),clean(in.acuityCode()),
+            clean(in.protocolCode()),clean(in.protocolVersion()),clean(in.escalationReason()),in.handoffTo(),clean(in.notes()));
+        audit.record(escalated?"triage.escalated":"triage.observation.recorded","triage_observation",id.toString(),
+            AuditEventService.Outcome.SUCCESS,escalated?"CLINICIAN_REVIEW_REQUIRED":null,null,facilityId,
+            Map.of("handoff_requested",in.handoffTo()!=null));
+        return id;
+    }
+
+    @Transactional
+    public UUID openEncounter(UUID facilityId, EncounterInput in) {
+        require(facilityId,"encounter.create");
+        requirePatientAccess(facilityId,in.patientId());
+        if(in.queueTicketId()!=null) {
+            Map<String,Object> q=lockRow("queue_tickets",facilityId,in.queueTicketId());
+            if(!Objects.equals(q.get("patient_id"),in.patientId())||!"IN_SERVICE".equals(q.get("status")))
+                throw new IllegalStateException("Encounter requires this patient's queue ticket to be in service");
+        }
+        if(in.appointmentId()!=null) {
+            Map<String,Object> a=lockRow("appointments",facilityId,in.appointmentId());
+            if(!Objects.equals(a.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Appointment belongs to another patient");
+        }
+        if(in.queueTicketId()!=null&&Boolean.TRUE.equals(jdbc.queryForObject("""
+          select exists(select 1 from encounters where tenant_id=? and facility_id=? and queue_ticket_id=?
+            and status in ('OPEN','IN_PROGRESS'))
+          """,Boolean.class,tenant(),facilityId,in.queueTicketId())))
+            throw new IllegalStateException("An active encounter already exists for this queue ticket");
+        String type=oneOf(in.encounterType(),"OUTPATIENT","EMERGENCY","FOLLOW_UP");
+        UUID id=jdbc.queryForObject("""
+          insert into encounters(tenant_id,facility_id,patient_id,appointment_id,queue_ticket_id,
+            encounter_number,encounter_type,status,attending_user_id,created_by)
+          values(?,?,?,?,?,? ,?,'OPEN',?,?) returning id
+          """,UUID.class,tenant(),facilityId,in.patientId(),in.appointmentId(),in.queueTicketId(),
+          nextNumber(facilityId,"ENC"),type,in.attendingUserId(),actor());
+        audit.record("encounter.opened","encounter",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("encounter_type",type));
+        return id;
+    }
+
+    @Transactional
+    public void transitionEncounter(UUID facilityId, UUID encounterId, EncounterTransition in) {
+        require(facilityId,"encounter.create");
+        String target=oneOf(in.status(),"IN_PROGRESS","COMPLETED","CANCELLED");
+        Map<String,Object> row=lockRow("encounters",facilityId,encounterId);
+        String current=String.valueOf(row.get("status"));
+        if(!(current.equals("OPEN")&&Set.of("IN_PROGRESS","CANCELLED").contains(target)
+          ||current.equals("IN_PROGRESS")&&Set.of("COMPLETED","CANCELLED").contains(target)))
+            throw new IllegalStateException("Invalid encounter transition "+current+" -> "+target);
+        if(target.equals("COMPLETED")) {
+            Boolean unsigned=jdbc.queryForObject("""
+              select exists(select 1 from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and status='DRAFT')
+              """,Boolean.class,tenant(),facilityId,encounterId);
+            if(Boolean.TRUE.equals(unsigned)) throw new IllegalStateException("Sign or remove draft notes before completing the encounter");
+        }
+        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Cancellation reason is required");
+        jdbc.update("update encounters set status=?,ended_at=case when ? in ('COMPLETED','CANCELLED') then now() else null end where tenant_id=? and facility_id=? and id=?",
+            target,target,tenant(),facilityId,encounterId);
+        audit.record("encounter."+target.toLowerCase(Locale.ROOT),"encounter",encounterId.toString(),
+            AuditEventService.Outcome.SUCCESS,target.equals("CANCELLED")?"CANCELLATION_REASON":null,null,facilityId,
+            Map.of("from",current,"to",target));
+    }
+
+    @Transactional
+    public UUID saveNote(UUID facilityId, UUID encounterId, NoteInput in) {
+        require(facilityId,in.amendsNoteId()==null?"encounter.document":"encounter.amend");
+        Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
+            throw new IllegalStateException("Clinical notes can only be added to an active encounter");
+        if(!StringUtils.hasText(in.content())||in.content().trim().length()>50000)
+            throw new IllegalArgumentException("Clinical note content must contain 1–50,000 characters");
+        String type=oneOf(in.noteType(),"HISTORY","EXAMINATION","ASSESSMENT","PLAN","PROGRESS","DISCHARGE");
+        Integer version=jdbc.queryForObject("select coalesce(max(version_number),0)+1 from encounter_notes where tenant_id=? and encounter_id=? and note_type=?",
+            Integer.class,tenant(),encounterId,type);
+        if(in.amendsNoteId()!=null) {
+            String old=jdbc.queryForObject("select status from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and id=?",
+                String.class,tenant(),facilityId,encounterId,in.amendsNoteId());
+            if(!Set.of("SIGNED","AMENDED").contains(old)) throw new IllegalArgumentException("Only signed clinical content can be amended");
+            if(!StringUtils.hasText(in.amendmentReason())||in.amendmentReason().trim().length()<5)
+                throw new IllegalArgumentException("A specific amendment reason is required");
+        }
+        UUID id=jdbc.queryForObject("""
+          insert into encounter_notes(tenant_id,facility_id,encounter_id,note_type,version_number,
+            status,content,created_by,amends_note_id,amendment_reason)
+          values(?,?,?,?,?,'DRAFT',?,?,?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,encounterId,type,version,in.content().trim(),actor(),
+          in.amendsNoteId(),clean(in.amendmentReason()));
+        audit.record(in.amendsNoteId()==null?"encounter.note.drafted":"encounter.note.amendment_drafted",
+            "encounter_note",id.toString(),AuditEventService.Outcome.SUCCESS,
+            in.amendsNoteId()==null?null:"AMENDMENT_REASON_RECORDED",null,facilityId,
+            Map.of("note_type",type,"version",version));
+        return id;
+    }
+
+    @Transactional
+    public void signNote(UUID facilityId, UUID encounterId, UUID noteId) {
+        require(facilityId,"encounter.sign");
+        Map<String,Object> note=jdbc.queryForMap("""
+          select status,amends_note_id,note_type,version_number from encounter_notes
+           where tenant_id=? and facility_id=? and encounter_id=? and id=? for update
+          """,tenant(),facilityId,encounterId,noteId);
+        if(!"DRAFT".equals(note.get("status"))) throw new IllegalStateException("Only draft notes can be signed");
+        String status=note.get("amends_note_id")==null?"SIGNED":"AMENDED";
+        int changed=jdbc.update("""
+          update encounter_notes set status=?,signed_by=?,signed_at=now()
+           where tenant_id=? and facility_id=? and encounter_id=? and id=? and status='DRAFT'
+          """,status,actor(),tenant(),facilityId,encounterId,noteId);
+        if(changed!=1) throw new IllegalStateException("Clinical note changed concurrently");
+        audit.record("encounter.note."+status.toLowerCase(Locale.ROOT),"encounter_note",noteId.toString(),
+            AuditEventService.Outcome.SUCCESS,status.equals("AMENDED")?"AMENDMENT_SIGNED":null,null,facilityId,
+            Map.of("note_type",note.get("note_type"),"version",note.get("version_number")));
+    }
+
+    @Transactional
+    public UUID addDiagnosis(UUID facilityId, UUID encounterId, DiagnosisInput in) {
+        require(facilityId,"encounter.document");
+        Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
+            throw new IllegalStateException("Diagnoses cannot be added to a closed encounter");
+        UUID id=jdbc.queryForObject("""
+          insert into encounter_diagnoses(tenant_id,facility_id,encounter_id,code_system,code,
+            display_text,diagnosis_type,recorded_by)
+          values(?,?,?,?,?,?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,encounterId,in.codeSystem().trim().toUpperCase(Locale.ROOT),
+          in.code().trim().toUpperCase(Locale.ROOT),in.displayText().trim(),
+          oneOf(in.diagnosisType(),"PRIMARY","SECONDARY","DIFFERENTIAL"),actor());
+        audit.record("encounter.diagnosis.recorded","encounter_diagnosis",id.toString(),
+            AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("code_system",in.codeSystem()));
+        return id;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> encounters(UUID facilityId, UUID patientId) {
+        require(facilityId,"encounter.read");
+        return jdbc.queryForList("""
+          select id,patient_id,appointment_id,queue_ticket_id,encounter_number,encounter_type,
+            status,started_at,ended_at,attending_user_id from encounters
+           where tenant_id=? and facility_id=? and (? is null or patient_id=?)
+           order by started_at desc limit 200
+          """,tenant(),facilityId,patientId,patientId);
+    }
+
+    @Transactional
+    public UUID createOrder(UUID facilityId, UUID encounterId, OrderInput in) {
+        require(facilityId,"order.create");
+        Map<String,Object> encounter=lockRow("encounters",facilityId,encounterId);
+        if(!Set.of("OPEN","IN_PROGRESS").contains(String.valueOf(encounter.get("status"))))
+            throw new IllegalStateException("Orders require an active encounter");
+        Map<String,Object> service=jdbc.queryForMap("""
+          select id,display_name,is_active from service_catalog where tenant_id=? and facility_id=? and id=?
+          """,tenant(),facilityId,in.serviceId());
+        if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Service is inactive");
+        UUID id=jdbc.queryForObject("""
+          insert into clinical_orders(tenant_id,facility_id,encounter_id,patient_id,service_id,
+            order_number,status,priority_code,clinical_indication,ordered_by)
+          values(?,?,?,?,?,?,'REQUESTED',?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,encounterId,encounter.get("patient_id"),in.serviceId(),
+          nextNumber(facilityId,"ORD"),oneOf(in.priorityCode()==null?"ROUTINE":in.priorityCode(),"ROUTINE","URGENT","STAT"),
+          clean(in.clinicalIndication()),actor());
+        audit.record("order.requested","clinical_order",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("service_id",in.serviceId().toString()));
+        return id;
+    }
+
+    @Transactional
+    public void transitionOrder(UUID facilityId, UUID orderId, OrderTransition in) {
+        require(facilityId,in.status().equals("CANCELLED")?"order.cancel":"order.create");
+        String target=oneOf(in.status(),"AUTHORIZED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED","REJECTED");
+        Map<String,Object> order=lockRow("clinical_orders",facilityId,orderId);
+        String current=String.valueOf(order.get("status"));
+        if(!orderTransitionAllowed(current,target)) throw new IllegalStateException("Invalid order transition "+current+" -> "+target);
+        if(target.equals("IN_PROGRESS")) enforcePrepaidGate(facilityId,orderId);
+        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Order cancellation reason is required");
+        UUID actor=actor();
+        jdbc.update("""
+          update clinical_orders set status=?,authorized_by=case when ?='AUTHORIZED' then ? else authorized_by end,
+            completed_at=case when ?='COMPLETED' then now() else completed_at end,
+            cancelled_at=case when ?='CANCELLED' then now() else cancelled_at end,
+            cancellation_reason=case when ?='CANCELLED' then ? else cancellation_reason end
+           where tenant_id=? and facility_id=? and id=?
+          """,target,target,actor,target,target,target,in.reason(),tenant(),facilityId,orderId);
+        audit.record("order."+target.toLowerCase(Locale.ROOT),"clinical_order",orderId.toString(),
+            AuditEventService.Outcome.SUCCESS,target.equals("CANCELLED")?"CANCELLATION_REASON":null,null,facilityId,
+            Map.of("from",current,"to",target));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> orders(UUID facilityId, UUID encounterId) {
+        require(facilityId,"order.read");
+        return jdbc.queryForList("""
+          select o.id,o.order_number,o.encounter_id,o.patient_id,o.service_id,s.service_code,
+            s.display_name,o.status,o.priority_code,o.clinical_indication,o.ordered_at,o.completed_at
+           from clinical_orders o join service_catalog s on s.tenant_id=o.tenant_id and s.id=o.service_id
+          where o.tenant_id=? and o.facility_id=? and (? is null or o.encounter_id=?)
+          order by o.ordered_at desc limit 300
+          """,tenant(),facilityId,encounterId,encounterId);
+    }
+
+    @Transactional
+    public UUID createInvoice(UUID facilityId, InvoiceInput in) {
+        require(facilityId,"billing.manage");
+        requirePatientAccess(facilityId,in.patientId());
+        if(in.lines()==null||in.lines().isEmpty()||in.lines().size()>100)
+            throw new IllegalArgumentException("An invoice must contain 1–100 lines");
+        UUID tenant=tenant(),actor=actor();
+        String defaultPolicy="PREPAID", currency="RWF";
+        List<Map<String,Object>> facilityPolicy=jdbc.queryForList("""
+          select default_policy,allow_postpaid_override,currency from facility_billing_policies
+           where tenant_id=? and facility_id=?
+          """,tenant,facilityId);
+        boolean allowOverride=!facilityPolicy.isEmpty()&&Boolean.TRUE.equals(facilityPolicy.get(0).get("allow_postpaid_override"));
+        if(!facilityPolicy.isEmpty()){defaultPolicy=String.valueOf(facilityPolicy.get(0).get("default_policy"));currency=String.valueOf(facilityPolicy.get(0).get("currency"));}
+        String selected=StringUtils.hasText(in.billingPolicy())?oneOf(in.billingPolicy(),"PREPAID","POSTPAID"):defaultPolicy;
+        if(!selected.equals(defaultPolicy)&&(!allowOverride||!authorization.hasPermission(facilityId,"billing.policy.manage")))
+            throw new org.springframework.security.access.AccessDeniedException("Billing policy override is not permitted");
+        if(in.encounterId()!=null) {
+            Map<String,Object> enc=lockRow("encounters",facilityId,in.encounterId());
+            if(!Objects.equals(enc.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Encounter belongs to another patient");
+        }
+        UUID invoice=jdbc.queryForObject("""
+          insert into invoices(tenant_id,facility_id,patient_id,encounter_id,invoice_number,status,
+            billing_policy,currency,created_by)
+          values(?,?,?,?,?,'DRAFT',?,?,?) returning id
+          """,UUID.class,tenant,facilityId,in.patientId(),in.encounterId(),nextNumber(facilityId,"INV"),selected,currency,actor);
+        BigDecimal total=BigDecimal.ZERO;
+        for(InvoiceLineInput line:in.lines()) {
+            if(line.quantity()==null||line.quantity().signum()<=0||line.quantity().compareTo(new BigDecimal("100000"))>0)
+                throw new IllegalArgumentException("Invoice line quantity must be positive and bounded");
+            Map<String,Object> service=jdbc.queryForMap("""
+              select display_name,default_price,currency,is_active from service_catalog
+               where tenant_id=? and facility_id=? and id=?
+              """,tenant,facilityId,line.serviceId());
+            if(!Boolean.TRUE.equals(service.get("is_active"))) throw new IllegalStateException("Cannot invoice an inactive service");
+            BigDecimal price=line.unitPrice()==null?(BigDecimal)service.get("default_price"):line.unitPrice();
+            if(price.signum()<0||price.compareTo(new BigDecimal("100000000"))>0) throw new IllegalArgumentException("Invalid invoice unit price");
+            if(line.orderId()!=null) {
+                Map<String,Object> order=lockRow("clinical_orders",facilityId,line.orderId());
+                if(!Objects.equals(order.get("patient_id"),in.patientId())||!Objects.equals(order.get("service_id"),line.serviceId()))
+                    throw new IllegalArgumentException("Invoice order and service must match the patient and catalog item");
+            }
+            BigDecimal lineTotal=price.multiply(line.quantity()).setScale(2,RoundingMode.HALF_UP);
+            total=total.add(lineTotal);
+            jdbc.update("""
+              insert into invoice_lines(tenant_id,invoice_id,service_id,order_id,description,quantity,unit_price,line_total)
+              values(?,?,?,?,?,?,?,?)
+              """,tenant,invoice,line.serviceId(),line.orderId(),String.valueOf(service.get("display_name")),
+              line.quantity(),price.setScale(2,RoundingMode.HALF_UP),lineTotal);
+        }
+        jdbc.update("update invoices set subtotal=?,total=?,updated_at=now() where tenant_id=? and id=?",
+            total,total,tenant,invoice);
+        audit.record("invoice.drafted","invoice",invoice.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("line_count",in.lines().size(),"billing_policy",selected));
+        return invoice;
+    }
+
+    @Transactional
+    public void issueInvoice(UUID facilityId, UUID invoiceId) {
+        require(facilityId,"billing.manage");
+        Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        if(!"DRAFT".equals(invoice.get("status"))) throw new IllegalStateException("Only draft invoices can be issued");
+        Integer lines=jdbc.queryForObject("select count(*) from invoice_lines where tenant_id=? and invoice_id=?",
+            Integer.class,tenant(),invoiceId);
+        if(lines==null||lines==0) throw new IllegalStateException("An invoice needs at least one line");
+        jdbc.update("update invoices set status='ISSUED',issued_at=now(),updated_at=now() where tenant_id=? and facility_id=? and id=?",
+            tenant(),facilityId,invoiceId);
+        audit.record("invoice.issued","invoice",invoiceId.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("total",invoice.get("total"),"billing_policy",invoice.get("billing_policy")));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> invoices(UUID facilityId, UUID patientId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForList("""
+          select id,patient_id,encounter_id,invoice_number,status,billing_policy,currency,
+            subtotal,tax_total,total,amount_paid,issued_at,due_at,created_at
+           from invoices where tenant_id=? and facility_id=? and (? is null or patient_id=?)
+          order by created_at desc limit 300
+          """,tenant(),facilityId,patientId,patientId);
+    }
+
+    @Transactional
+    public PaymentResult collectPayment(UUID facilityId, UUID invoiceId, PaymentInput in) {
+        require(facilityId,"payment.collect");
+        if(in.amount()==null||in.amount().signum()<=0||in.amount().scale()>2||
+           !StringUtils.hasText(in.idempotencyKey())||in.idempotencyKey().length()>120)
+            throw new IllegalArgumentException("A positive amount with at most two decimals and an idempotency key is required");
+        String method=oneOf(in.method(),"CASH","BANK_TRANSFER","CARD","MOBILE_MONEY","OTHER");
+        UUID tenant=tenant();
+        List<Map<String,Object>> existing=jdbc.queryForList("""
+          select p.id,p.invoice_id,p.amount,p.method,p.payment_number,r.receipt_number
+            from payments p left join payment_receipts r
+              on r.tenant_id=p.tenant_id and r.payment_id=p.id
+           where p.tenant_id=? and p.idempotency_key=?
+          """,tenant,in.idempotencyKey());
+        if(!existing.isEmpty()) {
+            Map<String,Object> old=existing.get(0);
+            if(!old.get("invoice_id").equals(invoiceId)||((BigDecimal)old.get("amount")).compareTo(in.amount())!=0||!old.get("method").equals(method))
+                throw new IllegalStateException("Idempotency key was already used for a different payment");
+            return new PaymentResult((UUID)old.get("id"),String.valueOf(old.get("payment_number")),
+                old.get("receipt_number")==null?null:String.valueOf(old.get("receipt_number")),true);
+        }
+        Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        if(!Set.of("ISSUED","PARTIALLY_PAID").contains(String.valueOf(invoice.get("status"))))
+            throw new IllegalStateException("Only issued, unpaid invoices can accept payment");
+        if(!Objects.equals(invoice.get("currency"),currency(in.getCurrency()==null?String.valueOf(invoice.get("currency")):in.getCurrency())))
+            throw new IllegalArgumentException("Payment currency must match the invoice currency");
+        BigDecimal total=(BigDecimal)invoice.get("total");
+        BigDecimal paid=(BigDecimal)invoice.get("amount_paid");
+        if(in.amount().compareTo(total.subtract(paid))>0) throw new IllegalArgumentException("Payment exceeds the outstanding invoice balance");
+        UUID actor=actor();
+        String number=nextNumber(facilityId,"PAY");
+        UUID payment=jdbc.queryForObject("""
+          insert into payments(tenant_id,facility_id,invoice_id,payment_number,method,status,
+            amount,currency,external_reference,idempotency_key,received_by)
+          values(?,?,?,?,?,'POSTED',?,?,?,?,?) returning id
+          """,UUID.class,tenant,facilityId,invoiceId,number,method,in.amount().setScale(2,RoundingMode.UNNECESSARY),
+          invoice.get("currency"),clean(in.externalReference()),in.idempotencyKey().trim(),actor);
+        BigDecimal newPaid=paid.add(in.amount()).setScale(2,RoundingMode.HALF_UP);
+        String invoiceStatus=newPaid.compareTo(total)>=0?"PAID":"PARTIALLY_PAID";
+        jdbc.update("update invoices set amount_paid=?,status=?,updated_at=now() where tenant_id=? and facility_id=? and id=?",
+            newPaid,invoiceStatus,tenant,facilityId,invoiceId);
+        String receiptNumber=nextNumber(facilityId,"RCT");
+        jdbc.update("""
+          insert into payment_receipts(tenant_id,facility_id,payment_id,receipt_number,issued_by,receipt_snapshot)
+          values(?,?,?,?,?,jsonb_build_object('invoice_number',?,'payment_number',?,'amount',?,'currency',?,'method',?,'patient_id',?))
+          """,tenant,facilityId,payment,receiptNumber,actor,invoice.get("invoice_number"),number,in.amount(),
+          invoice.get("currency"),method,invoice.get("patient_id"));
+        audit.record("payment.collected","payment",payment.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("amount",in.amount(),"currency",invoice.get("currency"),"method",method));
+        return new PaymentResult(payment,number,receiptNumber,false);
+    }
+
+    @Transactional
+    public void reversePayment(UUID facilityId, UUID paymentId, PaymentReversal in) {
+        require(facilityId,"payment.reverse");
+        if(!StringUtils.hasText(in.reason())||in.reason().trim().length()<5) throw new IllegalArgumentException("A reversal/refund reason is required");
+        String target=oneOf(in.status(),"REVERSED","REFUNDED");
+        Map<String,Object> payment=jdbc.queryForMap("""
+          select id,invoice_id,amount,status from payments
+           where tenant_id=? and facility_id=? and id=? for update
+          """,tenant(),facilityId,paymentId);
+        if(!"POSTED".equals(payment.get("status"))) throw new IllegalStateException("Only posted payments can be reversed or refunded");
+        jdbc.update("""
+          update payments set status=?,reversal_reason=?,reversed_by=?,reversed_at=now()
+           where tenant_id=? and facility_id=? and id=?
+          """,target,in.reason().trim(),actor(),tenant(),facilityId,paymentId);
+        UUID invoiceId=(UUID)payment.get("invoice_id");
+        Map<String,Object> invoice=lockRow("invoices",facilityId,invoiceId);
+        BigDecimal remaining=jdbc.queryForObject("""
+          select coalesce(sum(amount),0) from payments
+           where tenant_id=? and facility_id=? and invoice_id=? and status='POSTED'
+          """,BigDecimal.class,tenant(),facilityId,invoiceId);
+        BigDecimal total=(BigDecimal)invoice.get("total");
+        String invoiceStatus=remaining.signum()==0?"ISSUED":remaining.compareTo(total)>=0?"PAID":"PARTIALLY_PAID";
+        jdbc.update("update invoices set amount_paid=?,status=?,updated_at=now() where tenant_id=? and facility_id=? and id=?",
+            remaining,invoiceStatus,tenant(),facilityId,invoiceId);
+        audit.record("payment."+target.toLowerCase(Locale.ROOT),"payment",paymentId.toString(),
+            AuditEventService.Outcome.SUCCESS,"REASON_RECORDED",null,facilityId,
+            Map.of("amount",payment.get("amount"),"reason",in.reason().trim()));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String,Object> receipt(UUID facilityId, UUID paymentId) {
+        require(facilityId,"billing.read");
+        return jdbc.queryForMap("""
+          select r.receipt_number,r.issued_at,r.receipt_snapshot,p.payment_number,p.amount,p.currency,
+            p.method,p.status,p.external_reference,i.invoice_number
+           from payment_receipts r join payments p
+             on p.tenant_id=r.tenant_id and p.facility_id=r.facility_id and p.id=r.payment_id
+           join invoices i on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.id=p.invoice_id
+          where r.tenant_id=? and r.facility_id=? and p.id=?
+          """,tenant(),facilityId,paymentId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String,Object> reconciliation(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
+        require(facilityId,"invoice.reconcile");
+        range(from,to);
+        Map<String,Object> totals=jdbc.queryForMap("""
+          select count(*) filter(where i.status not in ('VOID','DRAFT')) as issued_invoices,
+            coalesce(sum(i.total) filter(where i.status not in ('VOID','DRAFT')),0) as invoiced_total,
+            coalesce(sum(i.amount_paid) filter(where i.status not in ('VOID','DRAFT')),0) as invoice_paid_total,
+            coalesce((select sum(p.amount) from payments p where p.tenant_id=i.tenant_id
+              and p.facility_id=i.facility_id and p.status='POSTED'
+              and p.received_at>=? and p.received_at<?),0) as posted_payment_total
+           from invoices i where i.tenant_id=? and i.facility_id=?
+             and i.created_at>=? and i.created_at<?
+          """,to,from,tenant(),facilityId,from,to);
+        List<Map<String,Object>> discrepancies=jdbc.queryForList("""
+          select i.id,i.invoice_number,i.status,i.total,i.amount_paid,
+            coalesce(sum(p.amount) filter(where p.status='POSTED'),0) as posted_payments
+           from invoices i left join payments p
+             on p.tenant_id=i.tenant_id and p.facility_id=i.facility_id and p.invoice_id=i.id
+          where i.tenant_id=? and i.facility_id=? and i.created_at>=? and i.created_at<?
+          group by i.id,i.invoice_number,i.status,i.total,i.amount_paid
+          having i.amount_paid<>coalesce(sum(p.amount) filter(where p.status='POSTED'),0)
+          order by i.invoice_number
+          """,tenant(),facilityId,from,to);
+        return Map.of("totals",totals,"discrepancies",discrepancies,"reconciled",discrepancies.isEmpty());
+    }
+
+    @Transactional
+    public UUID createFollowUp(UUID facilityId, FollowUpInput in) {
+        require(facilityId,"followup.manage");
+        requirePatientAccess(facilityId,in.patientId());
+        if(in.dueAt()==null||!StringUtils.hasText(in.taskType())||!StringUtils.hasText(in.instructions()))
+            throw new IllegalArgumentException("Due date, task type and instructions are required");
+        if(in.encounterId()!=null) {
+            Map<String,Object> enc=lockRow("encounters",facilityId,in.encounterId());
+            if(!Objects.equals(enc.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Follow-up encounter belongs to another patient");
+        }
+        UUID id=jdbc.queryForObject("""
+          insert into follow_up_tasks(tenant_id,facility_id,patient_id,encounter_id,due_at,
+            task_type,instructions,assigned_to,created_by)
+          values(?,?,?,?,?,?,?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,in.patientId(),in.encounterId(),in.dueAt(),
+          in.taskType().trim().toUpperCase(Locale.ROOT),in.instructions().trim(),in.assignedTo(),actor());
+        audit.record("followup.created","follow_up_task",id.toString(),AuditEventService.Outcome.SUCCESS,
+            null,null,facilityId,Map.of("task_type",in.taskType()));
+        return id;
+    }
+
+    @Transactional
+    public void transitionFollowUp(UUID facilityId, UUID taskId, FollowUpTransition in) {
+        require(facilityId,"followup.manage");
+        String target=oneOf(in.status(),"COMPLETED","CANCELLED");
+        Map<String,Object> row=lockRow("follow_up_tasks",facilityId,taskId);
+        String current=String.valueOf(row.get("status"));
+        if(!Set.of("OPEN","OVERDUE").contains(current)) throw new IllegalStateException("Follow-up task is already closed");
+        jdbc.update("""
+          update follow_up_tasks set status=?,completed_at=case when ?='COMPLETED' then now() else completed_at end,
+            completion_note=? where tenant_id=? and facility_id=? and id=?
+          """,target,target,clean(in.note()),tenant(),facilityId,taskId);
+        audit.record("followup."+target.toLowerCase(Locale.ROOT),"follow_up_task",taskId.toString(),
+            AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> followUps(UUID facilityId, String status) {
+        require(facilityId,"followup.manage");
+        if(StringUtils.hasText(status)) oneOf(status,"OPEN","OVERDUE","COMPLETED","CANCELLED");
+        return jdbc.queryForList("""
+          select f.id,f.patient_id,p.medical_record_number,p.given_name,p.family_name,
+            f.encounter_id,f.due_at,f.task_type,f.instructions,f.status,f.assigned_to,
+            f.completed_at,f.completion_note
+           from follow_up_tasks f join patient_records p on p.tenant_id=f.tenant_id and p.id=f.patient_id
+          where f.tenant_id=? and f.facility_id=? and (? is null or f.status=?)
+          order by f.due_at limit 500
+          """,tenant(),facilityId,clean(status),clean(status));
+    }
+
+    @Transactional
+    public int markOverdueFollowUps(UUID facilityId) {
+        require(facilityId,"followup.manage");
+        int changed=jdbc.update("""
+          update follow_up_tasks set status='OVERDUE'
+           where tenant_id=? and facility_id=? and status='OPEN' and due_at<now()
+          """,tenant(),facilityId);
+        if(changed>0) audit.record("followup.overdue_marked","follow_up_task_batch",facilityId.toString(),
+            AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("count",changed));
+        return changed;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String,Object> operationalReport(UUID facilityId, OffsetDateTime from, OffsetDateTime to) {
+        require(facilityId,"report.read");
+        range(from,to);
+        Map<String,Object> appointmentMetrics=jdbc.queryForMap("""
+          select count(*) as total,count(*) filter(where status='NO_SHOW') as no_shows,
+            count(*) filter(where status='CANCELLED') as cancelled,
+            count(*) filter(where status in ('BOOKED','CONFIRMED')) as upcoming
+           from appointments where tenant_id=? and facility_id=? and starts_at>=? and starts_at<?
+          """,tenant(),facilityId,from,to);
+        Map<String,Object> queueMetrics=jdbc.queryForMap("""
+          select count(*) filter(where status='WAITING') as waiting,
+            count(*) filter(where status='CALLED') as called,
+            count(*) filter(where status='IN_SERVICE') as in_service,
+            coalesce(avg(extract(epoch from called_at-arrived_at)/60) filter(where called_at is not null),0) as average_wait_minutes
+           from queue_tickets where tenant_id=? and facility_id=? and arrived_at>=? and arrived_at<?
+          """,tenant(),facilityId,from,to);
+        Map<String,Object> encounterMetrics=jdbc.queryForMap("""
+          select count(*) as total,count(*) filter(where status='COMPLETED') as completed,
+            count(*) filter(where status in ('OPEN','IN_PROGRESS')) as active
+           from encounters where tenant_id=? and facility_id=? and started_at>=? and started_at<?
+          """,tenant(),facilityId,from,to);
+        Map<String,Object> finance=jdbc.queryForMap("""
+          select coalesce(sum(total) filter(where status not in ('DRAFT','VOID')),0) as invoiced,
+            coalesce(sum(amount_paid),0) as paid,
+            coalesce(sum(total-amount_paid) filter(where status in ('ISSUED','PARTIALLY_PAID')),0) as receivables
+           from invoices where tenant_id=? and facility_id=? and created_at>=? and created_at<?
+          """,tenant(),facilityId,from,to);
+        return Map.of("from",from,"to",to,"appointments",appointmentMetrics,"queue",queueMetrics,
+            "encounters",encounterMetrics,"finance",finance);
+    }
+
+    private void validateAppointment(UUID facilityId, AppointmentInput in) {
+        requirePatientAccess(facilityId,in.patientId());
+        if(in.startsAt()==null||in.endsAt()==null||!in.endsAt().isAfter(in.startsAt())||
+           Duration.between(in.startsAt(),in.endsAt()).toMinutes()>480)
+            throw new IllegalArgumentException("Appointment time range is invalid");
+        if(in.scheduleId()!=null) {
+            Map<String,Object> schedule=jdbc.queryForMap("""
+              select department_id,service_point_id,provider_user_id,weekday,starts_at,ends_at,
+                slot_minutes,effective_from,effective_until,timezone,is_active
+               from provider_schedules where tenant_id=? and facility_id=? and id=? for update
+              """,tenant(),facilityId,in.scheduleId());
+            if(!Boolean.TRUE.equals(schedule.get("is_active"))||
+              !Objects.equals(schedule.get("department_id"),in.departmentId())||
+              (schedule.get("service_point_id")!=null&&!Objects.equals(schedule.get("service_point_id"),in.servicePointId()))||
+              (schedule.get("provider_user_id")!=null&&!Objects.equals(schedule.get("provider_user_id"),in.providerUserId())))
+                throw new IllegalArgumentException("Appointment does not match the selected active schedule");
+            ZoneId zone=ZoneId.of(String.valueOf(schedule.get("timezone")));
+            LocalDateTime local=in.startsAt().atZoneSameInstant(zone).toLocalDateTime();
+            LocalDate day=local.toLocalDate();
+            int weekday=day.getDayOfWeek().getValue()%7;
+            if(weekday!=((Number)schedule.get("weekday")).intValue()||
+              day.isBefore(((java.sql.Date)schedule.get("effective_from")).toLocalDate())||
+              (schedule.get("effective_until")!=null&&day.isAfter(((java.sql.Date)schedule.get("effective_until")).toLocalDate())))
+                throw new IllegalArgumentException("Appointment is outside the schedule's effective day");
+            LocalTime start=((java.sql.Time)schedule.get("starts_at")).toLocalTime();
+            LocalTime end=((java.sql.Time)schedule.get("ends_at")).toLocalTime();
+            LocalTime slotStart=local.toLocalTime();
+            LocalDateTime localEnd=in.endsAt().atZoneSameInstant(zone).toLocalDateTime();
+            if(slotStart.isBefore(start)||localEnd.toLocalTime().isAfter(end)||
+              (Duration.between(start,slotStart).toMinutes()%((Number)schedule.get("slot_minutes")).intValue())!=0)
+                throw new IllegalArgumentException("Appointment is outside the schedule or not aligned to a slot");
+        }
+        if(in.servicePointId()!=null) activeServicePoint(facilityId,in.departmentId(),in.servicePointId());
+    }
+
+    private void enforcePrepaidGate(UUID facilityId, UUID orderId) {
+        List<Map<String,Object>> rows=jdbc.queryForList("""
+          select i.billing_policy,i.status,i.amount_paid,i.total,coalesce(p.require_payment_before_service,true) as require_payment
+            from invoice_lines l join invoices i on i.tenant_id=l.tenant_id and i.id=l.invoice_id
+            left join facility_billing_policies p on p.tenant_id=i.tenant_id and p.facility_id=i.facility_id
+           where l.tenant_id=? and l.order_id=? order by i.created_at desc
+          """,tenant(),orderId);
+        boolean requirePayment=jdbc.queryForList("""
+          select require_payment_before_service from facility_billing_policies where tenant_id=? and facility_id=?
+          """,tenant(),facilityId).stream().findFirst().map(x->Boolean.TRUE.equals(x.get("require_payment_before_service"))).orElse(true);
+        if(rows.isEmpty()) {
+            String policy=jdbc.queryForList("select default_policy from facility_billing_policies where tenant_id=? and facility_id=?",
+              tenant(),facilityId).stream().findFirst().map(x->String.valueOf(x.get("default_policy"))).orElse("PREPAID");
+            if(policy.equals("PREPAID")&&requirePayment) throw new IllegalStateException("Prepaid service requires an issued and fully paid invoice before service begins");
+            return;
+        }
+        Map<String,Object> invoice=rows.get(0);
+        if("PREPAID".equals(invoice.get("billing_policy"))&&requirePayment&&
+          ((BigDecimal)invoice.get("amount_paid")).compareTo((BigDecimal)invoice.get("total"))<0)
+            throw new IllegalStateException("Prepaid service cannot begin until its invoice is fully paid");
+    }
+
+    private UUID createQueueTicket(UUID facilityId, UUID appointmentId, UUID patientId,
+                                   UUID servicePointId, UUID actor, String priority) {
+        String ticket=nextNumber(facilityId,"QUEUE");
+        return jdbc.queryForObject("""
+          insert into queue_tickets(tenant_id,facility_id,appointment_id,patient_id,service_point_id,
+            ticket_number,status,priority_code,created_by)
+          values(?,?,?,?,?,?,'WAITING',?,?) returning id
+          """,UUID.class,tenant(),facilityId,appointmentId,patientId,servicePointId,ticket,priority,actor);
+    }
+
+    private void updateAppointmentFromQueue(UUID facilityId, UUID appointmentId, String target) {
+        Map<String,Object> a=lockRow("appointments",facilityId,appointmentId);
+        String current=String.valueOf(a.get("status"));
+        if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Appointment cannot follow queue transition");
+        jdbc.update("update appointments set status=?,updated_at=now() where tenant_id=? and facility_id=? and id=?",
+            target,tenant(),facilityId,appointmentId);
+    }
+
+    private Map<String,Object> lockRow(String table, UUID facilityId, UUID id) {
+        if(!Set.of("appointments","queue_tickets","encounters","encounter_notes","clinical_orders","invoices","follow_up_tasks").contains(table))
+            throw new IllegalArgumentException("Unsupported resource");
+        return jdbc.queryForMap("select * from "+table+" where tenant_id=? and facility_id=? and id=? for update",
+            tenant(),facilityId,id);
+    }
+
+    private void requirePatientAccess(UUID facilityId, UUID patientId) {
+        Boolean allowed=jdbc.queryForObject("""
+          select exists(select 1 from patient_facility_access
+            where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE')
+          """,Boolean.class,tenant(),facilityId,patientId);
+        if(!Boolean.TRUE.equals(allowed)) throw new IllegalArgumentException("Patient is not accessible at this facility");
+    }
+
+    private void activeServicePoint(UUID facilityId, UUID departmentId, UUID servicePointId) {
+        Boolean active=jdbc.queryForObject("""
+          select exists(select 1 from service_points where tenant_id=? and facility_id=?
+            and department_id=? and id=? and status='ACTIVE')
+          """,Boolean.class,tenant(),facilityId,departmentId,servicePointId);
+        if(!Boolean.TRUE.equals(active)) throw new IllegalArgumentException("Active service point not found in this department");
+    }
+
+    private String nextNumber(UUID facilityId,String key) {
+        return jdbc.queryForObject("select medhub_next_number(?,?)",String.class,facilityId,key);
+    }
+
+    private UUID tenant() {
+        UUID id=TenantContext.getTenantId();
+        if(id==null) throw new IllegalStateException("Tenant context is required");
+        return id;
+    }
+
+    private UUID actor() {
+        Authentication authentication=SecurityContextHolder.getContext().getAuthentication();
+        if(!(authentication instanceof JwtAuthenticationToken jwt)) throw new IllegalStateException("Authenticated OIDC identity is required");
+        return jdbc.queryForObject("""
+          select u.id from app_users u join tenant_memberships m on m.user_id=u.id
+           where m.tenant_id=? and m.membership_status='ACTIVE' and u.status='ACTIVE'
+             and u.identity_issuer=? and u.identity_subject=?
+          """,UUID.class,tenant(),jwt.getToken().getIssuer().toString(),jwt.getToken().getSubject());
+    }
+
+    private void require(UUID facilityId,String permission) {
+        if(tenant()==null||!authorization.hasPermission(facilityId,permission))
+            throw new org.springframework.security.access.AccessDeniedException("Permission denied");
+    }
+
+    private static void range(OffsetDateTime from,OffsetDateTime to) {
+        if(from==null||to==null||!to.isAfter(from)||Duration.between(from,to).toDays()>93)
+            throw new IllegalArgumentException("Report range must be valid and no longer than 93 days");
+    }
+    private static String oneOf(String value,String... allowed) {
+        if(value==null) throw new IllegalArgumentException("A required state or code is missing");
+        String normalized=value.trim().toUpperCase(Locale.ROOT);
+        if(!Arrays.asList(allowed).contains(normalized)) throw new IllegalArgumentException("Unsupported state or code");
+        return normalized;
+    }
+    private static String currency(String value) {
+        if(value==null||!value.trim().matches("^[A-Za-z]{3}$")) throw new IllegalArgumentException("Currency must be a three-letter code");
+        return value.trim().toUpperCase(Locale.ROOT);
+    }
+    private static String clean(String value) { return value==null||value.isBlank()?null:value.trim(); }
+    private static boolean appointmentTransitionAllowed(String from,String to) {
+        return switch(from) {
+            case "BOOKED" -> Set.of("CONFIRMED","CHECKED_IN","CANCELLED","NO_SHOW").contains(to);
+            case "CONFIRMED" -> Set.of("CHECKED_IN","CANCELLED","NO_SHOW").contains(to);
+            case "CHECKED_IN" -> Set.of("IN_SERVICE","CANCELLED").contains(to);
+            case "IN_SERVICE" -> Set.of("COMPLETED","CANCELLED").contains(to);
+            default -> false;
+        };
+    }
+    private static boolean queueTransitionAllowed(String from,String to) {
+        return switch(from) {
+            case "WAITING" -> Set.of("CALLED","CANCELLED","LEFT").contains(to);
+            case "CALLED" -> Set.of("WAITING","IN_SERVICE","CANCELLED","LEFT").contains(to);
+            case "IN_SERVICE" -> Set.of("COMPLETED","CANCELLED").contains(to);
+            default -> false;
+        };
+    }
+    private static boolean orderTransitionAllowed(String from,String to) {
+        return switch(from) {
+            case "REQUESTED" -> Set.of("AUTHORIZED","REJECTED","CANCELLED").contains(to);
+            case "AUTHORIZED" -> Set.of("SCHEDULED","IN_PROGRESS","CANCELLED").contains(to);
+            case "SCHEDULED" -> Set.of("IN_PROGRESS","CANCELLED").contains(to);
+            case "IN_PROGRESS" -> Set.of("COMPLETED","CANCELLED").contains(to);
+            default -> false;
+        };
+    }
+
+    public record CatalogInput(UUID departmentId,String serviceCode,String displayName,String description,
+      String category,BigDecimal defaultPrice,String currency,String billingPolicy,boolean requiresOrder) {}
+    public record BillingPolicyInput(String defaultPolicy,boolean allowPostpaidOverride,
+      boolean requirePaymentBeforeService,String currency) {}
+    public record ScheduleInput(UUID departmentId,UUID servicePointId,UUID providerUserId,String resourceKey,
+      int weekday,LocalTime startsAt,LocalTime endsAt,int slotMinutes,LocalDate effectiveFrom,
+      LocalDate effectiveUntil,String timezone) {}
+    public record AppointmentInput(UUID patientId,UUID departmentId,UUID servicePointId,UUID providerUserId,
+      UUID scheduleId,OffsetDateTime startsAt,OffsetDateTime endsAt,String reason) {}
+    public record WalkInInput(UUID patientId,UUID departmentId,UUID servicePointId,String reason) {}
+    public record AppointmentTransition(String status,String reason) {}
+    public record QueueTransition(String status) {}
+    public record TriageInput(UUID patientId,UUID appointmentId,UUID queueTicketId,BigDecimal temperatureC,
+      Integer systolicBp,Integer diastolicBp,Integer pulseBpm,Integer respiratoryRate,
+      BigDecimal oxygenSaturation,BigDecimal weightKg,BigDecimal heightCm,Integer painScore,
+      String acuityCode,String protocolCode,String protocolVersion,String escalationReason,UUID handoffTo,String notes) {}
+    public record EncounterInput(UUID patientId,UUID appointmentId,UUID queueTicketId,String encounterType,UUID attendingUserId) {}
+    public record EncounterTransition(String status,String reason) {}
+    public record NoteInput(String noteType,String content,UUID amendsNoteId,String amendmentReason) {}
+    public record DiagnosisInput(String codeSystem,String code,String displayText,String diagnosisType) {}
+    public record OrderInput(UUID serviceId,String priorityCode,String clinicalIndication) {}
+    public record OrderTransition(String status,String reason) {}
+    public record InvoiceLineInput(UUID serviceId,UUID orderId,BigDecimal quantity,BigDecimal unitPrice) {}
+    public record InvoiceInput(UUID patientId,UUID encounterId,String billingPolicy,List<InvoiceLineInput> lines) {}
+    public record PaymentInput(BigDecimal amount,String currency,String method,String externalReference,String idempotencyKey) {}
+    public record PaymentReversal(String status,String reason) {}
+    public record FollowUpInput(UUID patientId,UUID encounterId,OffsetDateTime dueAt,String taskType,
+      String instructions,UUID assignedTo) {}
+    public record FollowUpTransition(String status,String note) {}
+    public record CheckInResult(UUID appointmentId,UUID queueTicketId,String appointmentNumber) {}
+    public record PaymentResult(UUID paymentId,String paymentNumber,String receiptNumber,boolean replayed) {}
+}
