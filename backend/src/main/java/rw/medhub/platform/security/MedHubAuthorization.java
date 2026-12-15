@@ -78,6 +78,15 @@ public class MedHubAuthorization {
                         and facility_membership.facility_id = ?
                         and facility_membership.membership_id = membership.id
                   )
+                  and (
+                      ? in ('facility.read', 'facility.manage')
+                      or exists (
+                          select 1 from facilities facility
+                           where facility.tenant_id = assignment.tenant_id
+                             and facility.id = ?
+                             and facility.status = 'ACTIVE'
+                      )
+                  )
             )
             """;
 
@@ -128,6 +137,8 @@ public class MedHubAuthorization {
                     facilityId,
                     issuer,
                     subject,
+                    permissionKey,
+                    facilityId,
                     permissionKey,
                     facilityId);
         }
