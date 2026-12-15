@@ -369,7 +369,7 @@ public class OutpatientWorkflowService {
         UUID id=jdbc.queryForObject("""
           insert into encounter_notes(tenant_id,facility_id,encounter_id,note_type,version_number,
             status,content,created_by,amends_note_id,amendment_reason)
-          values(?,?,?,?,?,'DRAFT',?,?,?,?,?) returning id
+          values(?,?,?,?,?,'DRAFT',?,?,?,?) returning id
           """,UUID.class,tenant(),facilityId,encounterId,type,version,in.content().trim(),actor(),
           in.amendsNoteId(),clean(in.amendmentReason()));
         audit.record(in.amendsNoteId()==null?"encounter.note.drafted":"encounter.note.amendment_drafted",
@@ -667,12 +667,12 @@ public class OutpatientWorkflowService {
           select count(*) filter(where i.status not in ('VOID','DRAFT')) as issued_invoices,
             coalesce(sum(i.total) filter(where i.status not in ('VOID','DRAFT')),0) as invoiced_total,
             coalesce(sum(i.amount_paid) filter(where i.status not in ('VOID','DRAFT')),0) as invoice_paid_total,
-            coalesce((select sum(p.amount) from payments p where p.tenant_id=i.tenant_id
-              and p.facility_id=i.facility_id and p.status='POSTED'
-              and p.received_at>=? and p.received_at<?),0) as posted_payment_total
+            (select coalesce(sum(p.amount),0) from payments p where p.tenant_id=?
+              and p.facility_id=? and p.status='POSTED' and p.received_at>=? and p.received_at<?)
+              as posted_payment_total
            from invoices i where i.tenant_id=? and i.facility_id=?
              and i.created_at>=? and i.created_at<?
-          """,to,from,tenant(),facilityId,from,to);
+          """,tenant(),facilityId,from,to,tenant(),facilityId,from,to);
         List<Map<String,Object>> discrepancies=jdbc.queryForList("""
           select i.id,i.invoice_number,i.status,i.total,i.amount_paid,
             coalesce(sum(p.amount) filter(where p.status='POSTED'),0) as posted_payments
