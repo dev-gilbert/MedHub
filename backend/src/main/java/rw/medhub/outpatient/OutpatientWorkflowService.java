@@ -203,7 +203,8 @@ public class OutpatientWorkflowService {
         Map<String,Object> row=lockRow("appointments",facilityId,appointmentId);
         String current=String.valueOf(row.get("status"));
         if(!appointmentTransitionAllowed(current,target)) throw new IllegalStateException("Invalid appointment transition "+current+" -> "+target);
-        if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Cancellation reason is required");
+        if(Set.of("CANCELLED","NO_SHOW").contains(target)&&!StringUtils.hasText(in.reason()))
+            throw new IllegalArgumentException("A reason is required for cancellation or no-show");
         if(target.equals("CHECKED_IN")&&row.get("service_point_id")==null) throw new IllegalStateException("Assign a service point before check-in");
         int changed=jdbc.update("""
             update appointments set status=?,cancellation_reason=?,checked_in_at=
@@ -254,6 +255,16 @@ public class OutpatientWorkflowService {
         UUID appointment=(UUID)row.get("appointment_id");
         if(appointment!=null&&target.equals("IN_SERVICE")) updateAppointmentFromQueue(facilityId,appointment,"IN_SERVICE");
         if(appointment!=null&&target.equals("COMPLETED")) updateAppointmentFromQueue(facilityId,appointment,"COMPLETED");
+        if(appointment!=null&&Set.of("CANCELLED","LEFT").contains(target)) {
+            Map<String,Object> linked=lockRow("appointments",facilityId,appointment);
+            String appointmentStatus=String.valueOf(linked.get("status"));
+            if(Set.of("CHECKED_IN","IN_SERVICE").contains(appointmentStatus)) {
+                jdbc.update("""
+                  update appointments set status='CANCELLED',cancellation_reason=?,updated_at=now()
+                   where tenant_id=? and facility_id=? and id=?
+                  """,target.equals("LEFT")?"PATIENT_LEFT_QUEUE":"QUEUE_CANCELLED",tenant,facilityId,appointment);
+            }
+        }
         audit.record("queue."+target.toLowerCase(Locale.ROOT),"queue_ticket",ticketId.toString(),
             AuditEventService.Outcome.SUCCESS,null,null,facilityId,Map.of("from",current,"to",target));
     }
@@ -320,6 +331,8 @@ public class OutpatientWorkflowService {
         if(in.appointmentId()!=null) {
             Map<String,Object> a=lockRow("appointments",facilityId,in.appointmentId());
             if(!Objects.equals(a.get("patient_id"),in.patientId())) throw new IllegalArgumentException("Appointment belongs to another patient");
+            if(!Set.of("CHECKED_IN","IN_SERVICE").contains(String.valueOf(a.get("status"))))
+                throw new IllegalStateException("Encounter requires an appointment that has checked in");
         }
         if(in.queueTicketId()!=null&&Boolean.TRUE.equals(jdbc.queryForObject("""
           select exists(select 1 from encounters where tenant_id=? and facility_id=? and queue_ticket_id=?
@@ -356,6 +369,28 @@ public class OutpatientWorkflowService {
         if(target.equals("CANCELLED")&&!StringUtils.hasText(in.reason())) throw new IllegalArgumentException("Cancellation reason is required");
         jdbc.update("update encounters set status=?,ended_at=case when ? in ('COMPLETED','CANCELLED') then now() else null end where tenant_id=? and facility_id=? and id=?",
             target,target,tenant(),facilityId,encounterId);
+        if(target.equals("COMPLETED")) {
+            Integer signedNotes=jdbc.queryForObject("""
+              select count(*) from encounter_notes where tenant_id=? and facility_id=? and encounter_id=? and status in ('SIGNED','AMENDED')
+              """,Integer.class,tenant(),facilityId,encounterId);
+            if(signedNotes==null||signedNotes==0) throw new IllegalStateException("At least one signed clinical note is required to complete an encounter");
+            UUID queueId=(UUID)row.get("queue_ticket_id");
+            if(queueId!=null) {
+                Map<String,Object> queueRow=lockRow("queue_tickets",facilityId,queueId);
+                if("IN_SERVICE".equals(queueRow.get("status"))) {
+                    jdbc.update("update queue_tickets set status='COMPLETED',completed_at=now() where tenant_id=? and facility_id=? and id=?",
+                      tenant(),facilityId,queueId);
+                }
+            }
+            UUID appointmentId=(UUID)row.get("appointment_id");
+            if(appointmentId!=null) {
+                Map<String,Object> appointmentRow=lockRow("appointments",facilityId,appointmentId);
+                if("IN_SERVICE".equals(appointmentRow.get("status"))) {
+                    jdbc.update("update appointments set status='COMPLETED',updated_at=now() where tenant_id=? and facility_id=? and id=?",
+                      tenant(),facilityId,appointmentId);
+                }
+            }
+        }
         audit.record("encounter."+target.toLowerCase(Locale.ROOT),"encounter",encounterId.toString(),
             AuditEventService.Outcome.SUCCESS,target.equals("CANCELLED")?"CANCELLATION_REASON":null,null,facilityId,
             Map.of("from",current,"to",target));
