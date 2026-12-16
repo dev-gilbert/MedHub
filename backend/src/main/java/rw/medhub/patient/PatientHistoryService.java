@@ -1,7 +1,6 @@
 package rw.medhub.patient;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 import rw.medhub.platform.audit.AuditEventService;
 import rw.medhub.platform.security.MedHubAuthorization;
@@ -22,7 +21,7 @@ public class PatientHistoryService {
         this.audit = audit;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public FinancialHistory financialHistory(UUID facilityId, UUID survivorId) {
         require(facilityId, "patient.read");
         require(facilityId, "billing.read");
