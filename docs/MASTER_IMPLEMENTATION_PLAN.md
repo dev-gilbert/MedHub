@@ -2,7 +2,7 @@
 
 **Repository:** `dev-gilbert/MedHub`  
 **Control branch:** `phase-1/platform-foundation`  
-**Plan revision:** 1  
+**Plan revision:** 2  
 **Status baseline:** 17 December 2026  
 **Last verified green implementation commit:** `ca82f59b4d226a761396eb6afde64b4155d8e0a9`  
 **Latest implementation commit:** `565405ade872935f4640935b4cb7740f0f480a0c`  
@@ -39,10 +39,10 @@ Every feature must have an owner, acceptance criteria, dependencies and evidence
 
 Phase 1 platform capabilities are substantially implemented and CI-backed, but production/manual gates remain. Phase 2 has substantial schema, API and UI implementation. Its own checklist explicitly says implementation slices are present while functional UAT and release gates remain open.
 
-The latest known CI run #1276 passed both frontend and backend jobs on the inspected commit. This is build/test pipeline evidence only. It does not close UAT, concurrency, clinical governance, security review or production gates.
+CI run #1305 passed both frontend and backend jobs on commit `565405ade872935f4640935b4cb7740f0f480a0c`. Frontend lint, type-check, Vitest, build, container and Compose/Keycloak configuration checks passed; backend PostgreSQL-backed verification and container build passed. This is automated pipeline evidence only. It does not close broader concurrency/security coverage, UAT, clinical governance, independent review or production gates.
 
 ### Phase 2 blockers that must be closed before Phase 3
-1. Complete verification of visit-level triage association through the existing shared queue-ticket/appointment keys, including appointment-only and authorization-boundary tests.
+1. Complete remaining verification of visit-level triage association through the existing shared queue-ticket/appointment keys, especially broader tenant/facility authorization-boundary tests. Queue-linked, appointment-only, unlinked and ambiguous matching cases are implemented and covered by PostgreSQL integration tests on the green CI commit.
 2. Guardian/proxy lifecycle and consent capture, withdrawal and downstream enforcement.
 3. Duplicate-review decision, approval and merge frontend screens, aligned with the implemented backend governance APIs.
 4. Diagnosis terminology governance and facility clinical review.
@@ -138,11 +138,11 @@ Acceptance: deterministic PostgreSQL concurrency tests prove exclusive slots all
 | P2-CLI-06 | Diagnosis capture and history | IMPLEMENTED | PARTIAL | NOT_RUN |
 | P2-CLI-07 | Facility-approved diagnosis terminology catalogue/versioning | PARTIAL | NOT_TESTED | NOT_RUN |
 | P2-CLI-08 | Follow-up tasks, assignment, overdue processing and worklist | IMPLEMENTED | PARTIAL | NOT_RUN |
-| P2-CLI-09 | Explicit triage-to-encounter/queue visit association through shared queue-ticket/appointment keys | IMPLEMENTED; history projection returns encounter ID/number only for one unambiguous visit match | PARTIAL; PostgreSQL tests added for queue-linked, appointment-only, unlinked and ambiguous observations; permission-boundary coverage and latest CI result remain | NOT_RUN |
+| P2-CLI-09 | Explicit triage-to-encounter/queue visit association through shared queue-ticket/appointment keys | IMPLEMENTED; history projection returns encounter ID/number only for one unambiguous visit match | PARTIAL; PostgreSQL tests for queue-linked, appointment-only, unlinked and ambiguous observations passed in CI #1305; broader tenant/facility authorization-boundary coverage remains | NOT_RUN |
 | P2-CLI-10 | Encounter drill-down: notes, diagnoses, orders, invoices, identity provenance and audit permission | IMPLEMENTED for supported linked records | PARTIAL; interaction and authorization tests remain | NOT_RUN |
 | P2-CLI-11 | Full clinical safety suite and clinician governance review | NOT_STARTED | NOT_TESTED | NOT_RUN |
 
-**Critical data-integrity rule:** never associate triage observations to an encounter using patient ID alone. The existing schema carries explicit queue-ticket and appointment references on both triage observations and encounters. The history projection resolves through those visit keys within the same tenant, facility and patient, and exposes a link only when exactly one encounter matches. Zero matches remain UNLINKED; multiple matches remain AMBIGUOUS. Complete appointment-only and permission-boundary tests before marking verification PASSED.
+**Critical data-integrity rule:** never associate triage observations to an encounter using patient ID alone. The existing schema carries explicit queue-ticket and appointment references on both triage observations and encounters. The history projection resolves through those visit keys within the same tenant, facility and patient, and exposes a link only when exactly one encounter matches. Zero matches remain UNLINKED; multiple matches remain AMBIGUOUS. Appointment-only, queue-linked, unlinked and ambiguous-match PostgreSQL tests pass on the current green commit. Complete broader tenant/facility authorization-boundary tests before marking verification PASSED.
 
 MedHub records clinician-assigned acuity; it must not autonomously calculate acuity, diagnose or recommend treatment.
 
