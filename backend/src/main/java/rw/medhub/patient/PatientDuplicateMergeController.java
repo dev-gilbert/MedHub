@@ -34,6 +34,12 @@ public class PatientDuplicateMergeController {
         merges.approveMerge(facilityId,requestId,r.reason());
     }
 
+    @PostMapping("/merge-requests/{requestId}/reject")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reject(@PathVariable UUID facilityId,@PathVariable UUID requestId,@Valid @RequestBody ApprovalRequest r){
+        merges.rejectMerge(facilityId,requestId,r.reason());
+    }
+
     @PostMapping("/merge-requests/{requestId}/execute")
     public PatientDuplicateMergeService.MergeResult execute(@PathVariable UUID facilityId,@PathVariable UUID requestId){
         return merges.executeMerge(facilityId,requestId);
