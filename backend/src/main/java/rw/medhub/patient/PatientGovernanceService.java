@@ -56,6 +56,9 @@ public class PatientGovernanceService {
              where tenant_id=? and facility_id=? and patient_id=? and id=?
                and relationship_type <> 'EMERGENCY_CONTACT'
                and revoked_at is null and (valid_until is null or valid_until>now())
+               and exists(select 1 from patient_facility_access a where a.tenant_id=patient_relationships.tenant_id
+                 and a.facility_id=patient_relationships.facility_id and a.patient_id=patient_relationships.patient_id
+                 and a.access_status='ACTIVE')
             """, Integer.class, tenant, facilityId, patientId, input.relationshipId());
         if (relationshipCount == null || relationshipCount != 1)
             throw new IllegalArgumentException("An active, non-emergency patient relationship is required");
@@ -102,6 +105,7 @@ public class PatientGovernanceService {
         if(input.expiresAt()!=null && !input.expiresAt().isAfter(input.effectiveAt()==null?OffsetDateTime.now():input.effectiveAt()))
             throw new IllegalArgumentException("Consent expiry must follow its effective date");
         UUID tenant=tenant(), actor=actorUserId(tenant);
+        requirePatientAccess(tenant,facilityId,patientId);
         UUID authorityId=input.representativeAuthorityId();
         if("AUTHORIZED_PROXY".equals(input.captureMethod())) {
             if(authorityId==null) throw new IllegalArgumentException("Proxy consent requires a verified representative authority");
@@ -141,10 +145,20 @@ public class PatientGovernanceService {
                    capture_method,effective_at,expires_at,created_at
               from patient_consent_events
              where tenant_id=? and facility_id=? and patient_id=?
+               and exists(select 1 from patient_facility_access a where a.tenant_id=patient_consent_events.tenant_id
+                 and a.facility_id=patient_consent_events.facility_id and a.patient_id=patient_consent_events.patient_id
+                 and a.access_status='ACTIVE')
              order by effective_at desc,created_at desc
             """,tenant(),facilityId,patientId);
     }
 
+    private void requirePatientAccess(UUID tenant,UUID facilityId,UUID patientId) {
+        Integer count=jdbc.queryForObject("""
+            select count(*) from patient_facility_access
+             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE'
+            """,Integer.class,tenant,facilityId,patientId);
+        if(count==null || count!=1) throw new org.springframework.dao.EmptyResultDataAccessException("Patient is not accessible at this facility",1);
+    }
     private void require(UUID facilityId,String permission) {
         if(tenant()==null) throw new IllegalStateException("Tenant context is required");
         if(!authorization.hasPermission(facilityId,permission)) throw new AccessDeniedException("Permission denied");
