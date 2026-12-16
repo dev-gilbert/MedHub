@@ -130,20 +130,31 @@ public class AuditedReportExportService {
         if(row.expiresAt()==null || !row.expiresAt().isAfter(OffsetDateTime.now())){
             jdbc.update("update report_export_requests set status='EXPIRED',updated_at=now() where tenant_id=? and id=?",tenant,exportId);
             downloadEvent(tenant,facilityId,exportId,actor,"EXPIRED","EXPORT_EXPIRED");
-            throw new IllegalStateException("Export has expired");
+            audit.record("report.export.download.expired","report_export",exportId.toString(),AuditEventService.Outcome.DENIED,
+                "EXPORT_EXPIRED",null,facilityId,Map.of());
+            return new DownloadDecision(null,"EXPORT_EXPIRED");
         }
         Path path=storageRoot.resolve(row.objectKey()).normalize();
-        if(!path.startsWith(storageRoot) || !Files.isRegularFile(path))
-            throw new IllegalStateException("Private export object is unavailable");
+        if(!path.startsWith(storageRoot) || !Files.isRegularFile(path)){
+            downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","OBJECT_UNAVAILABLE");
+            return new DownloadDecision(null,"OBJECT_UNAVAILABLE");
+        }
         try{
             if(!MessageDigest.isEqual(row.checksum().getBytes(StandardCharsets.US_ASCII),
-                sha256(Files.readAllBytes(path)).getBytes(StandardCharsets.US_ASCII)))
-                throw new IllegalStateException("Export integrity check failed");
-        }catch(IOException e){throw new IllegalStateException("Export integrity check failed",e);}
+                sha256(Files.readAllBytes(path)).getBytes(StandardCharsets.US_ASCII))){
+                downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","CHECKSUM_MISMATCH");
+                audit.record("report.export.download.integrity_failure","report_export",exportId.toString(),
+                    AuditEventService.Outcome.FAILURE,"CHECKSUM_MISMATCH",null,facilityId,Map.of());
+                return new DownloadDecision(null,"CHECKSUM_MISMATCH");
+            }
+        }catch(IOException e){
+            downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","OBJECT_READ_FAILURE");
+            return new DownloadDecision(null,"OBJECT_READ_FAILURE");
+        }
         downloadEvent(tenant,facilityId,exportId,actor,"SUCCESS","AUTHORIZED_DOWNLOAD");
         audit.record("report.export.downloaded","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
             "AUTHORIZED_DOWNLOAD",null,facilityId,Map.of("requested_by",row.requestedBy().toString()));
-        return new DownloadFile(path,"medhub-"+exportId+".csv");
+        return new DownloadDecision(new DownloadFile(path,"medhub-"+exportId+".csv"),null);
     }
 
     private void downloadEvent(UUID tenant,UUID facility,UUID export,UUID actor,String outcome,String reason){
@@ -178,5 +189,6 @@ public class AuditedReportExportService {
     public record ExportRequest(String reportType,String purpose,String format,List<String> columns,Map<String,Object> filters){}
     public record ExportReceipt(UUID id,String status,long rowCount,OffsetDateTime expiresAt,List<String> columns){}
     public record DownloadFile(Path path,String fileName){}
+    public record DownloadDecision(DownloadFile file,String errorCode){}
     private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy){}
 }
