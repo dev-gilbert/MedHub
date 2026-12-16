@@ -180,13 +180,15 @@ class PatientHistoryServiceIntegrationTest {
         });
     }
 
-    @Test void triageHistoryLinksOnlyUnambiguousQueueVisitsToTheirEncounter() {
+    @Test void triageHistoryLinksOnlyUnambiguousVisitsToTheirEncounter() {
         when(authorization.hasPermission(any(),anyString())).thenReturn(true);
         UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), actor=UUID.randomUUID(), patient=UUID.randomUUID();
         UUID department=UUID.randomUUID(), servicePoint=UUID.randomUUID();
-        UUID linkedQueue=UUID.randomUUID(), ambiguousQueue=UUID.randomUUID();
+        UUID linkedQueue=UUID.randomUUID(), ambiguousQueue=UUID.randomUUID(), appointment=UUID.randomUUID();
         UUID linkedTriage=UUID.randomUUID(), unlinkedTriage=UUID.randomUUID(), ambiguousTriage=UUID.randomUUID();
+        UUID appointmentTriage=UUID.randomUUID();
         UUID linkedEncounter=UUID.randomUUID(), ambiguousEncounterA=UUID.randomUUID(), ambiguousEncounterB=UUID.randomUUID();
+        UUID appointmentEncounter=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         TransactionTemplate tx=new TransactionTemplate(transactionManager);
 
@@ -232,6 +234,19 @@ class PatientHistoryServiceIntegrationTest {
               values(?,?,?,?,?,?,?,now()-interval '3 minutes')
               """,ambiguousTriage,tenant,facility,patient,ambiguousQueue,actor,"ROUTINE");
             jdbc.update("""
+              insert into appointments(id,tenant_id,facility_id,patient_id,department_id,service_point_id,
+                appointment_number,appointment_type,status,starts_at,ends_at,created_by)
+              values(?,?,?,?,?,?,'APT-TRIAGE-LINK','WALK_IN','IN_SERVICE',now(),now()+interval '15 minutes',?)
+              """,appointment,tenant,facility,patient,department,servicePoint,actor);
+            jdbc.update("""
+              insert into triage_observations(id,tenant_id,facility_id,patient_id,appointment_id,recorded_by,acuity_code,observed_at)
+              values(?,?,?,?,?,?,?,now()-interval '4 minutes')
+              """,appointmentTriage,tenant,facility,patient,appointment,actor,"ROUTINE");
+            jdbc.update("""
+              insert into encounters(id,tenant_id,facility_id,patient_id,appointment_id,encounter_number,encounter_type,status,created_by)
+              values(?,?,?,?,?,'ENC-APPOINTMENT','OUTPATIENT','OPEN',?)
+              """,appointmentEncounter,tenant,facility,patient,appointment,actor);
+            jdbc.update("""
               insert into encounters(id,tenant_id,facility_id,patient_id,queue_ticket_id,encounter_number,encounter_type,status,created_by)
               values(?,?,?,?,?,'ENC-LINKED','OUTPATIENT','OPEN',?)
               """,linkedEncounter,tenant,facility,patient,linkedQueue,actor);
@@ -253,10 +268,16 @@ class PatientHistoryServiceIntegrationTest {
             .filter(row -> unlinkedTriage.equals(row.get("id"))).findFirst().orElseThrow();
         var ambiguous=clinical.triageObservations().stream()
             .filter(row -> ambiguousTriage.equals(row.get("id"))).findFirst().orElseThrow();
+        var appointmentLinked=clinical.triageObservations().stream()
+            .filter(row -> appointmentTriage.equals(row.get("id"))).findFirst().orElseThrow();
+
 
         assertEquals(linkedEncounter,linked.get("encounter_id"));
         assertEquals("ENC-LINKED",linked.get("encounter_number"));
         assertEquals("LINKED",linked.get("encounter_link_status"));
+        assertEquals(appointmentEncounter,appointmentLinked.get("encounter_id"));
+        assertEquals("ENC-APPOINTMENT",appointmentLinked.get("encounter_number"));
+        assertEquals("LINKED",appointmentLinked.get("encounter_link_status"));
         assertNull(unlinked.get("encounter_id"));
         assertEquals("UNLINKED",unlinked.get("encounter_link_status"));
         assertNull(ambiguous.get("encounter_id"));
