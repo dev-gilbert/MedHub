@@ -1,0 +1,58 @@
+package rw.medhub.patient;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.UUID;
+
+import rw.medhub.platform.audit.AuditEventService;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+class PatientGovernanceServiceTest {
+    private final JdbcTemplate jdbc=mock(JdbcTemplate.class);
+    private final MedHubAuthorization authorization=mock(MedHubAuthorization.class);
+    private final AuditEventService audit=mock(AuditEventService.class);
+    private final PatientGovernanceService service=new PatientGovernanceService(jdbc,authorization,audit);
+
+    @AfterEach void clear(){
+        TenantContext.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test void representativeAuthorityRequiresDedicatedPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.representative.manage")).thenReturn(false);
+        var request=new PatientGovernanceService.AuthorityInput(UUID.randomUUID(),"LEGAL_GUARDIAN",
+            List.of("RECORD_ACCESS"),"synthetic-evidence","DOCUMENT_REVIEW",null,null);
+        assertThrows(AccessDeniedException.class,()->service.createAuthority(facility,UUID.randomUUID(),request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void consentCaptureRequiresDedicatedPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.consent.capture")).thenReturn(false);
+        var request=new PatientGovernanceService.ConsentInput("CARE","CARE_DELIVERY","GRANTED","{}",
+            "policy-1",null,"IN_PERSON",null,"synthetic-evidence",null,null);
+        assertThrows(AccessDeniedException.class,()->service.recordConsent(facility,UUID.randomUUID(),request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void consentHistoryRequiresReadPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.consent.read")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.consentHistory(facility,UUID.randomUUID()));
+        verifyNoInteractions(jdbc,audit);
+    }
+}
