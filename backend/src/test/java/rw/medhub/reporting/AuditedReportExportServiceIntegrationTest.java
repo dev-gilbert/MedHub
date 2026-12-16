@@ -83,8 +83,8 @@ class AuditedReportExportServiceIntegrationTest {
 
             var decision=exports.authorizeDownload(facility,receipt.id());
             assertNull(decision.errorCode());
-            assertTrue(Files.isRegularFile(decision.file().path()));
-            String csv=Files.readString(decision.file().path());
+            assertNotNull(decision.file().bytes());
+            String csv=new String(decision.file().bytes(),java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(csv.contains("\"'=2+2\""),"CSV formula-like values must be neutralized");
             assertTrue(csv.contains("MRN-"+patient));
 
