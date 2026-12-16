@@ -44,7 +44,7 @@ public class PatientDuplicateMergeService {
             """,decision,actor,reason.trim(),tenant,facilityId,reviewId);
         if(changed!=1) throw new IllegalStateException("Duplicate review is not open or was already decided");
         audit.record("patient.duplicate_review.decided","patient_duplicate_review",reviewId.toString(),
-            AuditEventService.Outcome.SUCCESS,decision,null,facilityId,Map.of("reason",reason.trim()));
+            AuditEventService.Outcome.SUCCESS,decision,null,facilityId,Map.of("decision",decision));
     }
 
     @Transactional
@@ -91,7 +91,7 @@ public class PatientDuplicateMergeService {
             """,actor,reason.trim(),tenant,facilityId,requestId,actor);
         if(changed!=1) throw new AccessDeniedException("Merge request is unavailable or approval must be performed by a different user");
         audit.record("patient.merge.approved","patient_merge_request",requestId.toString(),
-            AuditEventService.Outcome.SUCCESS,"INDEPENDENT_APPROVAL",null,facilityId,Map.of("reason",reason.trim()));
+            AuditEventService.Outcome.SUCCESS,"INDEPENDENT_APPROVAL",null,facilityId,Map.of("independent_approval",true));
     }
 
     @Transactional
