@@ -52,7 +52,7 @@ public class PatientDuplicateMergeService {
 
     @Transactional(readOnly=true)
     public java.util.List<Map<String,Object>> mergeRequests(UUID facilityId) {
-        require(facilityId,"patient.duplicate.merge.approve");
+        require(facilityId,"patient.duplicate.review");
         return jdbc.queryForList("""
           select r.id,r.duplicate_review_id,r.surviving_patient_id,r.merged_patient_id,
                  r.proposed_by,r.proposal_reason,r.status,r.approved_by,r.approval_reason,
