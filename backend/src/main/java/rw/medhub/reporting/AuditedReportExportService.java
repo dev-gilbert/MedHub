@@ -25,6 +25,7 @@ import org.springframework.util.StringUtils;
 /** Minimum-necessary CSV exports stored outside the web root and served only after authorization. */
 @Service
 public class AuditedReportExportService {
+    private static final long MAX_EXPORT_BYTES=64L*1024L*1024L;
     private static final Map<String,String> PATIENT_COLUMNS=Map.of(
         "MRN","p.medical_record_number",
         "GIVEN_NAME","p.given_name",
@@ -161,6 +162,10 @@ public class AuditedReportExportService {
         final byte[] verifiedBytes;
         try{
             verifiedBytes=Files.readAllBytes(path);
+            if(verifiedBytes.length>MAX_EXPORT_BYTES){
+                downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","OBJECT_TOO_LARGE");
+                return new DownloadDecision(null,"OBJECT_TOO_LARGE");
+            }
             if(!MessageDigest.isEqual(row.checksum().getBytes(StandardCharsets.US_ASCII),
                 sha256(verifiedBytes).getBytes(StandardCharsets.US_ASCII))){
                 downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","CHECKSUM_MISMATCH");
