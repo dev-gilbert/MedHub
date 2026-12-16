@@ -1,6 +1,5 @@
 package rw.medhub.reporting;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -9,7 +8,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -39,13 +38,13 @@ public class AuditedReportExportController {
             return ResponseEntity.status(status).cacheControl(org.springframework.http.CacheControl.noStore()).build();
         }
         var file=decision.file();
-        Path path=file.path();
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("text/csv"))
             .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\""+file.fileName()+"\"")
             .header(HttpHeaders.CACHE_CONTROL,"no-store, private")
             .header("X-Content-Type-Options","nosniff")
-            .body(new FileSystemResource(path));
+            .contentLength(file.bytes().length)
+            .body(new ByteArrayResource(file.bytes()));
     }
 
     public record ExportRequest(@NotBlank String reportType,@NotBlank @Size(min=10,max=2000) String purpose,
