@@ -145,12 +145,13 @@ public class PatientDuplicateMergeService {
         PatientState survivor=states.get(request.survivor()), source=states.get(request.source());
         if(survivor==null || source==null || !"ACTIVE".equals(survivor.status()) || !"ACTIVE".equals(source.status()))
             throw new IllegalStateException("Both patient records must still be active in the same facility");
-        Integer activeAccess=jdbc.queryForObject("""
-            select count(*) from patient_facility_access
+        java.util.List<UUID> activeAccess=jdbc.queryForList("""
+            select patient_id from patient_facility_access
              where tenant_id=? and facility_id=? and patient_id in (?,?)
                and access_status='ACTIVE'
-            """,Integer.class,tenant,facilityId,request.survivor(),request.source());
-        if(activeAccess==null || activeAccess!=2)
+             order by patient_id for update
+            """,UUID.class,tenant,facilityId,request.survivor(),request.source());
+        if(activeAccess.size()!=2)
             throw new IllegalStateException("Both patient records must retain active access at the merge facility");
 
         Boolean identifierConflict=jdbc.queryForObject("""
