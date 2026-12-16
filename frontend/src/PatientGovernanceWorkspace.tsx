@@ -138,14 +138,16 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
     <form className="stack" onSubmit={e=>submit(e,d=>call(patientBase+'/consents',{method:'POST',body:JSON.stringify({
       consentType:d.get('consentType'),purposeCode:d.get('purposeCode'),status:d.get('status'),scopeJson:d.get('scopeJson')||'{}',
       policyVersion:d.get('policyVersion'),formVersion:d.get('formVersion')||null,captureMethod:d.get('captureMethod'),
-      representativeAuthorityId:d.get('representativeAuthorityId')||null,evidenceReference:d.get('evidenceReference')||null
+      representativeAuthorityId:d.get('representativeAuthorityId')||null,evidenceReference:d.get('evidenceReference')||null,
+      effectiveAt:d.get('effectiveAt')?new Date(String(d.get('effectiveAt'))).toISOString():null,
+      expiresAt:d.get('expiresAt')?new Date(String(d.get('expiresAt'))).toISOString():null
     })}))}>
      <div className="two-column"><label>Consent type<input name="consentType" required maxLength={60} placeholder="e.g. CARE"/></label><label>Purpose code<input name="purposeCode" required maxLength={80} placeholder="e.g. CARE_DELIVERY"/></label></div>
      <label>Decision<select name="status"><option>GRANTED</option><option>REFUSED</option><option>WITHDRAWN</option><option>EXPIRED</option></select></label>
      <label>Scope JSON<input name="scopeJson" defaultValue="{}" required/></label><div className="two-column"><label>Policy version<input name="policyVersion" required maxLength={40}/></label><label>Form version<input name="formVersion" maxLength={40}/></label></div>
      <label>Capture method<select name="captureMethod"><option>IN_PERSON</option><option>PAPER_DIGITIZED</option><option>PATIENT_PORTAL</option><option>AUTHORIZED_PROXY</option></select></label>
      <label>Representative authority for proxy consent<select name="representativeAuthorityId"><option value="">Patient directly</option>{authorities.filter(a=>!a.revoked_at).map(a=><option key={text(a,'id')} value={text(a,'id')}>{text(a,'authority_type')}</option>)}</select></label>
-     <label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><button className="primary" disabled={busy}>Record consent decision</button>
+     <div className="two-column"><label>Effective from<input name="effectiveAt" type="datetime-local"/></label><label>Expires at<input name="expiresAt" type="datetime-local"/></label></div><label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><button className="primary" disabled={busy}>Record consent decision</button>
     </form>
     <div className="list">{consents.map(c=><div className="list-row" key={text(c,'id')}><div className="split-heading"><strong>{text(c,'consent_type')} · {text(c,'purpose_code')}</strong><span>{text(c,'status')}</span></div><small>{text(c,'capture_method')} · captured by {text(c,'captured_by')} · effective {date(c.effective_at)} · expires {date(c.expires_at)} · evidence {text(c,'evidence_reference')||'not supplied'}</small></div>)}</div>
    </section>}
