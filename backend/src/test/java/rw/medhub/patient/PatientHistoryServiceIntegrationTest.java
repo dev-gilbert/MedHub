@@ -68,12 +68,16 @@ class PatientHistoryServiceIntegrationTest {
             jdbc.update("""
               insert into invoices(id,tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
                 currency,subtotal,tax_total,total,amount_paid,issued_at,created_by)
-              values(?,?,?,?,?,'ISSUED','POSTPAID','RWF',12000,0,12000,0,now(),?)
+              values(?,?,?,?,?,'DRAFT','POSTPAID','RWF',12000,0,12000,0,null,?)
               """,invoice,tenant,facility,oldest,"HIST-"+invoice,actor);
             jdbc.update("""
               insert into invoice_lines(tenant_id,invoice_id,description,quantity,unit_price,line_total)
               values(?,?,'Historical consultation',1,12000,12000)
               """,tenant,invoice);
+            jdbc.update("""
+              update invoices set status='ISSUED',issued_at=now()
+               where tenant_id=? and facility_id=? and id=?
+              """,tenant,facility,invoice);
 
             jdbc.update("""
               insert into encounters(id,tenant_id,facility_id,patient_id,encounter_number,encounter_type,
