@@ -113,7 +113,7 @@ class PatientHistoryServiceIntegrationTest {
         assertEquals("MERGED",jdbc.queryForObject(
             "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,oldest));
         assertEquals(2,jdbc.queryForObject(
-            "select count(*) from audit_events where tenant_id=? and action_key in ('patient.history.financial.read','patient.history.clinical.read')",
+            "select count(*) from audit_events where tenant_id=? and action in ('patient.history.financial.read','patient.history.clinical.read')",
             Integer.class,tenant));
     }
 
