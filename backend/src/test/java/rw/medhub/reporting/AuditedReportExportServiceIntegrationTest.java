@@ -63,6 +63,14 @@ class AuditedReportExportServiceIntegrationTest {
                   """,patient,tenant,facility,"MRN-"+patient,actor);
                 jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
                     tenant,facility,patient,actor);
+                UUID mergedPatient=UUID.randomUUID();
+                jdbc.update("""
+                  insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
+                    record_status,merged_into_patient_id,created_by,country_code,preferred_language)
+                  values(?,?,?,?,'Merged','Source','MERGED',?,?, 'RW','en')
+                  """,mergedPatient,tenant,facility,"MRN-"+mergedPatient,patient,actor);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,mergedPatient,actor);
             });
             Jwt jwt=Jwt.withTokenValue("synthetic-export-"+actor).header("alg","none")
                 .issuer("https://export-service.test").subject("exporter-"+actor)
