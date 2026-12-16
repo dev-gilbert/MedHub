@@ -50,26 +50,18 @@ class PatientHistoryServiceIntegrationTest {
                 actor,"history-actor-"+actor);
             jdbc.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,actor);
 
+            // Seed all identities and their historical rows while each identity is still active.
             insertPatient(tenant,facility,actor,survivor,"SURVIVOR-"+survivor,"ACTIVE",null);
-            insertPatient(tenant,facility,actor,intermediate,"INTERMEDIATE-"+intermediate,"MERGED",survivor);
-            insertPatient(tenant,facility,actor,oldest,"OLDEST-"+oldest,"MERGED",intermediate);
+            insertPatient(tenant,facility,actor,intermediate,"INTERMEDIATE-"+intermediate,"ACTIVE",null);
+            insertPatient(tenant,facility,actor,oldest,"OLDEST-"+oldest,"ACTIVE",null);
             insertPatient(tenant,facility,actor,unrelated,"UNRELATED-"+unrelated,"ACTIVE",null);
 
-            jdbc.update("""
-              insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
-              values(?,?,?,?,'REGISTRATION')
-              """,tenant,facility,survivor,actor);
-
-            jdbc.update("""
-              insert into patient_merge_history(tenant_id,facility_id,surviving_patient_id,merged_patient_id,
-                reason,approved_by,executed_by,provenance)
-              values(?,?,?,?,'Synthetic verified duplicate',?,?, '{}'::jsonb)
-              """,tenant,facility,survivor,intermediate,actor,actor);
-            jdbc.update("""
-              insert into patient_merge_history(tenant_id,facility_id,surviving_patient_id,merged_patient_id,
-                reason,approved_by,executed_by,provenance)
-              values(?,?,?,?,'Synthetic earlier duplicate',?,?, '{}'::jsonb)
-              """,tenant,facility,intermediate,oldest,actor,actor);
+            for (UUID patient : java.util.List.of(survivor,intermediate,oldest)) {
+                jdbc.update("""
+                  insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
+                  values(?,?,?,?,'REGISTRATION')
+                  """,tenant,facility,patient,actor);
+            }
 
             jdbc.update("""
               insert into invoices(id,tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
@@ -91,6 +83,26 @@ class PatientHistoryServiceIntegrationTest {
                 status,content,created_by)
               values(?,?,?,'HISTORY',1,'DRAFT','Synthetic historical note',?)
               """,tenant,facility,encounter,actor);
+
+            // Reproduce two historical merge generations; access rows remain for FK/audit provenance.
+            jdbc.update("""
+              update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
+               where tenant_id=? and id=?
+              """,survivor,tenant,intermediate);
+            jdbc.update("""
+              update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
+               where tenant_id=? and id=?
+              """,intermediate,tenant,oldest);
+            jdbc.update("""
+              insert into patient_merge_history(tenant_id,facility_id,surviving_patient_id,merged_patient_id,
+                reason,approved_by,executed_by,provenance)
+              values(?,?,?,?,'Synthetic verified duplicate',?,?, '{}'::jsonb)
+              """,tenant,facility,survivor,intermediate,actor,actor);
+            jdbc.update("""
+              insert into patient_merge_history(tenant_id,facility_id,surviving_patient_id,merged_patient_id,
+                reason,approved_by,executed_by,provenance)
+              values(?,?,?,?,'Synthetic earlier duplicate',?,?, '{}'::jsonb)
+              """,tenant,facility,intermediate,oldest,actor,actor);
         });
 
         authenticate(actor);
@@ -98,11 +110,13 @@ class PatientHistoryServiceIntegrationTest {
         var clinical=history.clinicalHistory(facility,survivor);
 
         assertEquals(3,financial.includedPatientIdentities().size());
+        assertEquals(2,financial.mergeHistory().size());
         assertEquals(1,financial.invoices().size());
         assertEquals(oldest,financial.invoices().get(0).get("source_patient_id"));
         assertEquals("HIST-"+invoice,financial.invoices().get(0).get("invoice_number"));
         assertEquals(1,financial.invoiceLines().size());
         assertEquals(3,clinical.includedPatientIdentities().size());
+        assertEquals(2,clinical.mergeHistory().size());
         assertEquals(1,clinical.encounters().size());
         assertEquals(oldest,clinical.encounters().get(0).get("source_patient_id"));
         assertEquals(1,clinical.clinicalNotes().size());
