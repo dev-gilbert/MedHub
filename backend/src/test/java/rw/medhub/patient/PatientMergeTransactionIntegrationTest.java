@@ -83,10 +83,10 @@ class PatientMergeTransactionIntegrationTest {
                     actor,"actor-"+actor);
                 insertPatient(tenant,facility,actor,survivor,"SURVIVOR-"+survivor);
                 insertPatient(tenant,facility,actor,source,"SOURCE-"+source);
-                jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
-                    survivor,tenant,source);
                 jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
                     tenant,facility,source,actor);
+                jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
+                    survivor,tenant,source);
             });
             assertThrows(DataAccessException.class,()->tx.executeWithoutResult(status->
                 jdbc.update("""
