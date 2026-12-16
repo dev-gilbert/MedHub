@@ -60,6 +60,7 @@ public class AuditedReportExportService {
         if(status!=null && !Set.of("ACTIVE","MERGED","INACTIVE","DECEASED").contains(status.toString()))
             throw new IllegalArgumentException("Unsupported record status filter");
         UUID tenant=tenant(),actor=actor(tenant),exportId=UUID.randomUUID();
+        cleanupExpiredExports(tenant,facilityId);
         String filtersJson;
         try{filtersJson=mapper.writeValueAsString(filters);}catch(Exception e){throw new IllegalArgumentException("Invalid export filters",e);}
         jdbc.update("""
@@ -129,6 +130,7 @@ public class AuditedReportExportService {
         if(!"READY".equals(row.status())) throw new IllegalStateException("Export is not available for download");
         if(row.expiresAt()==null || !row.expiresAt().isAfter(OffsetDateTime.now())){
             jdbc.update("update report_export_requests set status='EXPIRED',updated_at=now() where tenant_id=? and id=?",tenant,exportId);
+            deletePrivateObject(row.objectKey());
             downloadEvent(tenant,facilityId,exportId,actor,"EXPIRED","EXPORT_EXPIRED");
             audit.record("report.export.download.expired","report_export",exportId.toString(),AuditEventService.Outcome.DENIED,
                 "EXPORT_EXPIRED",null,facilityId,Map.of());
@@ -155,6 +157,24 @@ public class AuditedReportExportService {
         audit.record("report.export.downloaded","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
             "AUTHORIZED_DOWNLOAD",null,facilityId,Map.of("requested_by",row.requestedBy().toString()));
         return new DownloadDecision(new DownloadFile(path,"medhub-"+exportId+".csv"),null);
+    }
+
+    private void cleanupExpiredExports(UUID tenant,UUID facility){
+        List<String> keys=jdbc.queryForList("""
+          select object_key from report_export_requests
+           where tenant_id=? and facility_id=? and status='READY' and expires_at<=now() and object_key is not null
+          """,String.class,tenant,facility);
+        for(String key:keys) deletePrivateObject(key);
+        if(!keys.isEmpty()) jdbc.update("""
+          update report_export_requests set status='EXPIRED',updated_at=now()
+           where tenant_id=? and facility_id=? and status='READY' and expires_at<=now()
+          """,tenant,facility);
+    }
+    private void deletePrivateObject(String objectKey){
+        if(objectKey==null) return;
+        Path path=storageRoot.resolve(objectKey).normalize();
+        if(!path.startsWith(storageRoot)) throw new IllegalStateException("Invalid private export object path");
+        try{Files.deleteIfExists(path);}catch(IOException e){throw new IllegalStateException("Expired private export could not be deleted",e);}
     }
 
     private void downloadEvent(UUID tenant,UUID facility,UUID export,UUID actor,String outcome,String reason){
