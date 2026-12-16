@@ -184,8 +184,12 @@ public class PatientDuplicateMergeService {
             request.survivor(),tenant,facilityId,request.source());
         int orders=jdbc.update("update clinical_orders set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
             request.survivor(),tenant,facilityId,request.source());
-        int invoices=jdbc.update("update invoices set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
+        // Invoices are legal/financial source documents. V26 makes every issued
+        // invoice's patient and amount facts immutable, so retain the original
+        // patient FK and resolve identity through the MERGED source record.
+        int invoicesRetained=jdbc.queryForObject("""
+            select count(*) from invoices where tenant_id=? and facility_id=? and patient_id=?
+            """,Integer.class,tenant,facilityId,request.source());
         int followups=jdbc.update("update follow_up_tasks set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
             request.survivor(),tenant,facilityId,request.source());
 
@@ -197,7 +201,7 @@ public class PatientDuplicateMergeService {
             request.approver(),executor,"{\"method\":\"approved_transactional_reparent\",\"identifiers\":"+identifiers+
               ",\"relationships_retained_for_reverification\":"+relationshipsRetained+
               ",\"appointments\":"+appointments+",\"queue_tickets\":"+queues+",\"triage\":"+triage+
-              ",\"encounters\":"+encounters+",\"clinical_orders\":"+orders+",\"invoices\":"+invoices+
+              ",\"encounters\":"+encounters+",\"clinical_orders\":"+orders+",\"invoices_retained_for_financial_provenance\":"+invoicesRetained+
               ",\"follow_up_tasks\":"+followups+"}");
         jdbc.update("""
             update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
@@ -214,7 +218,7 @@ public class PatientDuplicateMergeService {
         audit.record("patient.merge.executed","patient_merge_history",historyId.toString(),
             AuditEventService.Outcome.SUCCESS,"ATOMIC_MERGE",null,facilityId,
             Map.of("surviving_patient_id",request.survivor().toString(),"merged_patient_id",request.source().toString()));
-        return new MergeResult(historyId,request.survivor(),request.source(),identifiers,appointments,encounters,invoices);
+        return new MergeResult(historyId,request.survivor(),request.source(),identifiers,appointments,encounters,invoicesRetained);
     }
 
     private void require(UUID facility,String permission){
@@ -234,5 +238,5 @@ public class PatientDuplicateMergeService {
     private record MergeRequest(UUID id,UUID reviewId,UUID survivor,UUID source,UUID proposer,UUID approver,String reason){}
     private record PatientState(String status,String mrn){}
     public record MergeResult(UUID historyId,UUID survivingPatientId,UUID mergedPatientId,
-        int identifiersMoved,int appointmentsMoved,int encountersMoved,int invoicesMoved){}
+        int identifiersMoved,int appointmentsMoved,int encountersMoved,int invoicesRetainedForFinancialProvenance){}
 }
