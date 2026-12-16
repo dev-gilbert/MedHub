@@ -13,6 +13,7 @@ type Patient = {
 };
 
 type ApiCall = <T,>(path: string, init?: RequestInit) => Promise<T>;
+import PatientChart from './PatientChart';
 
 export default function PatientWorkspace({ facilityId, call }: { facilityId: string; call: ApiCall }) {
   const [query, setQuery] = useState('');
@@ -22,6 +23,7 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -106,13 +108,14 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
         <small>{candidate.dateOfBirth ?? 'Date of birth not recorded'} · {candidate.phone ?? 'No phone'}</small>
       </article>)}</div>
     </section>}
+    {selectedPatient && <PatientChart facilityId={facilityId} patient={selectedPatient} call={call} onClose={() => setSelectedPatient(null)} />}
     <section className="panel">
       <div className="split-heading"><div><p className="eyebrow">Facility patient index</p><h2>Search results</h2></div><span>{patients.length} records</span></div>
       {patients.length === 0 ? <p className="lead">Search for an existing patient to begin.</p> : <div className="list">
-        {patients.map(patient => <article className="list-row" key={patient.id}>
+        {patients.map(patient => <button type="button" className={selectedPatient?.id === patient.id ? 'list-row selected' : 'list-row'} key={patient.id} onClick={() => setSelectedPatient(patient)}>
           <div className="split-heading"><strong>{patient.familyName}, {patient.givenName} {patient.middleName ?? ''}</strong><span>{patient.medicalRecordNumber}</span></div>
-          <small>{patient.dateOfBirth ?? 'Date of birth not recorded'} · {patient.phone ?? 'No phone'} · {patient.status}</small>
-        </article>)}
+          <small>{patient.dateOfBirth ?? 'Date of birth not recorded'} · {patient.phone ?? 'No phone'} · {patient.status} · Open chart →</small>
+        </button>)}
       </div>}
     </section>
   </div>;
