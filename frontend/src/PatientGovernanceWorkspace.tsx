@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 
 type ApiCall = <T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row = Record<string,unknown>;
@@ -36,7 +37,7 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
    setBusy(true);setError('');setMessage('');
    try{await fn();await refresh();setMessage(success);}catch(e){setError(e instanceof Error?e.message:'Governance action failed.');}finally{setBusy(false);}
  }
- async function submit(event:React.FormEvent<HTMLFormElement>,fn:(data:FormData)=>Promise<void>,refresh=refreshPatient){
+ async function submit(event:FormEvent<HTMLFormElement>,fn:(data:FormData)=>Promise<void>,refresh=refreshPatient){
    event.preventDefault();const form=event.currentTarget;const data=new FormData(form);
    await act(()=>fn(data),'Governance record saved.',refresh);
    form.reset();
