@@ -6,7 +6,7 @@ type Patient = {id:string;medicalRecordNumber:string;givenName:string;familyName
 const text=(r:Row,k:string)=>r[k]==null?'':String(r[k]);
 const date=(v:unknown)=>v?new Date(String(v)).toLocaleString():'Not recorded';
 
-export default function PatientGovernanceWorkspace({facilityId,patient,call}:{facilityId:string;patient?:Patient|null;call:ApiCall}){
+export default function PatientGovernanceWorkspace({facilityId,patient,call}:{facilityId:string;patient?:Patient|null;patients?:Patient[];call:ApiCall}){
  const [reviews,setReviews]=useState<Row[]>([]),[merges,setMerges]=useState<Row[]>([]);
  const [relationships,setRelationships]=useState<Row[]>([]),[authorities,setAuthorities]=useState<Row[]>([]),[consents,setConsents]=useState<Row[]>([]);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -47,6 +47,18 @@ export default function PatientGovernanceWorkspace({facilityId,patient,call}:{fa
     <p className="eyebrow">Patient identity governance</p><h2>Duplicate review worklist</h2>
     <p className="lead">Review potential matches manually. A duplicate decision never merges records by itself.</p>
     <button className="quiet" disabled={busy} onClick={()=>void act(async()=>{},'Worklists refreshed.')}>Refresh worklists</button>
+
+    <form className="stack" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void act(()=>call(base+'/patients/duplicate-reviews',{method:'POST',body:JSON.stringify({
+      candidatePatientId:d.get('candidatePatientId'),possibleMatchPatientId:d.get('possibleMatchPatientId'),reason:d.get('reason')
+    })}),'Duplicate review opened.');}}>
+     <div className="two-column">
+      <label>Candidate patient<select name="candidatePatientId" required>{patients.map(p=><option key={p.id} value={p.id}>{p.medicalRecordNumber} · {p.familyName}, {p.givenName}</option>)}</select></label>
+      <label>Possible matching patient<select name="possibleMatchPatientId" required>{patients.map(p=><option key={p.id} value={p.id}>{p.medicalRecordNumber} · {p.familyName}, {p.givenName}</option>)}</select></label>
+     </div>
+     <label>Reason for human review<textarea name="reason" required minLength={5} maxLength={1000}/></label>
+     <button className="primary" disabled={busy||patients.length<2}>Open duplicate review</button>
+    </form>
+
     {reviews.length===0?<p className="lead">No duplicate review cases are visible to your account.</p>:<div className="list">{reviews.map(r=>{
       const id=text(r,'id'),status=text(r,'status'),candidate=text(r,'candidate_patient_id'),match=text(r,'possible_match_patient_id');
       const p=proposal[id]??{survivor:match,source:candidate,reason:''};
