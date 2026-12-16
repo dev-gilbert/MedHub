@@ -39,21 +39,29 @@ Document behavior and edge cases; enforce tenant/authorization; implement valida
 ## Launch checklist
 Customer/data processing agreements; approved hosting/data location; tenant setup; least-privilege staff access; migration reconciliation; training; patient communication; support; downtime and recovery; tested backups; security assessment; privacy and clinical sign-off; integration monitoring; incident contacts; go-live decision record.
 
-## Phase 1 engineering status (15 December 2026)
+## Current engineering status (17 December 2026)
 
-The Phase 1 implementation is maintained on `phase-1/platform-foundation`. The code-level foundation now includes repository conventions and CI, Java/React scaffolding, PostgreSQL/Flyway, restricted database roles, forced RLS, tenant membership verification, Keycloak OIDC/PKCE with local TOTP enrollment policy, organization onboarding, scoped RBAC, append-only audit, invitation outbox/worker operations, structured logs, Prometheus metrics and production deployment templates.
+**Current delivery phase: Phase 2, outpatient MVP closure.** Work continues on `phase-1/platform-foundation`. The platform foundation is substantially implemented and CI-backed; production identity, secrets, infrastructure, monitoring, restore and independent approval gates remain open.
 
-The full item-by-item status uses explicit checked/unchecked markers in [Phase 1 platform foundation checklist](PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md). Do not use this summary instead of the detailed checklist.
+Phase 2 implementation includes patient/MPI services, duplicate merge APIs, appointments and queues, triage protocols/observations, encounters and note signing/amendments, diagnoses, service catalog/orders, prepaid/postpaid billing, manual payments/refunds/receipts, follow-up, reports, audited CSV export, merged-identity history and patient-chart encounter drill-down. The migration history reaches V45. This is not a completed outpatient release.
 
-Automated PostgreSQL integration tests cover organization onboarding, rejection of unverified email, tenantless/cross-tenant row isolation, facility-scoped authorization, invitation security and membership-owner safeguards. CI also validates Keycloak PKCE/TOTP settings, production Compose syntax, backend/frontend builds and container images.
+The master feature-level status, verification state, UAT state, dependencies and ordered backlog are maintained in [MASTER_IMPLEMENTATION_PLAN.md](MASTER_IMPLEMENTATION_PLAN.md). Use that document as the project control plan and the detailed phase checklists/runbooks for execution evidence.
 
-### Remaining Phase 1 exit gates
+### Phase 1 remaining exit gates
 
-- Complete a fresh Keycloak realm import and real browser login, TOTP enrollment, token refresh/logout and organization-onboarding smoke test.
-- Provision production Keycloak with HTTPS, exact redirect URIs, enforced MFA, brute-force controls and restricted administrators.
-- Inject production database, encryption, HMAC and identity secrets through a managed secret store.
-- Provision the production database, ingress/TLS/WAF/trusted-proxy policy, worker supervision, backups and recovery drills.
-- Configure production Prometheus alerting, centralized logs, trace export and on-call ownership.
-- Obtain independent security, privacy/legal and hosting approval.
+- Fresh Keycloak realm import and real browser login, TOTP enrollment, token refresh/logout and onboarding smoke test.
+- Production Keycloak with HTTPS, exact redirect URIs, enforced MFA, brute-force controls and restricted administrators.
+- Managed production secrets, access review and rotation drill.
+- Production database, ingress/TLS/WAF/trusted-proxy policy, worker supervision, backups and recovery drills.
+- Production alert rules, centralized log retention/forwarding, trace export and on-call ownership.
+- Accessibility and supported-browser/device review.
+- Branch protection and required checks verified in repository settings.
+- Independent security, privacy/legal and hosting approval.
 
-The automated tenant-onboarding and negative-isolation exit tests are implemented. The full Phase 1 release remains open until the real Keycloak smoke test and external release gates are signed off. Do not process live patient data.
+### Phase 2 exit rule
+
+Phase 2 remains open until the mandatory software features, PostgreSQL security/concurrency tests, complete synthetic role-based UAT, exact finance reconciliation, clinical governance, independent security/privacy review and legal/hosting/operational approvals are complete. Do not process live patient data.
+
+### Phase 3 entry rule
+
+Phase 3 diagnostics and medication work is blocked until Phase 2 exit is formally recorded against an exact tested commit. If a Phase 2 gap is discovered during later work, pause dependent work and close the gap first.
