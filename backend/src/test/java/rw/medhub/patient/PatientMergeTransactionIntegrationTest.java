@@ -50,12 +50,16 @@ class PatientMergeTransactionIntegrationTest {
                 jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
                     UUID.randomUUID(),tenant,source);
             }));
-            Integer identifierOwner=jdbc.queryForObject(
-                "select count(*) from patient_identifiers where tenant_id=? and patient_id=?",Integer.class,tenant,source);
-            String sourceStatus=jdbc.queryForObject(
-                "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,source);
-            assertEquals(1,identifierOwner);
-            assertEquals("ACTIVE",sourceStatus);
+            Integer[] identifierOwner={0};
+            String[] sourceStatus={null};
+            tx.executeWithoutResult(status->{
+                identifierOwner[0]=jdbc.queryForObject(
+                    "select count(*) from patient_identifiers where tenant_id=? and patient_id=?",Integer.class,tenant,source);
+                sourceStatus[0]=jdbc.queryForObject(
+                    "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,source);
+            });
+            assertEquals(1,identifierOwner[0]);
+            assertEquals("ACTIVE",sourceStatus[0]);
         }finally{TenantContext.clear();}
     }
 
