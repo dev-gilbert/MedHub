@@ -63,6 +63,11 @@ class PatientDuplicateMergeServiceIntegrationTest {
                   values(?,?,?,'GUARDIAN','Synthetic guardian')
                   """,tenant,facility,source);
                 jdbc.update("""
+                  insert into invoices(tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
+                    currency,subtotal,tax_total,total,amount_paid,issued_at,created_by)
+                  values(?,?,?,?,'ISSUED','POSTPAID','RWF',1000,0,1000,0,now(),?)
+                  """,tenant,facility,source,"INV-"+source,reviewer);
+                jdbc.update("""
                   insert into patient_duplicate_reviews(id,tenant_id,facility_id,candidate_patient_id,
                     possible_match_patient_id,review_reason)
                   values(?,?,?,?,?,'Synthetic duplicate review')
@@ -89,6 +94,9 @@ class PatientDuplicateMergeServiceIntegrationTest {
                     "select merged_into_patient_id from patient_records where tenant_id=? and id=?",UUID.class,tenant,source));
                 assertEquals(1,jdbc.queryForObject(
                     "select count(*) from patient_identifiers where tenant_id=? and patient_id=?",Integer.class,tenant,survivor));
+                assertEquals(source,jdbc.queryForObject(
+                    "select patient_id from invoices where tenant_id=? and invoice_number=?",UUID.class,tenant,"INV-"+source));
+                assertEquals(1,result.invoicesRetainedForFinancialProvenance());
                 assertEquals(1,jdbc.queryForObject(
                     "select count(*) from patient_merge_history where tenant_id=? and id=? and merged_patient_id=?",
                     Integer.class,tenant,result.historyId(),source));
