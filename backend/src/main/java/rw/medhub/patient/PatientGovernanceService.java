@@ -155,6 +155,60 @@ public class PatientGovernanceService {
             """,tenant(),facilityId,patientId);
     }
 
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> relationships(UUID facilityId,UUID patientId) {
+        require(facilityId,"patient.read");
+        requirePatientAccess(tenant(),facilityId,patientId);
+        return jdbc.queryForList("""
+          select id,relationship_type,related_patient_id,contact_name,contact_phone,
+                 valid_from,valid_until,authorization_scope,revoked_at,created_at
+            from patient_relationships
+           where tenant_id=? and facility_id=? and patient_id=?
+           order by created_at desc,id
+          """,tenant(),facilityId,patientId);
+    }
+
+    @Transactional
+    public UUID createRelationship(UUID facilityId,UUID patientId,RelationshipInput input) {
+        require(facilityId,"patient.representative.manage");
+        requirePatientAccess(tenant(),facilityId,patientId);
+        Set<String> types=Set.of("GUARDIAN","PARENT","CHILD","SPOUSE","CAREGIVER","EMERGENCY_CONTACT","PROXY");
+        Set<String> scopes=Set.of("CONTACT_ONLY","APPOINTMENTS","RECORD_ACCESS","PORTAL_PROXY");
+        if(!types.contains(input.relationshipType()) || !scopes.contains(input.authorizationScope()))
+            throw new IllegalArgumentException("Unsupported relationship type or scope");
+        if(input.relatedPatientId()==null && !StringUtils.hasText(input.contactName()))
+            throw new IllegalArgumentException("Provide a related patient or representative contact name");
+        if(input.relatedPatientId()!=null && input.relatedPatientId().equals(patientId))
+            throw new IllegalArgumentException("A patient cannot be their own representative");
+        if("EMERGENCY_CONTACT".equals(input.relationshipType()) && !"CONTACT_ONLY".equals(input.authorizationScope()))
+            throw new IllegalArgumentException("Emergency contacts cannot receive record or portal access");
+        UUID id=jdbc.queryForObject("""
+          insert into patient_relationships(tenant_id,facility_id,patient_id,related_patient_id,
+            relationship_type,contact_name,contact_phone,valid_from,valid_until,authorization_scope)
+          values(?,?,?,?,?,?,?,?,?,?) returning id
+          """,UUID.class,tenant(),facilityId,patientId,input.relatedPatientId(),input.relationshipType(),
+          clean(input.contactName()),clean(input.contactPhone()),input.validFrom()==null?OffsetDateTime.now():input.validFrom(),
+          input.validUntil(),input.authorizationScope());
+        audit.record("patient.relationship.created","patient_relationship",id.toString(),
+          AuditEventService.Outcome.SUCCESS,"RELATIONSHIP_RECORDED",null,facilityId,
+          Map.of("patient_id",patientId.toString(),"relationship_type",input.relationshipType()));
+        return id;
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> authorities(UUID facilityId,UUID patientId) {
+        require(facilityId,"patient.representative.manage");
+        requirePatientAccess(tenant(),facilityId,patientId);
+        return jdbc.queryForList("""
+          select id,relationship_id,authority_type,scopes,evidence_reference,verification_method,
+                 verified_by,verified_at,valid_from,valid_until,revoked_by,revoked_at,revocation_reason,created_at
+            from patient_representative_authorities
+           where tenant_id=? and facility_id=? and patient_id=?
+           order by created_at desc,id
+          """,tenant(),facilityId,patientId);
+    }
+
     private void requirePatientAccess(UUID tenant,UUID facilityId,UUID patientId) {
         Integer count=jdbc.queryForObject("""
             select count(*) from patient_facility_access a
@@ -185,6 +239,7 @@ public class PatientGovernanceService {
     }
     private static String clean(String s){return s==null||s.isBlank()?null:s.trim();}
 
+    public record RelationshipInput(UUID relatedPatientId,String relationshipType,String contactName,String contactPhone,String authorizationScope,OffsetDateTime validFrom,OffsetDateTime validUntil) {}
     public record AuthorityInput(UUID relationshipId,String authorityType,List<String> scopes,String evidenceReference,
         String verificationMethod,OffsetDateTime validFrom,OffsetDateTime validUntil) {}
     public record ConsentInput(String consentType,String purposeCode,String status,String scopeJson,
