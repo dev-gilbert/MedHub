@@ -214,3 +214,17 @@ The financial ledger displays invoices, line items, payments, refunds, payment r
 Clinical and financial data load independently. A user lacking billing permission can still use the clinical timeline; the ledger displays its authorization error without suppressing clinical history. Opening the ledger triggers its separate endpoint call. Refresh reloads the currently displayed history.
 
 Frontend coverage includes chart navigation rendering; CI validates lint, TypeScript, Vitest and the production frontend build. The CI container-image steps may independently fail when Docker Hub rate-limits unauthenticated image pulls; that infrastructure failure does not indicate a frontend source/build failure.
+
+
+## Patient chart encounter drill-down
+
+- [x] ✓ Selecting an encounter in the patient clinical timeline opens a read-only encounter record panel.
+- [x] ✓ The panel groups encounter-linked signed/draft notes, diagnoses, clinical orders and triage observations using their encounter identifiers.
+- [x] ✓ Signed note author and signature metadata remain visible; source identity markers are retained for merged-patient records.
+- [x] ✓ Linked invoices are loaded from the authorized patient financial history endpoint and filtered to the selected encounter; original patient identity and MRN are shown without rewriting invoice ownership.
+- [x] ✓ Encounter-linked record provenance is shown where returned by the history API. The UI explicitly reports when encounter-specific audit rows are not supplied rather than inventing an audit trail.
+- [ ] ✗ Add a dedicated encounter-detail API contract that returns encounter audit events and all linked resources in one authorization-scoped response; verify exact backend field coverage and add PostgreSQL authorization/tenant-boundary tests.
+- [ ] ✗ Add interaction-level frontend tests for encounter selection, linked resource filtering, financial permission denial and missing provenance.
+- [ ] ✗ Clinician and records-officer UAT of the assembled encounter view using synthetic data.
+
+The current drill-down is an aggregation of the existing clinical and financial history read models. It is read-only and does not imply that every audit event is available: full encounter audit completeness remains gated on the dedicated API contract and its tests.
