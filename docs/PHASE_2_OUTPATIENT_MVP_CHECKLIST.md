@@ -122,7 +122,7 @@ This migration adds:
 - [x] PostgreSQL service integration for proposer/approver separation, source provenance and successful merge.
 - [x] PostgreSQL rollback and concurrent-write serialization tests for patient identity merges.
 - [x] Patient-directory CSV generation, private filesystem storage, authenticated downloads, expiry, checksum verification and append-only download audit.
-- [x] PostgreSQL integration tests for private CSV generation, formula neutralization, download audit immutability and checksum-backed authorization.
+- [x] PostgreSQL integration tests for private CSV generation, formula neutralization, download audit immutability, checksum-backed authorization and tampered-object rejection.
 - [ ] PDF/XLSX formats, cloud object storage and signed download URLs.
 - [ ] Guardian/proxy re-verification workflow on the surviving identity and full consent enforcement across every downstream processing path.
 - [ ] Broad financial concurrency/failure-recovery suite and complete role-based synthetic UAT.
@@ -136,7 +136,7 @@ Do not treat implementation or a passing CI build as permission to process real 
 The following service/API implementations are now present on `phase-1/platform-foundation` (with V40/V41/V42/V43 database write guards):
 
 - `PatientDuplicateMergeService` and `PatientDuplicateMergeController`: duplicate review decisions, merge proposal, independent approval and execution endpoints.
-- Merge execution locks both patient records and both active facility-access rows in deterministic order, revalidates access at execution time, transfers supported identifiers and operational patient links in one database transaction, records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
+- Merge execution locks both patient records and both active facility-access rows in deterministic order, revalidates access at execution time, transfers supported identifiers and operational patient links in one database transaction, then revokes the source identity's facility access before marking it merged. records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
 - Consent event history, guardian/proxy relationship records and authority evidence, duplicate-review evidence and merge provenance retain source identity references. Relationships and proxy authority are not silently transferred to the survivor; they must be re-verified for the surviving identity. Identifier conflicts or database constraint failures abort the transaction.
 - `AuditedReportExportService` and `AuditedReportExportController`: allowlisted `PATIENT_DIRECTORY` CSV generation (active patients by default; other statuses require an explicit filter), minimum-necessary selected columns, purpose capture, private filesystem storage, SHA-256 verification, 24-hour expiry and authenticated download audit events.
 - Production Compose now mounts a dedicated private export volume. The API container creates the directory with ownership for its non-root runtime user.
