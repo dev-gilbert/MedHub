@@ -178,8 +178,8 @@ public class PatientHistoryService {
               from triage_observations t
               left join lateral (
                 select count(*)::integer as match_count,
-                       (array_agg(e.id order by e.started_at desc,e.id))[1] as encounter_id,
-                       (array_agg(e.encounter_number order by e.started_at desc,e.id))[1] as encounter_number
+                       case when count(*)=1 then (array_agg(e.id order by e.started_at desc,e.id))[1] end as encounter_id,
+                       case when count(*)=1 then (array_agg(e.encounter_number order by e.started_at desc,e.id))[1] end as encounter_number
                   from encounters e
                  where e.tenant_id=t.tenant_id and e.facility_id=t.facility_id
                    and e.patient_id=t.patient_id
