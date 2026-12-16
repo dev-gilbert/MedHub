@@ -116,7 +116,7 @@ public class AuditedReportExportService {
     }
 
     @Transactional
-    public DownloadFile authorizeDownload(UUID facilityId,UUID exportId){
+    public DownloadDecision authorizeDownload(UUID facilityId,UUID exportId){
         require(facilityId,"report.export.download");
         UUID tenant=tenant(),actor=actor(tenant);
         var row=jdbc.query("""
