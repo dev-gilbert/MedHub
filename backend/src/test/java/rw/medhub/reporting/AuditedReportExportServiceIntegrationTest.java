@@ -42,7 +42,7 @@ class AuditedReportExportServiceIntegrationTest {
         }
     }
 
-    @Test void patientCsvIsGeneratedPrivatelyChecksumVerifiedAndDownloadAudited(){
+    @Test void patientCsvIsGeneratedPrivatelyChecksumVerifiedAndDownloadAudited() throws Exception {
         when(authorization.hasPermission(any(),anyString())).thenReturn(true);
         UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),actor=UUID.randomUUID(),patient=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
