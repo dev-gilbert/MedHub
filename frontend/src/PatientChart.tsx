@@ -26,7 +26,7 @@ export default function PatientChart({facilityId,patient,call,onClose}:{facility
  const [clinicalLoading,setClinicalLoading]=useState(false),[financialLoading,setFinancialLoading]=useState(false),[clinicalError,setClinicalError]=useState(''),[financialError,setFinancialError]=useState(''),[reload,setReload]=useState(0);
  const base='/api/v1/facilities/'+facilityId+'/patients/'+patient.id+'/history';
  useEffect(()=>{let live=true;setClinicalLoading(true);setClinicalError('');call<Clinical>(base+'/clinical').then(v=>{if(live)setClinical(v);}).catch(e=>{if(live)setClinicalError(e instanceof Error?e.message:'Clinical history unavailable.');}).finally(()=>{if(live)setClinicalLoading(false);});return()=>{live=false;};},[base,call,reload]);
- useEffect(()=>{if(tab!=='financial'&&!financial)return;let live=true;setFinancialLoading(true);setFinancialError('');call<Financial>(base+'/financial').then(v=>{if(live)setFinancial(v);}).catch(e=>{if(live)setFinancialError(e instanceof Error?e.message:'Financial history unavailable.');}).finally(()=>{if(live)setFinancialLoading(false);});return()=>{live=false;};},[base,call,tab,reload]);
+ useEffect(()=>{if(tab!=='financial')return;let live=true;setFinancialLoading(true);setFinancialError('');call<Financial>(base+'/financial').then(v=>{if(live)setFinancial(v);}).catch(e=>{if(live)setFinancialError(e instanceof Error?e.message:'Financial history unavailable.');}).finally(()=>{if(live)setFinancialLoading(false);});return()=>{live=false;};},[base,call,tab,reload]);
  const timeline=useMemo(()=>clinical?events(clinical):[],[clinical]);
  const outstanding=financial?.invoices.reduce((sum,r)=>sum+Number(r.outstanding_amount||0),0)||0;
  const currency=financial?.invoices[0]?.currency||'RWF';
