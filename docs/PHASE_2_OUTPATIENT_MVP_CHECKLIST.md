@@ -198,3 +198,19 @@ V45 adds append-only patient_merge_record_provenance rows for every appointment,
 The clinical history response now includes the row-level provenance list and uses it to report original source identity/MRN for reparented appointments, queue tickets, triage, encounters, notes, diagnoses, orders and follow-up tasks. Financial documents remain source-linked and are not rewritten. The PostgreSQL integration fixture models two merge generations for one encounter and verifies that its original patient identity remains visible through the final survivor.
 
 Historical merges executed before V45 cannot have per-resource original identity reconstructed if the prior merge already reparented those clinical rows; their aggregate merge history remains available, but row-level source mapping starts with V45 for new merges. Do not infer missing historical mappings.
+
+
+## Patient chart UI: consolidated history
+
+The patient index opens a longitudinal chart when a patient search result is selected. The chart calls the authorized facility-scoped history endpoints:
+
+- `GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/clinical`
+- `GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/financial`
+
+The clinical timeline combines appointments, queue tickets, encounters, triage observations, notes, diagnoses, clinical orders and follow-up tasks, ordered newest first. Identity consolidation history and row-level merge provenance are visible. Records whose source identity differs from the selected survivor display an explicit original-MRN/source-identity label.
+
+The financial ledger displays invoices, line items, payments, refunds, payment receipts and refund receipts, with invoice totals, amount paid and outstanding balances. Invoices linked to a merged source identity are visibly labelled and remain attached to their original patient ID. The UI does not rewrite, reissue or alter financial records.
+
+Clinical and financial data load independently. A user lacking billing permission can still use the clinical timeline; the ledger displays its authorization error without suppressing clinical history. Opening the ledger triggers its separate endpoint call. Refresh reloads the currently displayed history.
+
+Frontend coverage includes chart navigation rendering; CI validates lint, TypeScript, Vitest and the production frontend build. The CI container-image steps may independently fail when Docker Hub rate-limits unauthenticated image pulls; that infrastructure failure does not indicate a frontend source/build failure.
