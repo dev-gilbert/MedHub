@@ -183,7 +183,7 @@ public class AuditedReportExportService {
     private void cleanupExpiredExports(UUID tenant,UUID facility){
         List<String> keys=jdbc.queryForList("""
           select object_key from report_export_requests
-           where tenant_id=? and facility_id=? and status='READY' and expires_at<=now() and object_key is not null
+           where tenant_id=? and facility_id=? and status in ('READY','EXPIRED') and expires_at<=now() and object_key is not null
           """,String.class,tenant,facility);
         for(String key:keys) deletePrivateObjectAfterCommit(key);
         if(!keys.isEmpty()) jdbc.update("""
