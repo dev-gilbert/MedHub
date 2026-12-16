@@ -181,6 +181,18 @@ public class PatientGovernanceService {
             throw new IllegalArgumentException("Provide a related patient or representative contact name");
         if(input.relatedPatientId()!=null && input.relatedPatientId().equals(patientId))
             throw new IllegalArgumentException("A patient cannot be their own representative");
+        if(input.validUntil()!=null && !input.validUntil().isAfter(input.validFrom()==null?OffsetDateTime.now():input.validFrom()))
+            throw new IllegalArgumentException("Relationship expiry must follow its effective date");
+        if(input.relatedPatientId()!=null) {
+            Integer relatedAccess=jdbc.queryForObject("""
+              select count(*) from patient_records p join patient_facility_access a
+                on a.tenant_id=p.tenant_id and a.patient_id=p.id
+               where p.tenant_id=? and p.facility_id=? and p.id=? and p.record_status='ACTIVE'
+                 and a.facility_id=? and a.access_status='ACTIVE'
+              """,Integer.class,tenant(),facilityId,input.relatedPatientId(),facilityId);
+            if(relatedAccess==null||relatedAccess!=1)
+                throw new IllegalArgumentException("Related representative must be an active patient identity accessible at this facility");
+        }
         if("EMERGENCY_CONTACT".equals(input.relationshipType()) && !"CONTACT_ONLY".equals(input.authorizationScope()))
             throw new IllegalArgumentException("Emergency contacts cannot receive record or portal access");
         UUID id=jdbc.queryForObject("""
