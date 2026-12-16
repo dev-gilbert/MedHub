@@ -2,7 +2,7 @@
 
 **Repository:** `dev-gilbert/MedHub`  
 **Control branch:** `phase-1/platform-foundation`  
-**Plan revision:** 2  
+**Plan revision:** 3  
 **Status baseline:** 17 December 2026  
 **Last verified green implementation commit:** `ca82f59b4d226a761396eb6afde64b4155d8e0a9`  
 **Latest implementation commit:** `565405ade872935f4640935b4cb7740f0f480a0c`  
@@ -43,8 +43,8 @@ CI run #1305 passed both frontend and backend jobs on commit `565405ade872935f46
 
 ### Phase 2 blockers that must be closed before Phase 3
 1. Complete remaining verification of visit-level triage association through the existing shared queue-ticket/appointment keys, especially broader tenant/facility authorization-boundary tests. Queue-linked, appointment-only, unlinked and ambiguous matching cases are implemented and covered by PostgreSQL integration tests on the green CI commit.
-2. Guardian/proxy lifecycle and consent capture, withdrawal and downstream enforcement.
-3. Duplicate-review decision, approval and merge frontend screens, aligned with the implemented backend governance APIs.
+2. Guardian/proxy lifecycle and consent downstream enforcement remain PARTIAL. Relationship create/list/revoke, verified authority create/list/revoke and consent capture/history UI now exist; end-to-end scope enforcement, re-verification and authorization tests remain.
+3. Duplicate review, proposal, independent approval/rejection and third-party execution screens now exist. Interactive browser tests, full PostgreSQL endpoint authorization coverage and UAT remain.
 4. Diagnosis terminology governance and facility clinical review.
 5. Scheduling, queue, order and billing concurrency/failure-recovery tests.
 6. Finance reconciliation signed against a controlled source extract.
@@ -103,12 +103,12 @@ No Phase 3 feature should be started until the Phase 2 software exit criteria an
 | P2-PAT-02 | Server-generated MRN and normalized identifiers | IMPLEMENTED | PARTIAL | NOT_RUN |
 | P2-PAT-03 | Duplicate candidate detection and human review creation | IMPLEMENTED | PARTIAL | NOT_RUN |
 | P2-PAT-04 | Duplicate review decision, independent approval and merge API | IMPLEMENTED | PARTIAL; PostgreSQL merge/rollback/concurrency tests exist | NOT_RUN |
-| P2-PAT-05 | Duplicate review decision/approval/merge frontend workflow | PARTIAL | NOT_TESTED | NOT_RUN |
+| P2-PAT-05 | Duplicate review worklist, decision, merge proposal, independent approval/rejection and third-party execution frontend workflow | IMPLEMENTED | PARTIAL; static rendering and service permission tests added, interactive workflow and PostgreSQL endpoint tests pending CI | NOT_RUN |
 | P2-PAT-06 | Merge provenance, source identity retention and facility access revocation | IMPLEMENTED | PARTIAL; PostgreSQL history tests exist | NOT_RUN |
-| P2-PAT-07 | Guardian/proxy creation, verification, scope, expiry, revocation and re-verification | PARTIAL; persistence/governance foundation exists | NOT_TESTED | NOT_RUN |
-| P2-PAT-08 | Consent event capture, refusal, withdrawal, expiry and downstream enforcement | PARTIAL; event foundation exists | NOT_TESTED | NOT_RUN |
+| P2-PAT-07 | Guardian/proxy relationship, verified authority, scope, expiry, revocation and re-verification | PARTIAL; relationship and authority create/list/revoke APIs and UI implemented; periodic re-verification and downstream proxy action enforcement remain | PARTIAL; authorization-denial unit tests added; lifecycle integration and UAT remain | NOT_RUN |
+| P2-PAT-08 | Consent event capture, refusal, withdrawal, expiry, history and downstream enforcement | PARTIAL; append-only capture/history UI and proxy-authority checks implemented; purpose-specific downstream gates and effective-state enforcement remain | PARTIAL; append-only integration tests exist; refusal/withdrawal/proxy authorization tests remain | NOT_RUN |
 | P2-PAT-09 | Patient identifier lifecycle and correction governance | PARTIAL | NOT_TESTED | NOT_RUN |
-| P2-PAT-10 | Cross-tenant/facility and access-negative tests across MPI workflows | PARTIAL | NOT_TESTED | NOT_RUN |
+| P2-PAT-10 | Cross-tenant/facility and access-negative tests across MPI workflows | PARTIAL | PARTIAL; permission-denial tests added for duplicate/merge worklists and representative governance; broader PostgreSQL RLS/facility tests remain | NOT_RUN |
 
 Acceptance includes human review, proposer/approver separation, deterministic locking, idempotency, preservation of signed notes/invoices/ledger facts, source identity provenance, no implicit transfer of proxy authority/consent and access revocation. See the final-hardening plan.
 
