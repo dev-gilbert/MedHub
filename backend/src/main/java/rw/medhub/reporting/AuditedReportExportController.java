@@ -32,7 +32,13 @@ public class AuditedReportExportController {
 
     @GetMapping("/{exportId}/download")
     public ResponseEntity<Resource> download(@PathVariable UUID facilityId,@PathVariable UUID exportId){
-        var file=exports.authorizeDownload(facilityId,exportId);
+        var decision=exports.authorizeDownload(facilityId,exportId);
+        if(decision.errorCode()!=null){
+            HttpStatus status="EXPORT_EXPIRED".equals(decision.errorCode())?HttpStatus.GONE:
+                "OBJECT_UNAVAILABLE".equals(decision.errorCode())?HttpStatus.NOT_FOUND:HttpStatus.SERVICE_UNAVAILABLE;
+            return ResponseEntity.status(status).cacheControl(org.springframework.http.CacheControl.noStore()).build();
+        }
+        var file=decision.file();
         Path path=file.path();
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("text/csv"))
