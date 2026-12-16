@@ -72,12 +72,13 @@ public class AuditedReportExportService {
         try{
             List<String> selected=input.columns();
             String projection=selected.stream().map(PATIENT_COLUMNS::get).collect(java.util.stream.Collectors.joining(","));
+            String recordStatus=status==null?"ACTIVE":status.toString();
             String sql="select "+projection+" from patient_records p join patient_facility_access a "+
                 "on a.tenant_id=p.tenant_id and a.patient_id=p.id and a.facility_id=? and a.access_status='ACTIVE' "+
-                "where p.tenant_id=? "+(status==null?"":"and p.record_status=? ")+"order by p.family_name,p.given_name,p.id limit 50001";
+                "where p.tenant_id=? and p.record_status=? order by p.family_name,p.given_name,p.id limit 50001";
             List<String> lines=new ArrayList<>();
             lines.add(selected.stream().map(AuditedReportExportService::csv).collect(java.util.stream.Collectors.joining(",")));
-            Object[] args=status==null?new Object[]{facilityId,tenant}:new Object[]{facilityId,tenant,status.toString()};
+            Object[] args=new Object[]{facilityId,tenant,recordStatus};
             jdbc.query(sql,rs->{while(rs.next()){
                 if(lines.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
                 List<String> cells=new ArrayList<>();
