@@ -229,17 +229,15 @@ public class PatientDuplicateMergeService {
             "encounters","clinical_orders","follow_up_tasks").contains(table)) {
             throw new IllegalArgumentException("Unsupported patient-linked resource");
         }
-        jdbc.update("""
-            insert into patient_merge_record_provenance(
-              tenant_id,facility_id,merge_request_id,resource_type,resource_id,
-              original_patient_id,surviving_patient_id
-            )
-            select tenant_id,facility_id,?,?,id,patient_id,?
-              from """+table+"""
-             where tenant_id=? and facility_id=? and patient_id=?
-            on conflict(tenant_id,facility_id,merge_request_id,resource_type,resource_id) do nothing
-            """, request.id(), resourceType, request.survivor(), tenant, facilityId, request.source());
-        return jdbc.update("update "+table+" set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
+        String captureSql = "insert into patient_merge_record_provenance(" +
+            "tenant_id,facility_id,merge_request_id,resource_type,resource_id,original_patient_id,surviving_patient_id) " +
+            "select tenant_id,facility_id,?,?,id,patient_id,? from " + table +
+            " where tenant_id=? and facility_id=? and patient_id=? " +
+            "on conflict(tenant_id,facility_id,merge_request_id,resource_type,resource_id) do nothing";
+        jdbc.update(captureSql, request.id(), resourceType, request.survivor(),
+            tenant, facilityId, request.source());
+        return jdbc.update("update " + table +
+            " set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
             request.survivor(), tenant, facilityId, request.source());
     }
 
