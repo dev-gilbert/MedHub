@@ -90,6 +90,9 @@ class PatientDuplicateMergeServiceIntegrationTest {
             tx.executeWithoutResult(status->{
                 assertEquals("MERGED",jdbc.queryForObject(
                     "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,source));
+                assertEquals("REVOKED",jdbc.queryForObject(
+                    "select access_status from patient_facility_access where tenant_id=? and facility_id=? and patient_id=?",
+                    String.class,tenant,facility,source));
                 assertEquals(survivor,jdbc.queryForObject(
                     "select merged_into_patient_id from patient_records where tenant_id=? and id=?",UUID.class,tenant,source));
                 assertEquals(1,jdbc.queryForObject(
