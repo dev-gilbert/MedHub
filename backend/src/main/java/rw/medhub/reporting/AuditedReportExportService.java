@@ -18,6 +18,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 /** Minimum-necessary CSV exports stored outside the web root and served only after authorization. */
@@ -101,6 +103,16 @@ public class AuditedReportExportService {
             }finally{Files.deleteIfExists(temp);}
             written=target;
             String objectKey=tenant+"/"+facilityId+"/"+exportId+".csv";
+            if(TransactionSynchronizationManager.isSynchronizationActive()){
+                Path rollbackCleanupTarget=target;
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
+                    @Override public void afterCompletion(int status){
+                        if(status!=STATUS_COMMITTED){
+                            try{Files.deleteIfExists(rollbackCleanupTarget);}catch(IOException ignored){}
+                        }
+                    }
+                });
+            }
             OffsetDateTime expires=OffsetDateTime.now().plusHours(24);
             jdbc.update("""
               update report_export_requests set status='READY',row_count=?,object_key=?,checksum_sha256=?,
