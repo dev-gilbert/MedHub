@@ -33,13 +33,13 @@
 - [x] ✓ Patient registration API with server-generated facility MRN and normalized optional identifier.
 - [x] ✓ Registration rejects likely exact demographic/phone duplicates and returns candidate records for human review.
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
-- [ ] ✗ Duplicate review decision, approval, escalation and merge API.
+- [x] ✓ Duplicate review decision, independent approval and transactional merge API.
 - [x] ✓ Explicit patient facility-access grant/revoke API with reason, facility authorization and active-work revocation guard.
 - [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
 - [x] ✓ Patient frontend search and registration workspace integrated into facility portal.
 - [ ] ✗ Duplicate review decision, approval and merge screens.
 - [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.
-- [ ] ✗ Patient API PostgreSQL integration tests, access audit review and clinical records provenance tests.
+- [x] ✓ PostgreSQL integration tests for duplicate merge, rollback/concurrency and merged-identity clinical/financial history projection.
 
 ## 2.3 Scheduling and queue
 - [x] ✓ Database schema for schedules, appointments, walk-ins, check-in, queue lifecycle and concurrency indexes.
@@ -163,3 +163,29 @@ The following service/API implementations are now present on `phase-1/platform-f
 - The merge revokes source facility access but retains the source identity as a redirect/provenance record. Source-linked consent and guardian/proxy authority records are not transferred; these require a governed clinical/legal re-verification policy. All invoices remain linked to the merged source identity to preserve source provenance; issued invoices additionally have database-enforced immutable patient and financial facts. Financial history queries must resolve merged identities without rewriting those documents.
 - A broader PostgreSQL service-level concurrency suite, end-to-end synthetic role UAT, backup/restore and external clinical/finance/security approvals remain required.
 - These implementations are not production approval. Wait for the latest CI run and review its migration, integration-test and container-build results before considering this milestone complete.
+
+
+## Implementation continuation: merged-identity history read model
+
+**Committed implementation:** PatientHistoryService, PatientHistoryController and V44 read-path indexes.
+
+The survivor's read model resolves a recursive, facility-scoped chain through patient_merge_history. It includes only:
+- The requested active patient identity with active access at the requested facility.
+- Source identities connected through recorded merge-history edges at that same tenant and facility.
+- Source records that are still marked MERGED and whose merged_into_patient_id matches the recorded merge edge.
+
+It does not change invoice, payment, refund, receipt, encounter, note or source-patient rows to manufacture a combined record. Each returned invoice, payment, refund, receipt, encounter, note and diagnosis retains its original source patient ID where the source record contains that link. The response includes merge-history provenance (source/survivor MRNs, reason, approving/executing actors, timestamp and recorded provenance).
+
+**Read APIs**
+- GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/financial requires patient.read and billing.read; returns invoices, invoice lines, payments, refunds, payment receipts and refund receipts.
+- GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/clinical requires patient.read and encounter.read; returns appointments, encounters, triage observations, notes, diagnoses and clinical orders.
+
+Every request checks active survivor access in the tenant/facility scope and appends a minimized audit event. Source identity IDs are never accepted as an alternate entry point after their access has been revoked. The recursive resolver supports multiple historical merge generations and includes cycle protection. V44 adds indexes for merge-chain traversal and patient-linked history retrieval.
+
+**PostgreSQL integration test**
+- PatientHistoryServiceIntegrationTest covers a two-generation merge chain, historical invoice and clinical-note visibility through the active survivor, preservation of the original invoice patient ID, and rejection of an unrelated identity without active facility access.
+
+**Still required**
+- Verify the full suite and container build on the latest branch head.
+- Add authorization-negative tests for each read permission, facility/tenant isolation fixtures, and broader cross-domain history coverage for records not currently represented in the outpatient read model.
+- Review the read model with clinical governance and finance staff before using it for live patient care or reconciliation. Historical source-linked consent and guardian/proxy authority remain governed records and are not implicitly inherited by the survivor.
