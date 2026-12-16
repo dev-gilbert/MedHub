@@ -94,3 +94,13 @@
 - These domains have contracts in PHASE_2_OUTPATIENT_MVP.md but are not represented as implemented features.
 
 **Exit rule:** Phase 2 is not complete until end-to-end UAT, financial reconciliation, tenant/facility security tests, clinical governance and all operational/legal gates are signed. Synthetic data only until then.
+
+
+## Final hardening references
+
+The detailed closure procedures are maintained in:
+- [Final hardening and release gates](PHASE_2_FINAL_HARDENING.md)
+- [Synthetic role-based UAT runbook](PHASE_2_SYNTHETIC_UAT_RUNBOOK.md)
+- [Production identity, backup and deployment runbook](PRODUCTION_IDENTITY_BACKUP_AND_DEPLOYMENT.md)
+
+These documents prepare execution and approval; they do not mark the associated features as implemented, tested or approved. In particular, duplicate merge execution, guardian/proxy authorization, append-only consent workflows, audited report exports, concurrency verification and all external sign-offs remain open until code, automated tests and signed evidence are present.
