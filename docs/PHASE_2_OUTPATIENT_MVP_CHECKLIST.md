@@ -143,6 +143,7 @@ The following service/API implementations are now present on `phase-1/platform-f
 - `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/decision`
 - `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/merge-requests`
 - `POST /api/v1/facilities/{facilityId}/patient-governance/merge-requests/{requestId}/approve`
+- `POST /api/v1/facilities/{facilityId}/patient-governance/merge-requests/{requestId}/reject`
 - `POST /api/v1/facilities/{facilityId}/patient-governance/merge-requests/{requestId}/execute`
 - `POST /api/v1/facilities/{facilityId}/report-exports`
 - `GET /api/v1/facilities/{facilityId}/report-exports/{exportId}/download`
