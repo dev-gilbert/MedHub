@@ -180,6 +180,90 @@ class PatientHistoryServiceIntegrationTest {
         });
     }
 
+    @Test void triageHistoryLinksOnlyUnambiguousQueueVisitsToTheirEncounter() {
+        when(authorization.hasPermission(any(),anyString())).thenReturn(true);
+        UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), actor=UUID.randomUUID(), patient=UUID.randomUUID();
+        UUID department=UUID.randomUUID(), servicePoint=UUID.randomUUID();
+        UUID linkedQueue=UUID.randomUUID(), ambiguousQueue=UUID.randomUUID();
+        UUID linkedTriage=UUID.randomUUID(), unlinkedTriage=UUID.randomUUID(), ambiguousTriage=UUID.randomUUID();
+        UUID linkedEncounter=UUID.randomUUID(), ambiguousEncounterA=UUID.randomUUID(), ambiguousEncounterB=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        TransactionTemplate tx=new TransactionTemplate(transactionManager);
+
+        tx.executeWithoutResult(status -> {
+            jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",
+                tenant,"Triage linkage integration","Triage linkage integration");
+            jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Triage linkage integration','CLINIC')",
+                facility,tenant,"TRIAGE-"+tenant.toString().substring(0,8));
+            jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://patient-history.test',?,'ACTIVE')",
+                actor,"triage-link-actor-"+actor);
+            jdbc.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,actor);
+            insertPatient(tenant,facility,actor,patient,"TRIAGE-"+patient,"ACTIVE",null);
+            jdbc.update("""
+              insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
+              values(?,?,?,?,'REGISTRATION')
+              """,tenant,facility,patient,actor);
+            jdbc.update("""
+              insert into departments(id,tenant_id,facility_id,code,name,department_type)
+              values(?,?,?,'TRIAGE','Triage','CLINICAL')
+              """,department,tenant,facility);
+            jdbc.update("""
+              insert into service_points(id,tenant_id,facility_id,department_id,code,name,service_point_type)
+              values(?,?,?,?,'TRIAGE','Triage','TRIAGE')
+              """,servicePoint,tenant,facility,department);
+            jdbc.update("""
+              insert into queue_tickets(id,tenant_id,facility_id,patient_id,service_point_id,ticket_number,status,created_by)
+              values(?,?,?,?,?,?,'IN_SERVICE',?)
+              """,linkedQueue,tenant,facility,patient,servicePoint,"Q-LINKED-"+linkedQueue,actor);
+            jdbc.update("""
+              insert into queue_tickets(id,tenant_id,facility_id,patient_id,service_point_id,ticket_number,status,created_by)
+              values(?,?,?,?,?,?,'IN_SERVICE',?)
+              """,ambiguousQueue,tenant,facility,patient,servicePoint,"Q-AMBIG-"+ambiguousQueue,actor);
+            jdbc.update("""
+              insert into triage_observations(id,tenant_id,facility_id,patient_id,queue_ticket_id,recorded_by,acuity_code,observed_at)
+              values(?,?,?,?,?,?,?,now()-interval '1 minute')
+              """,linkedTriage,tenant,facility,patient,linkedQueue,actor,"ROUTINE");
+            jdbc.update("""
+              insert into triage_observations(id,tenant_id,facility_id,patient_id,recorded_by,acuity_code,observed_at)
+              values(?,?,?,?,?, ?,now()-interval '2 minutes')
+              """,unlinkedTriage,tenant,facility,patient,actor,"ROUTINE");
+            jdbc.update("""
+              insert into triage_observations(id,tenant_id,facility_id,patient_id,queue_ticket_id,recorded_by,acuity_code,observed_at)
+              values(?,?,?,?,?,?,?,now()-interval '3 minutes')
+              """,ambiguousTriage,tenant,facility,patient,ambiguousQueue,actor,"ROUTINE");
+            jdbc.update("""
+              insert into encounters(id,tenant_id,facility_id,patient_id,queue_ticket_id,encounter_number,encounter_type,status,created_by)
+              values(?,?,?,?,?,'ENC-LINKED','OUTPATIENT','OPEN',?)
+              """,linkedEncounter,tenant,facility,patient,linkedQueue,actor);
+            jdbc.update("""
+              insert into encounters(id,tenant_id,facility_id,patient_id,queue_ticket_id,encounter_number,encounter_type,status,created_by)
+              values(?,?,?,?,?,'ENC-AMBIG-A','OUTPATIENT','OPEN',?)
+              """,ambiguousEncounterA,tenant,facility,patient,ambiguousQueue,actor);
+            jdbc.update("""
+              insert into encounters(id,tenant_id,facility_id,patient_id,queue_ticket_id,encounter_number,encounter_type,status,created_by)
+              values(?,?,?,?,?,'ENC-AMBIG-B','OUTPATIENT','OPEN',?)
+              """,ambiguousEncounterB,tenant,facility,patient,ambiguousQueue,actor);
+        });
+
+        authenticate(actor);
+        var clinical=history.clinicalHistory(facility,patient);
+        var linked=clinical.triageObservations().stream()
+            .filter(row -> linkedTriage.equals(row.get("id"))).findFirst().orElseThrow();
+        var unlinked=clinical.triageObservations().stream()
+            .filter(row -> unlinkedTriage.equals(row.get("id"))).findFirst().orElseThrow();
+        var ambiguous=clinical.triageObservations().stream()
+            .filter(row -> ambiguousTriage.equals(row.get("id"))).findFirst().orElseThrow();
+
+        assertEquals(linkedEncounter,linked.get("encounter_id"));
+        assertEquals("ENC-LINKED",linked.get("encounter_number"));
+        assertEquals("LINKED",linked.get("encounter_link_status"));
+        assertNull(unlinked.get("encounter_id"));
+        assertEquals("UNLINKED",unlinked.get("encounter_link_status"));
+        assertNull(ambiguous.get("encounter_id"));
+        assertNull(ambiguous.get("encounter_number"));
+        assertEquals("AMBIGUOUS",ambiguous.get("encounter_link_status"));
+    }
+
     private void insertPatient(UUID tenant,UUID facility,UUID actor,UUID id,String mrn,String state,UUID mergedInto) {
         jdbc.update("""
           insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
