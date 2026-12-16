@@ -93,6 +93,17 @@ class AuditedReportExportServiceIntegrationTest {
                where tenant_id=? and export_id=? and outcome='SUCCESS'
               """,Integer.class,tenant,receipt.id()));
             assertEquals(1,downloads);
+
+            String objectKey=jdbc.queryForObject(
+                "select object_key from report_export_requests where tenant_id=? and id=?",String.class,tenant,receipt.id());
+            Files.writeString(EXPORT_DIR.resolve(objectKey),"tampered export content");
+            var tampered=exports.authorizeDownload(facility,receipt.id());
+            assertEquals("CHECKSUM_MISMATCH",tampered.errorCode());
+            Integer failures=tx.execute(status->jdbc.queryForObject("""
+              select count(*) from report_export_download_events
+               where tenant_id=? and export_id=? and outcome='FAILURE' and reason_code='CHECKSUM_MISMATCH'
+              """,Integer.class,tenant,receipt.id()));
+            assertEquals(1,failures);
         }finally{TenantContext.clear();SecurityContextHolder.clearContext();}
     }
 
