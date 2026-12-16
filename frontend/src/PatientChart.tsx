@@ -36,7 +36,7 @@ export default function PatientChart({facilityId,patient,call,onClose}:{facility
  const currency=financial?.invoices[0]?.currency||'RWF';
  const encounterId=selectedEncounter?val(selectedEncounter,'id','encounter_id'):'';
  const encounterNumber=selectedEncounter?val(selectedEncounter,'encounter_number'):'';
- const belongs=(r:Row)=>matchesEncounter(r,selectedEncounter!);
+ const belongs=(r:Row)=>selectedEncounter?matchesEncounter(r,selectedEncounter):false;
  const encounterNotes=(clinical?.clinicalNotes||[]).filter(belongs);
  const encounterDiagnoses=(clinical?.diagnoses||[]).filter(belongs);
  const encounterOrders=(clinical?.clinicalOrders||[]).filter(belongs);
