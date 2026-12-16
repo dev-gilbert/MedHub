@@ -216,11 +216,11 @@ class PatientHistoryServiceIntegrationTest {
             jdbc.update("""
               insert into queue_tickets(id,tenant_id,facility_id,patient_id,service_point_id,ticket_number,status,created_by)
               values(?,?,?,?,?,?,'IN_SERVICE',?)
-              """,linkedQueue,tenant,facility,patient,servicePoint,"Q-LINKED-"+linkedQueue,actor);
+              """,linkedQueue,tenant,facility,patient,servicePoint,"QLINKED",actor);
             jdbc.update("""
               insert into queue_tickets(id,tenant_id,facility_id,patient_id,service_point_id,ticket_number,status,created_by)
               values(?,?,?,?,?,?,'IN_SERVICE',?)
-              """,ambiguousQueue,tenant,facility,patient,servicePoint,"Q-AMBIG-"+ambiguousQueue,actor);
+              """,ambiguousQueue,tenant,facility,patient,servicePoint,"QAMBIG",actor);
             jdbc.update("""
               insert into triage_observations(id,tenant_id,facility_id,patient_id,queue_ticket_id,recorded_by,acuity_code,observed_at)
               values(?,?,?,?,?,?,?,now()-interval '1 minute')
