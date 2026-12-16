@@ -59,6 +59,10 @@ class PatientDuplicateMergeServiceIntegrationTest {
                     identifier_value,normalized_value) values(?,?,?,'NATIONAL_ID','TEST',?,?)
                   """,tenant,facility,source,"synthetic-id-"+source,"SYNTHETIC-"+source);
                 jdbc.update("""
+                  insert into patient_relationships(tenant_id,facility_id,patient_id,relationship_type,contact_name)
+                  values(?,?,?,'GUARDIAN','Synthetic guardian')
+                  """,tenant,facility,source);
+                jdbc.update("""
                   insert into patient_duplicate_reviews(id,tenant_id,facility_id,candidate_patient_id,
                     possible_match_patient_id,review_reason)
                   values(?,?,?,?,?,'Synthetic duplicate review')
@@ -88,6 +92,9 @@ class PatientDuplicateMergeServiceIntegrationTest {
                 assertEquals(1,jdbc.queryForObject(
                     "select count(*) from patient_merge_history where tenant_id=? and id=? and merged_patient_id=?",
                     Integer.class,tenant,result.historyId(),source));
+                assertEquals(source,jdbc.queryForObject(
+                    "select patient_id from patient_relationships where tenant_id=? and contact_name='Synthetic guardian'",
+                    UUID.class,tenant));
                 assertEquals("EXECUTED",jdbc.queryForObject(
                     "select status from patient_merge_requests where tenant_id=? and id=?",String.class,tenant,request));
             });
