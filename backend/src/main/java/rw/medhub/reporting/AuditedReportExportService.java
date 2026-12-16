@@ -158,9 +158,11 @@ public class AuditedReportExportService {
             downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","OBJECT_UNAVAILABLE");
             return new DownloadDecision(null,"OBJECT_UNAVAILABLE");
         }
+        final byte[] verifiedBytes;
         try{
+            verifiedBytes=Files.readAllBytes(path);
             if(!MessageDigest.isEqual(row.checksum().getBytes(StandardCharsets.US_ASCII),
-                sha256(Files.readAllBytes(path)).getBytes(StandardCharsets.US_ASCII))){
+                sha256(verifiedBytes).getBytes(StandardCharsets.US_ASCII))){
                 downloadEvent(tenant,facilityId,exportId,actor,"FAILURE","CHECKSUM_MISMATCH");
                 audit.record("report.export.download.integrity_failure","report_export",exportId.toString(),
                     AuditEventService.Outcome.FAILURE,"CHECKSUM_MISMATCH",null,facilityId,Map.of());
@@ -173,7 +175,9 @@ public class AuditedReportExportService {
         downloadEvent(tenant,facilityId,exportId,actor,"SUCCESS","AUTHORIZED_DOWNLOAD");
         audit.record("report.export.downloaded","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
             "AUTHORIZED_DOWNLOAD",null,facilityId,Map.of("requested_by",row.requestedBy().toString()));
-        return new DownloadDecision(new DownloadFile(path,"medhub-"+exportId+".csv"),null);
+        // Return the exact bytes whose checksum was verified. Streaming a path after
+        // the transaction ends would create a replace/delete time-of-check race.
+        return new DownloadDecision(new DownloadFile(verifiedBytes,"medhub-"+exportId+".csv"),null);
     }
 
     private void cleanupExpiredExports(UUID tenant,UUID facility){
@@ -226,7 +230,7 @@ public class AuditedReportExportService {
     }
     public record ExportRequest(String reportType,String purpose,String format,List<String> columns,Map<String,Object> filters){}
     public record ExportReceipt(UUID id,String status,long rowCount,OffsetDateTime expiresAt,List<String> columns){}
-    public record DownloadFile(Path path,String fileName){}
+    public record DownloadFile(byte[] bytes,String fileName){}
     public record DownloadDecision(DownloadFile file,String errorCode){}
     private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy){}
 }
