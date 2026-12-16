@@ -222,9 +222,12 @@ Frontend coverage includes chart navigation rendering; CI validates lint, TypeSc
 - [x] ✓ The panel groups encounter-linked signed/draft notes, diagnoses, clinical orders and triage observations using their encounter identifiers.
 - [x] ✓ Signed note author and signature metadata remain visible; source identity markers are retained for merged-patient records.
 - [x] ✓ Linked invoices are loaded from the authorized patient financial history endpoint and filtered to the selected encounter; original patient identity and MRN are shown without rewriting invoice ownership.
-- [x] ✓ Encounter-linked record provenance is shown where returned by the history API. The UI explicitly reports when encounter-specific audit rows are not supplied rather than inventing an audit trail.
-- [ ] ✗ Add a dedicated encounter-detail API contract that returns encounter audit events and all linked resources in one authorization-scoped response; verify exact backend field coverage and add PostgreSQL authorization/tenant-boundary tests.
+- [x] ✓ Encounter-linked merge provenance is shown where returned by the history API.
+- [x] ✓ Clinical history read model returns up to 250 resource-linked audit events only when the caller has the separate `audit.read` permission; event actor, action, outcome, reason, correlation ID and timestamp are displayed.
+- [ ] ✗ Triage observation-to-encounter linkage is not present in the current history projection. Add a governed encounter/queue linkage in the schema and API before attributing triage to a specific encounter.
+- [ ] ✗ Add a dedicated encounter-detail API contract that returns all linked resources in one authorization-scoped response; verify exact backend field coverage and add PostgreSQL authorization/tenant-boundary tests.
+- [ ] ✗ Add PostgreSQL tests proving audit event visibility requires `audit.read`, respects tenant/facility RLS and returns only encounter-linked resource IDs.
 - [ ] ✗ Add interaction-level frontend tests for encounter selection, linked resource filtering, financial permission denial and missing provenance.
 - [ ] ✗ Clinician and records-officer UAT of the assembled encounter view using synthetic data.
 
-The current drill-down is an aggregation of the existing clinical and financial history read models. It is read-only and does not imply that every audit event is available: full encounter audit completeness remains gated on the dedicated API contract and its tests.
+The current drill-down is a read-only aggregation of the clinical and financial history read models. Audit events are independently permission-gated and limited to the linked resources included in the read model. Triage is deliberately not guessed from patient identity alone; encounter-level triage remains blocked until an explicit source relationship is implemented and tested.
