@@ -41,7 +41,7 @@ Phase 1 platform capabilities are substantially implemented and CI-backed, but p
 The latest known CI run #1276 passed both frontend and backend jobs on the inspected commit. This is build/test pipeline evidence only. It does not close UAT, concurrency, clinical governance, security review or production gates.
 
 ### Phase 2 blockers that must be closed before Phase 3
-1. Explicit triage observation association to the correct encounter/queue visit, including schema/API/read-model and PostgreSQL tests.
+1. Complete verification of visit-level triage association through the existing shared queue-ticket/appointment keys, including appointment-only and authorization-boundary tests.
 2. Guardian/proxy lifecycle and consent capture, withdrawal and downstream enforcement.
 3. Duplicate-review decision, approval and merge frontend screens, aligned with the implemented backend governance APIs.
 4. Diagnosis terminology governance and facility clinical review.
@@ -137,11 +137,11 @@ Acceptance: deterministic PostgreSQL concurrency tests prove exclusive slots all
 | P2-CLI-06 | Diagnosis capture and history | IMPLEMENTED | PARTIAL | NOT_RUN |
 | P2-CLI-07 | Facility-approved diagnosis terminology catalogue/versioning | PARTIAL | NOT_TESTED | NOT_RUN |
 | P2-CLI-08 | Follow-up tasks, assignment, overdue processing and worklist | IMPLEMENTED | PARTIAL | NOT_RUN |
-| P2-CLI-09 | Explicit triage-to-encounter/queue visit association | PARTIAL; history projection does not yet expose authoritative linkage | NOT_TESTED | NOT_RUN |
+| P2-CLI-09 | Explicit triage-to-encounter/queue visit association through shared queue-ticket/appointment keys | IMPLEMENTED; history projection returns encounter ID/number only for one unambiguous visit match | PARTIAL; PostgreSQL tests added for queue-linked, unlinked and ambiguous observations; appointment-only and permission-boundary coverage remain | NOT_RUN |
 | P2-CLI-10 | Encounter drill-down: notes, diagnoses, orders, invoices, identity provenance and audit permission | IMPLEMENTED for supported linked records | PARTIAL; interaction and authorization tests remain | NOT_RUN |
 | P2-CLI-11 | Full clinical safety suite and clinician governance review | NOT_STARTED | NOT_TESTED | NOT_RUN |
 
-**Critical data-integrity rule:** never associate triage observations to an encounter using patient ID alone. Establish the authoritative queue/encounter relationship, migrate/project it explicitly, enforce tenant/facility scope and test incorrect/missing linkage cases.
+**Critical data-integrity rule:** never associate triage observations to an encounter using patient ID alone. The existing schema carries explicit queue-ticket and appointment references on both triage observations and encounters. The history projection resolves through those visit keys within the same tenant, facility and patient, and exposes a link only when exactly one encounter matches. Zero matches remain UNLINKED; multiple matches remain AMBIGUOUS. Complete appointment-only and permission-boundary tests before marking verification PASSED.
 
 MedHub records clinician-assigned acuity; it must not autonomously calculate acuity, diagnose or recommend treatment.
 
@@ -307,7 +307,7 @@ Work in this order on the existing branch. Do not merge to `main` during these i
 | Order | Work item | Required outcome | Blocks |
 |---|---|---|---|
 | 1 | Reconcile documentation and repository status | README, phase checklists and tenancy docs agree with the master plan; actual migration head and lockfile state verified | All subsequent work |
-| 2 | Triage-to-encounter linkage | Authoritative queue/encounter relationship, migration, API projection and PostgreSQL tests | Clinical record integrity |
+| 2 | Triage-to-encounter verification | Queue/appointment relationship projection, ambiguous-match safety and PostgreSQL tests | Clinical record integrity |
 | 3 | Patient governance UI and services | Duplicate-review screens, guardian/proxy lifecycle and consent workflows | MPI closure |
 | 4 | Consent enforcement and identity governance | Enforced scope/withdrawal and re-verification across applicable workflows | MPI closure |
 | 5 | Clinical terminology and encounter test coverage | Approved terminology integration points, transition and drill-down tests | Clinical UAT |
