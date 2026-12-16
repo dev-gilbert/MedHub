@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.m2/repository \
       sleep $((attempt * 10)); \
     done
 
-FROM eclipse-temurin:21-jre
+FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
 WORKDIR /app
 RUN for attempt in 1 2 3 4 5; do \
       apt-get -o Acquire::Retries=5 update && break; \
