@@ -178,7 +178,7 @@ It does not change invoice, payment, refund, receipt, encounter, note or source-
 
 **Read APIs**
 - GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/financial requires patient.read and billing.read; returns invoices, invoice lines, payments, refunds, payment receipts and refund receipts.
-- GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/clinical requires patient.read and encounter.read; returns appointments, encounters, triage observations, notes, diagnoses and clinical orders.
+- GET /api/v1/facilities/{facilityId}/patients/{patientId}/history/clinical requires patient.read and encounter.read; returns appointments, queue tickets, encounters, triage observations, notes, diagnoses, clinical orders and follow-up tasks.
 
 Every request checks active survivor access in the tenant/facility scope and appends a minimized audit event. Source identity IDs are never accepted as an alternate entry point after their access has been revoked. The recursive resolver supports multiple historical merge generations and includes cycle protection. V44 adds indexes for merge-chain traversal and patient-linked history retrieval.
 
@@ -195,6 +195,6 @@ Every request checks active survivor access in the tenant/facility scope and app
 
 V45 adds append-only patient_merge_record_provenance rows for every appointment, queue ticket, triage observation, encounter, clinical order and follow-up task reparented during an approved merge. The merge service captures the original patient ID and surviving patient ID before changing the operational row, linked to the approved merge request. A later merge generation records another edge; the read model resolves the earliest original identity for each resource while still showing the current survivor-owned record.
 
-The clinical history response now includes the row-level provenance list and uses it to report original source identity/MRN for reparented appointments, triage, encounters, notes, diagnoses and orders. Financial documents remain source-linked and are not rewritten. The PostgreSQL integration fixture models two merge generations for one encounter and verifies that its original patient identity remains visible through the final survivor.
+The clinical history response now includes the row-level provenance list and uses it to report original source identity/MRN for reparented appointments, queue tickets, triage, encounters, notes, diagnoses, orders and follow-up tasks. Financial documents remain source-linked and are not rewritten. The PostgreSQL integration fixture models two merge generations for one encounter and verifies that its original patient identity remains visible through the final survivor.
 
 Historical merges executed before V45 cannot have per-resource original identity reconstructed if the prior merge already reparented those clinical rows; their aggregate merge history remains available, but row-level source mapping starts with V45 for new merges. Do not infer missing historical mappings.
