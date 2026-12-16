@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import rw.medhub.platform.security.MedHubAuthorization;
 import rw.medhub.platform.tenant.TenantContext;
 import org.junit.jupiter.api.AfterAll;
@@ -104,6 +105,21 @@ class AuditedReportExportServiceIntegrationTest {
                where tenant_id=? and export_id=? and outcome='FAILURE' and reason_code='CHECKSUM_MISMATCH'
               """,Integer.class,tenant,receipt.id()));
             assertEquals(1,failures);
+
+            AtomicReference<AuditedReportExportService.ExportReceipt> rolledBack=new AtomicReference<>();
+            assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status->{
+                rolledBack.set(exports.request(facility,new AuditedReportExportService.ExportRequest(
+                    "PATIENT_DIRECTORY","Rollback cleanup integration verification","CSV",
+                    List.of("MRN"),Map.of())));
+                throw new IllegalStateException("Force outer transaction rollback");
+            }));
+            Path rolledBackFile=EXPORT_DIR.resolve(tenant.toString()).resolve(facility.toString())
+                .resolve(rolledBack.get().id()+".csv");
+            assertFalse(Files.exists(rolledBackFile),"Filesystem object must be removed when export DB transaction rolls back");
+            Integer rolledBackRows=tx.execute(status->jdbc.queryForObject(
+                "select count(*) from report_export_requests where tenant_id=? and id=?",
+                Integer.class,tenant,rolledBack.get().id()));
+            assertEquals(0,rolledBackRows);
         }finally{TenantContext.clear();SecurityContextHolder.clearContext();}
     }
 
