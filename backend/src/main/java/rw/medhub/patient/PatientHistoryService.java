@@ -95,12 +95,13 @@ public class PatientHistoryService {
              order by rr.issued_at,rr.id
             """.formatted(in), bind(tenant, facilityId, identities));
 
+        List<Map<String,Object>> mergeHistory = mergeHistory(tenant, facilityId, identities);
         audit.record("patient.history.financial.read", "patient_identity_set", survivorId.toString(),
             AuditEventService.Outcome.SUCCESS, "AUTHORIZED_READ", null, facilityId,
             Map.of("identity_count", identities.size(), "invoice_count", invoices.size(),
                 "payment_count", payments.size(), "refund_count", refunds.size()));
 
-        return new FinancialHistory(survivorId, identities, invoices, lines, payments, refunds, receipts, refundReceipts);
+        return new FinancialHistory(survivorId, identities, mergeHistory, invoices, lines, payments, refunds, receipts, refundReceipts);
     }
 
     @Transactional(readOnly = true)
@@ -169,12 +170,30 @@ public class PatientHistoryService {
              order by o.ordered_at desc,o.id
             """.formatted(in), bind(tenant, facilityId, identities));
 
+        List<Map<String,Object>> mergeHistory = mergeHistory(tenant, facilityId, identities);
         audit.record("patient.history.clinical.read", "patient_identity_set", survivorId.toString(),
             AuditEventService.Outcome.SUCCESS, "AUTHORIZED_READ", null, facilityId,
             Map.of("identity_count", identities.size(), "encounter_count", encounters.size(),
                 "note_count", notes.size(), "triage_count", triage.size()));
 
-        return new ClinicalHistory(survivorId, identities, appointments, encounters, triage, notes, diagnoses, orders);
+        return new ClinicalHistory(survivorId, identities, mergeHistory, appointments, encounters, triage, notes, diagnoses, orders);
+    }
+
+
+    private List<Map<String,Object>> mergeHistory(UUID tenant, UUID facilityId, List<UUID> identities) {
+        String in = placeholders(identities.size());
+        return jdbc.queryForList("""
+            select h.id,h.surviving_patient_id,h.merged_patient_id,
+                   survivor.medical_record_number as surviving_medical_record_number,
+                   source.medical_record_number as merged_medical_record_number,
+                   h.reason,h.approved_by,h.executed_by,h.merged_at,h.provenance
+              from patient_merge_history h
+              join patient_records survivor on survivor.tenant_id=h.tenant_id and survivor.id=h.surviving_patient_id
+              join patient_records source on source.tenant_id=h.tenant_id and source.id=h.merged_patient_id
+             where h.tenant_id=? and h.facility_id=?
+               and (h.surviving_patient_id in (%s) or h.merged_patient_id in (%s))
+             order by h.merged_at,h.id
+            """.formatted(in, in), mergeHistoryBind(tenant, facilityId, identities));
     }
 
     private List<UUID> resolveAuthorizedIdentitySet(UUID facilityId, UUID survivorId) {
@@ -238,13 +257,22 @@ public class PatientHistoryService {
         return values.toArray();
     }
 
+    private static Object[] mergeHistoryBind(UUID tenant, UUID facility, List<UUID> identities) {
+        List<Object> values = new ArrayList<>();
+        values.add(tenant);
+        values.add(facility);
+        values.addAll(identities);
+        values.addAll(identities);
+        return values.toArray();
+    }
+
     public record FinancialHistory(UUID survivingPatientId, List<UUID> includedPatientIdentities,
-        List<Map<String,Object>> invoices, List<Map<String,Object>> invoiceLines,
+        List<Map<String,Object>> mergeHistory, List<Map<String,Object>> invoices, List<Map<String,Object>> invoiceLines,
         List<Map<String,Object>> payments, List<Map<String,Object>> refunds,
         List<Map<String,Object>> paymentReceipts, List<Map<String,Object>> refundReceipts) {}
 
     public record ClinicalHistory(UUID survivingPatientId, List<UUID> includedPatientIdentities,
-        List<Map<String,Object>> appointments, List<Map<String,Object>> encounters,
+        List<Map<String,Object>> mergeHistory, List<Map<String,Object>> appointments, List<Map<String,Object>> encounters,
         List<Map<String,Object>> triageObservations, List<Map<String,Object>> clinicalNotes,
         List<Map<String,Object>> diagnoses, List<Map<String,Object>> clinicalOrders) {}
 }
