@@ -104,7 +104,7 @@ public class PatientHistoryService {
         return new FinancialHistory(survivorId, identities, mergeHistory, invoices, lines, payments, refunds, receipts, refundReceipts);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ClinicalHistory clinicalHistory(UUID facilityId, UUID survivorId) {
         require(facilityId, "patient.read");
         require(facilityId, "encounter.read");
