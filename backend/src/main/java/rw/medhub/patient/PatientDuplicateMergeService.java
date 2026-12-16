@@ -203,6 +203,13 @@ public class PatientDuplicateMergeService {
               ",\"appointments\":"+appointments+",\"queue_tickets\":"+queues+",\"triage\":"+triage+
               ",\"encounters\":"+encounters+",\"clinical_orders\":"+orders+",\"invoices_retained_for_financial_provenance\":"+invoicesRetained+
               ",\"follow_up_tasks\":"+followups+"}");
+        // Retain the access row for historical FKs and audit provenance, but
+        // revoke live access to the source identity before marking it merged.
+        jdbc.update("""
+            update patient_facility_access
+               set access_status='REVOKED',revoked_by=?,revoked_at=now()
+             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE'
+            """,executor,tenant,facilityId,request.source());
         jdbc.update("""
             update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
              where tenant_id=? and facility_id=? and id=? and record_status='ACTIVE'
