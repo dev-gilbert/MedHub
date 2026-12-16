@@ -168,10 +168,28 @@ public class PatientHistoryService {
         List<Map<String,Object>> triage = jdbc.queryForList("""
             select t.id,coalesce(prov.original_patient_id,t.patient_id) as source_patient_id,
                    source.medical_record_number as source_medical_record_number,
-                   t.observed_at,t.temperature_c,t.systolic_bp,t.diastolic_bp,t.pulse_bpm,
+                   linked.encounter_id,linked.encounter_number,
+                   case linked.match_count when 0 then 'UNLINKED' when 1 then 'LINKED' else 'AMBIGUOUS' end
+                     as encounter_link_status,
+                   t.appointment_id,t.queue_ticket_id,t.observed_at,
+                   t.temperature_c,t.systolic_bp,t.diastolic_bp,t.pulse_bpm,
                    t.respiratory_rate,t.oxygen_saturation,t.weight_kg,t.height_cm,t.pain_score,
                    t.acuity_code,t.protocol_code,t.protocol_version,t.escalation_reason,t.handoff_to,t.notes
               from triage_observations t
+              left join lateral (
+                select count(*)::integer as match_count,
+                       (array_agg(e.id order by e.started_at desc,e.id))[1] as encounter_id,
+                       (array_agg(e.encounter_number order by e.started_at desc,e.id))[1] as encounter_number
+                  from encounters e
+                 where e.tenant_id=t.tenant_id and e.facility_id=t.facility_id
+                   and e.patient_id=t.patient_id
+                   and (
+                     (t.queue_ticket_id is not null and e.queue_ticket_id=t.queue_ticket_id)
+                     or
+                     (t.queue_ticket_id is null and t.appointment_id is not null
+                       and e.appointment_id=t.appointment_id)
+                   )
+              ) linked on true
               left join lateral (
                 select original_patient_id from patient_merge_record_provenance
                  where tenant_id=t.tenant_id and facility_id=t.facility_id
