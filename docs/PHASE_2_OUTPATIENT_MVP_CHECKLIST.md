@@ -103,7 +103,7 @@ The detailed closure procedures are maintained in:
 - [Synthetic role-based UAT runbook](PHASE_2_SYNTHETIC_UAT_RUNBOOK.md)
 - [Production identity, backup and deployment runbook](PRODUCTION_IDENTITY_BACKUP_AND_DEPLOYMENT.md)
 
-These documents prepare execution and approval; they do not mark the associated features as implemented, tested or approved. In particular, duplicate merge execution, guardian/proxy authorization, append-only consent workflows, audited report exports, concurrency verification and all external sign-offs remain open until code, automated tests and signed evidence are present.
+These documents define the required execution and approval evidence. Implementation status is recorded in the sections below; documented workflows are not production-approved until the required clinical, finance, privacy, security and facility sign-offs are recorded.
 
 
 ## Implementation continuation: V39 governance data foundation
@@ -154,12 +154,12 @@ The following service/API implementations are now present on `phase-1/platform-f
 **Integration coverage added**
 - `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer, leaves the source patient active, rejects new identifiers attached to a merged identity, and verifies a competing patient-linked write cannot race through an in-flight merge.
 - `ReportExportAuditIntegrationTest` verifies that export download audit events cannot be updated or deleted.
-- `PatientDuplicateMergeServiceIntegrationTest` exercises human review, separate proposer/approver identities, atomic execution and preserved source provenance against PostgreSQL.
-- `AuditedReportExportServiceIntegrationTest` generates a private CSV, verifies formula neutralization and checksum-backed download authorization, and asserts the successful download event.
+- `PatientDuplicateMergeServiceIntegrationTest` exercises human review, separate proposer/approver identities, atomic execution, source-access revocation, issued-invoice retention and preserved source provenance against PostgreSQL.
+- `AuditedReportExportServiceIntegrationTest` generates a private CSV, verifies formula neutralization and checksum-backed byte delivery, asserts the successful download event, then tampers with the stored object and verifies rejection plus a failure audit event.
 
 **Known limits and release gates**
 - CSV is the only enabled export format. PDF/XLSX and object-store signed URLs are not implemented. Expired private objects are purged on subsequent export activity for that facility; production storage lifecycle/backup retention still requires explicit operational policy.
-- Export delivery is authenticated through the API; raw storage keys and public file URLs are never returned.
-- The merge intentionally preserves source-linked consent and representative authority records. These require a governed clinical/legal migration policy before any future consolidation of those records.
+- Export delivery is authenticated through the API; the response contains only checksum-verified bytes, raw storage keys and public file URLs are never returned. Expired-object deletion runs after database commit and is retried on later export activity if cleanup previously failed.
+- The merge revokes source facility access but retains the source identity as a redirect/provenance record. Source-linked consent and guardian/proxy authority records are not transferred; these require a governed clinical/legal re-verification policy. Issued invoices remain linked to the merged source identity because their patient and financial facts are immutable; financial history queries must resolve merged identities without rewriting those documents.
 - A broader PostgreSQL service-level concurrency suite, end-to-end synthetic role UAT, backup/restore and external clinical/finance/security approvals remain required.
 - These implementations are not production approval. Wait for the latest CI run and review its migration, integration-test and container-build results before considering this milestone complete.
