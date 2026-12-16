@@ -109,7 +109,7 @@ export default function PatientWorkspace({ facilityId, call }: { facilityId: str
         <small>{candidate.dateOfBirth ?? 'Date of birth not recorded'} · {candidate.phone ?? 'No phone'}</small>
       </article>)}</div>
     </section>}
-    <PatientGovernanceWorkspace facilityId={facilityId} patient={selectedPatient} call={call} />
+    <PatientGovernanceWorkspace facilityId={facilityId} patient={selectedPatient} patients={patients} call={call} />
     {selectedPatient && <PatientChart facilityId={facilityId} patient={selectedPatient} call={call} onClose={() => setSelectedPatient(null)} />}
     <section className="panel">
       <div className="split-heading"><div><p className="eyebrow">Facility patient index</p><h2>Search results</h2></div><span>{patients.length} records</span></div>
