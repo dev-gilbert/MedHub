@@ -1,0 +1,182 @@
+package rw.medhub.reporting;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.util.*;
+import rw.medhub.platform.audit.AuditEventService;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+/** Minimum-necessary CSV exports stored outside the web root and served only after authorization. */
+@Service
+public class AuditedReportExportService {
+    private static final Map<String,String> PATIENT_COLUMNS=Map.of(
+        "MRN","p.medical_record_number",
+        "GIVEN_NAME","p.given_name",
+        "FAMILY_NAME","p.family_name",
+        "DATE_OF_BIRTH","p.date_of_birth",
+        "PHONE","p.phone",
+        "RECORD_STATUS","p.record_status");
+    private final JdbcTemplate jdbc;
+    private final MedHubAuthorization authorization;
+    private final AuditEventService audit;
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+    private final Path storageRoot;
+
+    public AuditedReportExportService(JdbcTemplate jdbc,MedHubAuthorization authorization,AuditEventService audit,
+        com.fasterxml.jackson.databind.ObjectMapper mapper,
+        @Value("${medhub.exports.storage-directory:/var/lib/medhub/private-exports}") String storageDirectory){
+        this.jdbc=jdbc;this.authorization=authorization;this.audit=audit;this.mapper=mapper;
+        this.storageRoot=Path.of(storageDirectory).toAbsolutePath().normalize();
+    }
+
+    @Transactional
+    public ExportReceipt request(UUID facilityId,ExportRequest input){
+        require(facilityId,"report.export.request");
+        if(!"PATIENT_DIRECTORY".equals(input.reportType())) throw new IllegalArgumentException("Unsupported report type");
+        if(!"CSV".equals(input.format())) throw new IllegalArgumentException("Only CSV exports are enabled in this release");
+        if(!StringUtils.hasText(input.purpose()) || input.purpose().trim().length()<10)
+            throw new IllegalArgumentException("A specific report purpose of at least ten characters is required");
+        if(input.columns()==null || input.columns().isEmpty() || input.columns().size()>PATIENT_COLUMNS.size()
+            || !PATIENT_COLUMNS.keySet().containsAll(input.columns()) || new HashSet<>(input.columns()).size()!=input.columns().size())
+            throw new IllegalArgumentException("Requested columns must be unique allowlisted patient-directory fields");
+        Map<String,Object> filters=input.filters()==null?Map.of():input.filters();
+        if(!Set.of("recordStatus").containsAll(filters.keySet()))
+            throw new IllegalArgumentException("Unsupported patient-directory filter");
+        Object status=filters.get("recordStatus");
+        if(status!=null && !Set.of("ACTIVE","MERGED","INACTIVE","DECEASED").contains(status.toString()))
+            throw new IllegalArgumentException("Unsupported record status filter");
+        UUID tenant=tenant(),actor=actor(tenant),exportId=UUID.randomUUID();
+        String filtersJson;
+        try{filtersJson=mapper.writeValueAsString(filters);}catch(Exception e){throw new IllegalArgumentException("Invalid export filters",e);}
+        jdbc.update("""
+          insert into report_export_requests(
+            id,tenant_id,facility_id,requested_by,report_type,purpose,requested_format,filters,allowed_columns,policy_version
+          ) values(?,?,?,?,?,?, 'CSV',?::jsonb,?,'patient-directory-v1')
+          """,exportId,tenant,facilityId,actor,input.reportType(),input.purpose().trim(),filtersJson,input.columns().toArray(String[]::new));
+        Path written=null;
+        try{
+            List<String> selected=input.columns();
+            String projection=selected.stream().map(PATIENT_COLUMNS::get).collect(java.util.stream.Collectors.joining(","));
+            String sql="select "+projection+" from patient_records p join patient_facility_access a "+
+                "on a.tenant_id=p.tenant_id and a.patient_id=p.id and a.facility_id=? and a.access_status='ACTIVE' "+
+                "where p.tenant_id=? "+(status==null?"":"and p.record_status=? ")+"order by p.family_name,p.given_name,p.id limit 50001";
+            List<String> lines=new ArrayList<>();
+            lines.add(selected.stream().map(AuditedReportExportService::csv).collect(java.util.stream.Collectors.joining(",")));
+            Object[] args=status==null?new Object[]{facilityId,tenant}:new Object[]{facilityId,tenant,status.toString()};
+            jdbc.query(sql,rs->{while(rs.next()){
+                if(lines.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
+                List<String> cells=new ArrayList<>();
+                for(int i=1;i<=selected.size();i++) cells.add(csv(rs.getString(i)));
+                lines.add(String.join(",",cells));
+            }},args);
+            byte[] bytes=(String.join("\r\n",lines)+"\r\n").getBytes(StandardCharsets.UTF_8);
+            String checksum=sha256(bytes);
+            Path directory=storageRoot.resolve(tenant.toString()).resolve(facilityId.toString()).normalize();
+            if(!directory.startsWith(storageRoot)) throw new IllegalStateException("Invalid private export path");
+            Files.createDirectories(directory);
+            Path target=directory.resolve(exportId+".csv");
+            Path temp=Files.createTempFile(directory,".export-",".tmp");
+            try{
+                Files.write(temp,bytes,StandardOpenOption.TRUNCATE_EXISTING);
+                try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE);}
+                catch(AtomicMoveNotSupportedException e){Files.move(temp,target);}
+            }finally{Files.deleteIfExists(temp);}
+            written=target;
+            String objectKey=tenant+"/"+facilityId+"/"+exportId+".csv";
+            OffsetDateTime expires=OffsetDateTime.now().plusHours(24);
+            jdbc.update("""
+              update report_export_requests set status='READY',row_count=?,object_key=?,checksum_sha256=?,
+                generated_at=now(),expires_at=?,updated_at=now()
+               where tenant_id=? and facility_id=? and id=? and status='REQUESTED'
+              """,lines.size()-1,objectKey,checksum,expires,tenant,facilityId,exportId);
+            audit.record("report.export.generated","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
+                "MINIMUM_NECESSARY_CSV",null,facilityId,Map.of("row_count",lines.size()-1,"column_count",selected.size()));
+            return new ExportReceipt(exportId,"READY",lines.size()-1,expires,selected);
+        }catch(Exception e){
+            if(written!=null) try{Files.deleteIfExists(written);}catch(IOException ignored){}
+            jdbc.update("update report_export_requests set status='FAILED',failure_code='GENERATION_FAILED',updated_at=now() where tenant_id=? and id=?",
+                tenant,exportId);
+            if(e instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalStateException("Report export generation failed",e);
+        }
+    }
+
+    @Transactional
+    public DownloadFile authorizeDownload(UUID facilityId,UUID exportId){
+        require(facilityId,"report.export.download");
+        UUID tenant=tenant(),actor=actor(tenant);
+        var row=jdbc.query("""
+          select object_key,checksum_sha256,expires_at,status,requested_by
+            from report_export_requests where tenant_id=? and facility_id=? and id=? for update
+          """,rs->rs.next()?new ExportRow(rs.getString("object_key"),rs.getString("checksum_sha256"),
+            rs.getObject("expires_at",OffsetDateTime.class),rs.getString("status"),rs.getObject("requested_by",UUID.class)):null,
+          tenant,facilityId,exportId);
+        if(row==null) throw new IllegalArgumentException("Export was not found");
+        if(!"READY".equals(row.status())) throw new IllegalStateException("Export is not available for download");
+        if(row.expiresAt()==null || !row.expiresAt().isAfter(OffsetDateTime.now())){
+            jdbc.update("update report_export_requests set status='EXPIRED',updated_at=now() where tenant_id=? and id=?",tenant,exportId);
+            downloadEvent(tenant,facilityId,exportId,actor,"EXPIRED","EXPORT_EXPIRED");
+            throw new IllegalStateException("Export has expired");
+        }
+        Path path=storageRoot.resolve(row.objectKey()).normalize();
+        if(!path.startsWith(storageRoot) || !Files.isRegularFile(path))
+            throw new IllegalStateException("Private export object is unavailable");
+        try{
+            if(!MessageDigest.isEqual(row.checksum().getBytes(StandardCharsets.US_ASCII),
+                sha256(Files.readAllBytes(path)).getBytes(StandardCharsets.US_ASCII)))
+                throw new IllegalStateException("Export integrity check failed");
+        }catch(IOException e){throw new IllegalStateException("Export integrity check failed",e);}
+        downloadEvent(tenant,facilityId,exportId,actor,"SUCCESS","AUTHORIZED_DOWNLOAD");
+        audit.record("report.export.downloaded","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
+            "AUTHORIZED_DOWNLOAD",null,facilityId,Map.of("requested_by",row.requestedBy().toString()));
+        return new DownloadFile(path,"medhub-"+exportId+".csv");
+    }
+
+    private void downloadEvent(UUID tenant,UUID facility,UUID export,UUID actor,String outcome,String reason){
+        jdbc.update("""
+          insert into report_export_download_events(tenant_id,facility_id,export_id,downloaded_by,outcome,reason_code)
+          values(?,?,?,?,?,?)
+          """,tenant,facility,export,actor,outcome,reason);
+    }
+    private void require(UUID facility,String permission){
+        if(TenantContext.getTenantId()==null) throw new IllegalStateException("Tenant context is required");
+        if(!authorization.hasPermission(facility,permission)) throw new AccessDeniedException("Permission denied");
+    }
+    private UUID tenant(){UUID id=TenantContext.getTenantId();if(id==null)throw new IllegalStateException("Tenant context is required");return id;}
+    private UUID actor(UUID tenant){
+        Authentication auth=SecurityContextHolder.getContext().getAuthentication();
+        if(!(auth instanceof JwtAuthenticationToken jwt)) throw new IllegalStateException("Authenticated OIDC identity is required");
+        return jdbc.queryForObject("""
+          select u.id from app_users u join tenant_memberships m on m.user_id=u.id
+           where m.tenant_id=? and m.membership_status='ACTIVE' and u.status='ACTIVE'
+             and u.identity_issuer=? and u.identity_subject=?
+          """,UUID.class,tenant,jwt.getToken().getIssuer().toString(),jwt.getToken().getSubject());
+    }
+    private static String csv(String raw){
+        String value=raw==null?"":raw;
+        if(!value.isEmpty() && "=+-@\t\r".indexOf(value.charAt(0))>=0) value="'"+value;
+        return "\""+value.replace("\"","\"\"")+"\"";
+    }
+    private static String sha256(byte[] bytes){
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));}
+        catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
+    public record ExportRequest(String reportType,String purpose,String format,List<String> columns,Map<String,Object> filters){}
+    public record ExportReceipt(UUID id,String status,long rowCount,OffsetDateTime expiresAt,List<String> columns){}
+    public record DownloadFile(Path path,String fileName){}
+    private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy){}
+}
