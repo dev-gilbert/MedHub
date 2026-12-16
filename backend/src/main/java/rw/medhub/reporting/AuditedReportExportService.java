@@ -147,7 +147,7 @@ public class AuditedReportExportService {
         if(!"READY".equals(row.status())) throw new IllegalStateException("Export is not available for download");
         if(row.expiresAt()==null || !row.expiresAt().isAfter(OffsetDateTime.now())){
             jdbc.update("update report_export_requests set status='EXPIRED',updated_at=now() where tenant_id=? and id=?",tenant,exportId);
-            deletePrivateObject(row.objectKey());
+            deletePrivateObjectAfterCommit(row.objectKey());
             downloadEvent(tenant,facilityId,exportId,actor,"EXPIRED","EXPORT_EXPIRED");
             audit.record("report.export.download.expired","report_export",exportId.toString(),AuditEventService.Outcome.DENIED,
                 "EXPORT_EXPIRED",null,facilityId,Map.of());
@@ -185,11 +185,19 @@ public class AuditedReportExportService {
           select object_key from report_export_requests
            where tenant_id=? and facility_id=? and status='READY' and expires_at<=now() and object_key is not null
           """,String.class,tenant,facility);
-        for(String key:keys) deletePrivateObject(key);
+        for(String key:keys) deletePrivateObjectAfterCommit(key);
         if(!keys.isEmpty()) jdbc.update("""
           update report_export_requests set status='EXPIRED',updated_at=now()
            where tenant_id=? and facility_id=? and status='READY' and expires_at<=now()
           """,tenant,facility);
+    }
+    private void deletePrivateObjectAfterCommit(String objectKey){
+        if(objectKey==null) return;
+        if(TransactionSynchronizationManager.isSynchronizationActive()){
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
+                @Override public void afterCommit(){deletePrivateObject(objectKey);}
+            });
+        }else deletePrivateObject(objectKey);
     }
     private void deletePrivateObject(String objectKey){
         if(objectKey==null) return;
