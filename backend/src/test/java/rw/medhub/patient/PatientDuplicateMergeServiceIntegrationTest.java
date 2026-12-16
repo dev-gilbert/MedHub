@@ -62,11 +62,16 @@ class PatientDuplicateMergeServiceIntegrationTest {
                   insert into patient_relationships(tenant_id,facility_id,patient_id,relationship_type,contact_name)
                   values(?,?,?,'GUARDIAN','Synthetic guardian')
                   """,tenant,facility,source);
+                UUID invoiceId=UUID.randomUUID();
                 jdbc.update("""
-                  insert into invoices(tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
-                    currency,subtotal,tax_total,total,amount_paid,issued_at,created_by)
-                  values(?,?,?,?,'ISSUED','POSTPAID','RWF',1000,0,1000,0,now(),?)
-                  """,tenant,facility,source,"INV-"+source,reviewer);
+                  insert into invoices(id,tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
+                    currency,subtotal,tax_total,total,amount_paid,created_by)
+                  values(?,?,?,?,?,'DRAFT','POSTPAID','RWF',0,0,0,0,?)
+                  """,invoiceId,tenant,facility,source,"INV-"+source,reviewer);
+                jdbc.update("""
+                  update invoices set status='ISSUED',issued_at=now()
+                   where tenant_id=? and id=?
+                  """,tenant,invoiceId);
                 jdbc.update("""
                   insert into patient_duplicate_reviews(id,tenant_id,facility_id,candidate_patient_id,
                     possible_match_patient_id,review_reason)
