@@ -130,14 +130,14 @@ Do not treat V39 schema presence as permission to enable these workflows in prod
 
 ## Implementation continuation: duplicate merge and audited exports
 
-The following service/API implementations are now present on `phase-1/platform-foundation` (with V40/V41 database write guards):
+The following service/API implementations are now present on `phase-1/platform-foundation` (with V40/V41/V42 database write guards):
 
 - `PatientDuplicateMergeService` and `PatientDuplicateMergeController`: duplicate review decisions, merge proposal, independent approval and execution endpoints.
 - Merge execution locks both patient records and both active facility-access rows in deterministic order, revalidates access at execution time, transfers supported identifiers and operational patient links in one database transaction, records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
 - Consent event history, representative authority evidence, duplicate-review evidence and merge provenance retain source identity references. Identifier conflicts or database constraint failures abort the transaction.
 - `AuditedReportExportService` and `AuditedReportExportController`: allowlisted `PATIENT_DIRECTORY` CSV generation, minimum-necessary selected columns, purpose capture, private filesystem storage, SHA-256 verification, 24-hour expiry and authenticated download audit events.
 - Production Compose now mounts a dedicated private export volume. The API container creates the directory with ownership for its non-root runtime user.
-- Governance APIs reject new consent/proxy actions against merged patient records while retaining access to historical consent events. V40/V41 add database triggers that reject new or updated operational rows, duplicate reviews and merge proposals against inactive/merged identities.
+- Governance APIs reject new consent/proxy actions against merged patient records while retaining access to historical consent events. V40/V41 add database triggers that reject new or updated operational rows, duplicate reviews and merge proposals against inactive/merged identities. V42 takes deterministic row locks on every referenced patient identity so concurrent clinical writes serialize safely with a merge.
 
 **API routes**
 - `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/decision`
