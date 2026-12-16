@@ -66,8 +66,12 @@ class PatientDuplicateMergeServiceIntegrationTest {
                 jdbc.update("""
                   insert into invoices(id,tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
                     currency,subtotal,tax_total,total,amount_paid,created_by)
-                  values(?,?,?,?,?,'DRAFT','POSTPAID','RWF',0,0,0,0,?)
+                  values(?,?,?,?,?,'DRAFT','POSTPAID','RWF',1000,0,1000,0,?)
                   """,invoiceId,tenant,facility,source,"INV-"+source,reviewer);
+                jdbc.update("""
+                  insert into invoice_lines(tenant_id,invoice_id,description,quantity,unit_price,line_total)
+                  values(?,?,'Synthetic consultation',1,1000,1000)
+                  """,tenant,invoiceId);
                 jdbc.update("""
                   update invoices set status='ISSUED',issued_at=now()
                    where tenant_id=? and id=?
