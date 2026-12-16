@@ -186,8 +186,8 @@ public class PatientHistoryService {
                    and (
                      (t.queue_ticket_id is not null and e.queue_ticket_id=t.queue_ticket_id)
                      or
-                     (t.queue_ticket_id is null and t.appointment_id is not null
-                       and e.appointment_id=t.appointment_id)
+                     (t.appointment_id is not null and e.appointment_id=t.appointment_id
+                       and (t.queue_ticket_id is null or e.queue_ticket_id is null))
                    )
               ) linked on true
               left join lateral (
