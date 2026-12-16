@@ -9,7 +9,9 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home-dir /app medhub
+    && useradd --system --uid 10001 --home-dir /app medhub \
+    && mkdir -p /var/lib/medhub/private-exports \
+    && chown -R 10001:10001 /var/lib/medhub
 COPY --from=build /workspace/target/medhub-api-0.1.0-SNAPSHOT.jar /app/medhub.jar
 USER 10001
 EXPOSE 8080 9090
