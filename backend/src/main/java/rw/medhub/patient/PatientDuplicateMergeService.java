@@ -174,24 +174,18 @@ public class PatientDuplicateMergeService {
             select count(*) from patient_relationships
              where tenant_id=? and facility_id=? and (patient_id=? or related_patient_id=?)
             """,Integer.class,tenant,facilityId,request.source(),request.source());
-        int appointments=jdbc.update("update appointments set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
-        int queues=jdbc.update("update queue_tickets set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
-        int triage=jdbc.update("update triage_observations set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
-        int encounters=jdbc.update("update encounters set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
-        int orders=jdbc.update("update clinical_orders set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
+        int appointments=moveWithProvenance("appointments","APPOINTMENT",request,tenant,facilityId);
+        int queues=moveWithProvenance("queue_tickets","QUEUE_TICKET",request,tenant,facilityId);
+        int triage=moveWithProvenance("triage_observations","TRIAGE_OBSERVATION",request,tenant,facilityId);
+        int encounters=moveWithProvenance("encounters","ENCOUNTER",request,tenant,facilityId);
+        int orders=moveWithProvenance("clinical_orders","CLINICAL_ORDER",request,tenant,facilityId);
         // Invoices are financial source documents. Retain every invoice against its
         // original patient identity; issued-invoice immutability is also enforced
         // by V26/V27. Resolve the identity through the MERGED source record.
         int invoicesRetained=jdbc.queryForObject("""
             select count(*) from invoices where tenant_id=? and facility_id=? and patient_id=?
             """,Integer.class,tenant,facilityId,request.source());
-        int followups=jdbc.update("update follow_up_tasks set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
-            request.survivor(),tenant,facilityId,request.source());
+        int followups=moveWithProvenance("follow_up_tasks","FOLLOW_UP_TASK",request,tenant,facilityId);
 
         UUID historyId=jdbc.queryForObject("""
             insert into patient_merge_history(
@@ -226,6 +220,27 @@ public class PatientDuplicateMergeService {
             AuditEventService.Outcome.SUCCESS,"ATOMIC_MERGE",null,facilityId,
             Map.of("surviving_patient_id",request.survivor().toString(),"merged_patient_id",request.source().toString()));
         return new MergeResult(historyId,request.survivor(),request.source(),identifiers,appointments,encounters,invoicesRetained);
+    }
+
+
+    private int moveWithProvenance(String table, String resourceType, MergeRequest request,
+                                   UUID tenant, UUID facilityId) {
+        if (!java.util.Set.of("appointments","queue_tickets","triage_observations",
+            "encounters","clinical_orders","follow_up_tasks").contains(table)) {
+            throw new IllegalArgumentException("Unsupported patient-linked resource");
+        }
+        jdbc.update("""
+            insert into patient_merge_record_provenance(
+              tenant_id,facility_id,merge_request_id,resource_type,resource_id,
+              original_patient_id,surviving_patient_id
+            )
+            select tenant_id,facility_id,?,?,id,patient_id,?
+              from """+table+"""
+             where tenant_id=? and facility_id=? and patient_id=?
+            on conflict(tenant_id,facility_id,merge_request_id,resource_type,resource_id) do nothing
+            """, request.id(), resourceType, request.survivor(), tenant, facilityId, request.source());
+        return jdbc.update("update "+table+" set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
+            request.survivor(), tenant, facilityId, request.source());
     }
 
     private void require(UUID facility,String permission){
