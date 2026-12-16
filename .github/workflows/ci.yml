@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Provision restricted database roles
         run: |
-          container_id=$(docker ps --filter "ancestor=postgres:17" --format "{{.ID}}" | head -n 1)
+          container_id=$(docker ps --filter "ancestor=public.ecr.aws/docker/library/postgres:17" --format "{{.ID}}" | head -n 1)
           docker cp infra/postgres/init/01-roles.sql "$container_id:/tmp/01-roles.sql"
           docker exec "$container_id" psql -v ON_ERROR_STOP=1 -U medhub_admin -d medhub -f /tmp/01-roles.sql
       - uses: actions/setup-java@v4
