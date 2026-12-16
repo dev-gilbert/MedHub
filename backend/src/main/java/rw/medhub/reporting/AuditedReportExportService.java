@@ -83,7 +83,9 @@ public class AuditedReportExportService {
                 List<String> cells=new ArrayList<>();
                 for(int i=1;i<=selected.size();i++) cells.add(csv(rs.getString(i)));
                 lines.add(String.join(",",cells));
-            }},args);
+            }
+            return null;
+            },args);
             byte[] bytes=(String.join("\r\n",lines)+"\r\n").getBytes(StandardCharsets.UTF_8);
             String checksum=sha256(bytes);
             Path directory=storageRoot.resolve(tenant.toString()).resolve(facilityId.toString()).normalize();
