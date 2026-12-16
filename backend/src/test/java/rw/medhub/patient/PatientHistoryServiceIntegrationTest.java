@@ -169,13 +169,15 @@ class PatientHistoryServiceIntegrationTest {
         assertEquals(1,clinical.clinicalNotes().size());
 
         assertThrows(IllegalArgumentException.class, () -> history.financialHistory(facility,unrelated));
-        assertEquals(oldest,jdbc.queryForObject(
-            "select patient_id from invoices where tenant_id=? and id=?",UUID.class,tenant,invoice));
-        assertEquals("MERGED",jdbc.queryForObject(
-            "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,oldest));
-        assertEquals(2,jdbc.queryForObject(
-            "select count(*) from audit_events where tenant_id=? and action in ('patient.history.financial.read','patient.history.clinical.read')",
-            Integer.class,tenant));
+        tx.executeWithoutResult(status -> {
+            assertEquals(oldest,jdbc.queryForObject(
+                "select patient_id from invoices where tenant_id=? and id=?",UUID.class,tenant,invoice));
+            assertEquals("MERGED",jdbc.queryForObject(
+                "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,oldest));
+            assertEquals(2,jdbc.queryForObject(
+                "select count(*) from audit_events where tenant_id=? and action in ('patient.history.financial.read','patient.history.clinical.read')",
+                Integer.class,tenant));
+        });
     }
 
     private void insertPatient(UUID tenant,UUID facility,UUID actor,UUID id,String mrn,String state,UUID mergedInto) {
