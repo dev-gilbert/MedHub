@@ -59,6 +59,34 @@ class PatientMergeTransactionIntegrationTest {
         }finally{TenantContext.clear();}
     }
 
+    @Test void mergedIdentityRejectsNewIdentifiers(){
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),actor=UUID.randomUUID();
+        UUID survivor=UUID.randomUUID(),source=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        TransactionTemplate tx=new TransactionTemplate(transactionManager);
+        try{
+            tx.executeWithoutResult(status->{
+                jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",
+                    tenant,"Merged guard test","Merged guard test");
+                jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Merged guard test','CLINIC')",
+                    facility,tenant,"MGD-"+tenant.toString().substring(0,8));
+                jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://merged-guard.test',?,'ACTIVE')",
+                    actor,"actor-"+actor);
+                insertPatient(tenant,facility,actor,survivor,"SURVIVOR-"+survivor);
+                insertPatient(tenant,facility,actor,source,"SOURCE-"+source);
+                jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
+                    survivor,tenant,source);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,source,actor);
+            });
+            assertThrows(DataAccessException.class,()->tx.executeWithoutResult(status->
+                jdbc.update("""
+                  insert into patient_identifiers(tenant_id,facility_id,patient_id,identifier_type,assigning_authority,
+                    identifier_value,normalized_value) values(?,?,?,'NATIONAL_ID','TEST',?,?)
+                  """,tenant,facility,source,"new-id-"+source,"NEW-"+source)));
+        }finally{TenantContext.clear();}
+    }
+
     private void insertPatient(UUID tenant,UUID facility,UUID actor,UUID id,String mrn){
         jdbc.update("""
           insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
