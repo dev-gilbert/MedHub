@@ -150,9 +150,11 @@ The following service/API implementations are now present on `phase-1/platform-f
 **Integration coverage added**
 - `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer, leaves the source patient active, and rejects new identifiers attached to a merged identity.
 - `ReportExportAuditIntegrationTest` verifies that export download audit events cannot be updated or deleted.
+- `PatientDuplicateMergeServiceIntegrationTest` exercises human review, separate proposer/approver identities, atomic execution and preserved source provenance against PostgreSQL.
+- `AuditedReportExportServiceIntegrationTest` generates a private CSV, verifies formula neutralization and checksum-backed download authorization, and asserts the successful download event.
 
 **Known limits and release gates**
-- CSV is the only enabled export format. PDF/XLSX and object-store signed URLs are not implemented.
+- CSV is the only enabled export format. PDF/XLSX and object-store signed URLs are not implemented. Expired private objects are purged on subsequent export activity for that facility; production storage lifecycle/backup retention still requires explicit operational policy.
 - Export delivery is authenticated through the API; raw storage keys and public file URLs are never returned.
 - The merge intentionally preserves source-linked consent and representative authority records. These require a governed clinical/legal migration policy before any future consolidation of those records.
 - A broader PostgreSQL service-level concurrency suite, end-to-end synthetic role UAT, backup/restore and external clinical/finance/security approvals remain required.
