@@ -94,8 +94,8 @@ class AuditedReportExportServiceIntegrationTest {
               """,Integer.class,tenant,receipt.id()));
             assertEquals(1,downloads);
 
-            String objectKey=jdbc.queryForObject(
-                "select object_key from report_export_requests where tenant_id=? and id=?",String.class,tenant,receipt.id());
+            String objectKey=tx.execute(status->jdbc.queryForObject(
+                "select object_key from report_export_requests where tenant_id=? and id=?",String.class,tenant,receipt.id()));
             Files.writeString(EXPORT_DIR.resolve(objectKey),"tampered export content");
             var tampered=exports.authorizeDownload(facility,receipt.id());
             assertEquals("CHECKSUM_MISMATCH",tampered.errorCode());
