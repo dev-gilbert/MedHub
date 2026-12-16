@@ -43,3 +43,18 @@
 .note-content summary{cursor:pointer;color:#486354;font-size:11px;font-weight:700}
 .note-content>div{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8faf8;border-radius:7px;padding:11px;margin:8px 0;font-size:12px;line-height:1.65;color:#425047}
 .note-content>small{font-size:10px;color:#7b887f}
+
+
+/* Encounter drill-down */
+.encounter-open{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem 0;border:0;background:transparent;color:var(--accent,#176b57);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.encounter-open:hover{text-decoration:underline}
+.encounter-detail{margin:1rem 0;padding:1.1rem;border:1px solid var(--border,#dce4e1);border-radius:14px;background:var(--surface,#fff)}
+.encounter-detail h3{margin:.2rem 0}
+.provenance-notice{padding:.75rem .9rem;border-left:3px solid var(--accent,#176b57);background:var(--surface-muted,#f5f8f6);border-radius:6px;color:var(--muted,#53615c);font-size:.9rem}
+.encounter-section{padding:1rem 0;border-top:1px solid var(--border,#e3e9e6)}
+.encounter-section h4{margin:0 0 .7rem}
+.encounter-record{padding:.75rem 0;border-bottom:1px solid var(--border,#edf0ee)}
+.encounter-record:last-child{border-bottom:0}
+.encounter-record p{margin:.35rem 0;white-space:pre-wrap}
+.encounter-record small{display:block;color:var(--muted,#64716b);margin-top:.3rem}
+@media(max-width:700px){.encounter-detail{padding:.8rem}.encounter-detail>.split-heading{align-items:flex-start;gap:.6rem;flex-direction:column}}
