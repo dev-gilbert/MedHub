@@ -86,6 +86,10 @@ class PatientHistoryServiceIntegrationTest {
 
             // Reproduce two historical merge generations; access rows remain for FK/audit provenance.
             jdbc.update("""
+              update patient_facility_access set access_status='REVOKED',revoked_by=?,revoked_at=now()
+               where tenant_id=? and facility_id=? and patient_id in (?,?)
+              """,actor,tenant,facility,intermediate,oldest);
+            jdbc.update("""
               update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
                where tenant_id=? and id=?
               """,survivor,tenant,intermediate);
