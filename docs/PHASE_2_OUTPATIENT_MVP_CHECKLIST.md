@@ -130,14 +130,14 @@ Do not treat V39 schema presence as permission to enable these workflows in prod
 
 ## Implementation continuation: duplicate merge and audited exports
 
-The following service/API implementations are now present on `phase-1/platform-foundation`:
+The following service/API implementations are now present on `phase-1/platform-foundation` (with V40 database write guards):
 
 - `PatientDuplicateMergeService` and `PatientDuplicateMergeController`: duplicate review decisions, merge proposal, independent approval and execution endpoints.
 - Merge execution locks both patient records in deterministic order, transfers supported identifiers and operational patient links in one database transaction, records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
 - Consent event history, representative authority evidence, duplicate-review evidence and merge provenance retain source identity references. Identifier conflicts or database constraint failures abort the transaction.
 - `AuditedReportExportService` and `AuditedReportExportController`: allowlisted `PATIENT_DIRECTORY` CSV generation, minimum-necessary selected columns, purpose capture, private filesystem storage, SHA-256 verification, 24-hour expiry and authenticated download audit events.
 - Production Compose now mounts a dedicated private export volume. The API container creates the directory with ownership for its non-root runtime user.
-- Governance APIs now reject new consent/proxy actions against merged patient records while retaining access to their historical consent events.
+- Governance APIs reject new consent/proxy actions against merged patient records while retaining access to historical consent events. V40 adds database triggers that reject new or updated operational patient-linked rows against inactive/merged identities.
 
 **API routes**
 - `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/decision`
@@ -148,7 +148,7 @@ The following service/API implementations are now present on `phase-1/platform-f
 - `GET /api/v1/facilities/{facilityId}/report-exports/{exportId}/download`
 
 **Integration coverage added**
-- `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer and leaves the source patient active.
+- `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer, leaves the source patient active, and rejects new identifiers attached to a merged identity.
 - `ReportExportAuditIntegrationTest` verifies that export download audit events cannot be updated or deleted.
 
 **Known limits and release gates**
