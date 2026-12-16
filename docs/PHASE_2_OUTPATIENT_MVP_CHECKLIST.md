@@ -1,7 +1,7 @@
 # Phase 2 outpatient MVP implementation checklist
 
 **Working branch:** phase-1/platform-foundation  
-**Status:** Implementation slices present; functional UAT and release gates remain open. Do not process live patient data.  
+**Status:** Patient governance UI/API slices are implemented on the working branch; CI verification, full authorization/lifecycle tests, functional UAT and release gates remain open. Do not process live patient data.  
 **Rule:** checked means implementation is present and current repository CI validates the build/migrations plus its available automated tests. Unchecked behavioral, concurrency and UAT items remain required; a green build is not clinical or production sign-off.
 
 ## 2.1 Domain schema and invariants
@@ -35,10 +35,17 @@
 - [x] ✓ Explicit duplicate-review opening API with reason and audit event.
 - [x] ✓ Duplicate review decision, independent approval and transactional merge API.
 - [x] ✓ Explicit patient facility-access grant/revoke API with reason, facility authorization and active-work revocation guard.
-- [ ] ✗ Guardian/proxy lifecycle, consent capture/withdrawal and patient identifier management APIs.
+- [x] ✓ Representative relationship create/list/revoke APIs with active patient access checks; revoking a relationship also revokes its dependent representative authorities.
+- [x] ✓ Verified representative authority create/list/revoke APIs with scoped authority, verifier identity, validity dates and revocation reason.
+- [x] ✓ Append-only consent capture/history API supports GRANTED, REFUSED, WITHDRAWN and EXPIRED events; proxy consent requires a separate active authority with CONSENT_DECISION scope.
+- [ ] ✗ Complete purpose-specific downstream consent enforcement, current effective-state evaluation, representative re-verification workflow and patient identifier lifecycle APIs.
 - [x] ✓ Patient frontend search and registration workspace integrated into facility portal.
-- [ ] ✗ Duplicate review decision, approval and merge screens.
+- [x] ✓ Duplicate review and merge worklists with decision, merge proposal, independent approval/rejection and separately authorized execution screens.
+- [x] ✓ Patient-level guardian/representative relationship, authority and consent history/capture UI, including relationship/authority revocation.
+- [ ] ✗ Add browser interaction tests for decision/proposal/approval/execution, consent refusal/withdrawal and representative expiry/revocation; add PostgreSQL endpoint authorization and cross-facility tests.
 - [x] ✓ Patient service unit tests cover missing tenant context, missing permission and invalid search terms.
+- [x] ✓ New authorization-denial tests cover duplicate review/merge worklists and representative relationship/authority reads and creation.
+- [ ] ✗ Add integration tests for guardian/proxy scope, verifier/proposer/approver/executor separation, consent proxy validation, expiry and downstream enforcement.
 - [x] ✓ PostgreSQL integration tests for duplicate merge, rollback/concurrency and merged-identity clinical/financial history projection.
 
 ## 2.3 Scheduling and queue
