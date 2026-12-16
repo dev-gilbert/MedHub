@@ -80,7 +80,7 @@
 ## 2.7 Reports, UAT and release gates
 - [x] ✓ Metric dictionary defines event time, numerator/denominator, cohort, current-state caveats, currency and report range.
 - [x] ✓ Tenant/facility-scoped operational dashboard and reports; clinical, billing and report reads emit minimized access audit events.
-- [ ] ✗ Audited report export/download workflow and export checksum tests.
+- [x] ✓ Audited patient-directory CSV export/download workflow, private storage, expiry, checksum verification and PostgreSQL integration tests. PDF/XLSX remain deferred.
 - [ ] ✗ Execute the complete synthetic outpatient UAT journey with a real facility workflow team.
 - [ ] ✗ Reception, nursing, clinician, cashier/finance and facility leadership UAT sign-off.
 - [ ] ✗ Independent security/privacy review and comprehensive cross-tenant/facility test report.
@@ -117,15 +117,18 @@ This migration adds:
 - Report export request metadata and append-only download audit events.
 - Tenant RLS policies and distinct permission keys for review, merge, representative authority, consent and exports.
 
-**Important implementation boundary:** this is the persistence/security foundation, not a completed user-facing workflow. The following remain open until service/controller implementations and automated PostgreSQL tests are committed:
-- Duplicate review decision, merge proposal/approval and atomic child-record reparenting.
-- Guardian/proxy verification, scope enforcement at every patient action, expiry and revocation.
-- Consent capture/current-state query and enforcement at relevant processing/access points.
-- Export generation, private object storage, expiring download authorization and checksum verification.
-- PostgreSQL race/failure-recovery suite and complete role-based synthetic UAT.
-- Production identity, secret manager, backup restore drill, monitoring and external approvals.
+**Implementation status:** V39 is the persistence/security foundation. The following workflow code and integration coverage have since been added:
+- [x] Duplicate review decisions, merge proposal, independent approval/rejection and atomic patient merge service/API.
+- [x] PostgreSQL service integration for proposer/approver separation, source provenance and successful merge.
+- [x] PostgreSQL rollback and concurrent-write serialization tests for patient identity merges.
+- [x] Patient-directory CSV generation, private filesystem storage, authenticated downloads, expiry, checksum verification and append-only download audit.
+- [x] PostgreSQL integration tests for private CSV generation, formula neutralization, download audit immutability and checksum-backed authorization.
+- [ ] PDF/XLSX formats, cloud object storage and signed download URLs.
+- [ ] Guardian/proxy re-verification workflow on the surviving identity and full consent enforcement across every downstream processing path.
+- [ ] Broad financial concurrency/failure-recovery suite and complete role-based synthetic UAT.
+- [ ] Production identity, secret manager, backup restore drill, monitoring and external approvals.
 
-Do not treat V39 schema presence as permission to enable these workflows in production. CI migration execution and PostgreSQL integration verification are required before declaring the migration ready.
+Do not treat implementation or a passing CI build as permission to process real patient data. The latest branch head must pass CI and the remaining clinical, finance, privacy, security and facility sign-offs must be recorded before go-live.
 
 
 ## Implementation continuation: duplicate merge and audited exports
