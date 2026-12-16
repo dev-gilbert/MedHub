@@ -19,6 +19,26 @@ public class PatientGovernanceController {
     private final PatientGovernanceService governance;
     public PatientGovernanceController(PatientGovernanceService governance){this.governance=governance;}
 
+
+    @GetMapping("/relationships")
+    public List<Map<String,Object>> relationships(@PathVariable UUID facilityId,@PathVariable UUID patientId){
+        return governance.relationships(facilityId,patientId);
+    }
+
+    @PostMapping("/relationships")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> createRelationship(@PathVariable UUID facilityId,@PathVariable UUID patientId,
+        @Valid @RequestBody RelationshipRequest r){
+        return Map.of("id",governance.createRelationship(facilityId,patientId,
+            new PatientGovernanceService.RelationshipInput(r.relatedPatientId(),r.relationshipType(),
+                r.contactName(),r.contactPhone(),r.authorizationScope(),r.validFrom(),r.validUntil())));
+    }
+
+    @GetMapping("/representative-authorities")
+    public List<Map<String,Object>> authorities(@PathVariable UUID facilityId,@PathVariable UUID patientId){
+        return governance.authorities(facilityId,patientId);
+    }
+
     @PostMapping("/representative-authorities")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> createAuthority(@PathVariable UUID facilityId,@PathVariable UUID patientId,
@@ -50,6 +70,9 @@ public class PatientGovernanceController {
         return governance.consentHistory(facilityId,patientId);
     }
 
+    public record RelationshipRequest(UUID relatedPatientId,@NotBlank String relationshipType,
+        @Size(max=180) String contactName,@Size(max=40) String contactPhone,@NotBlank String authorizationScope,
+        OffsetDateTime validFrom,OffsetDateTime validUntil){}
     public record AuthorityRequest(UUID relationshipId,@NotBlank String authorityType,
         @NotEmpty @Size(max=6) List<@NotBlank String> scopes,@Size(max=240) String evidenceReference,
         @NotBlank String verificationMethod,OffsetDateTime validFrom,OffsetDateTime validUntil){}
