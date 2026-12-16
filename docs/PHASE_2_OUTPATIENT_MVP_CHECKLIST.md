@@ -104,3 +104,25 @@ The detailed closure procedures are maintained in:
 - [Production identity, backup and deployment runbook](PRODUCTION_IDENTITY_BACKUP_AND_DEPLOYMENT.md)
 
 These documents prepare execution and approval; they do not mark the associated features as implemented, tested or approved. In particular, duplicate merge execution, guardian/proxy authorization, append-only consent workflows, audited report exports, concurrency verification and all external sign-offs remain open until code, automated tests and signed evidence are present.
+
+
+## Implementation continuation: V39 governance data foundation
+
+**Committed migration:** `V39__identity_consent_and_audited_exports.sql`
+
+This migration adds:
+- Independent patient-merge request records with proposer/approver separation and execution state.
+- Verified, time-bound representative authority with an explicit scope allowlist.
+- Append-only consent decision events and database mutation protection.
+- Report export request metadata and append-only download audit events.
+- Tenant RLS policies and distinct permission keys for review, merge, representative authority, consent and exports.
+
+**Important implementation boundary:** this is the persistence/security foundation, not a completed user-facing workflow. The following remain open until service/controller implementations and automated PostgreSQL tests are committed:
+- Duplicate review decision, merge proposal/approval and atomic child-record reparenting.
+- Guardian/proxy verification, scope enforcement at every patient action, expiry and revocation.
+- Consent capture/current-state query and enforcement at relevant processing/access points.
+- Export generation, private object storage, expiring download authorization and checksum verification.
+- PostgreSQL race/failure-recovery suite and complete role-based synthetic UAT.
+- Production identity, secret manager, backup restore drill, monitoring and external approvals.
+
+Do not treat V39 schema presence as permission to enable these workflows in production. CI migration execution and PostgreSQL integration verification are required before declaring the migration ready.
