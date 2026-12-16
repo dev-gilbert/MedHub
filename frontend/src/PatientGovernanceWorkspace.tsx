@@ -124,7 +124,7 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
       <label>Relationship<select name="relationshipId" required>{relationships.filter(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT').map(r=><option key={text(r,'id')} value={text(r,'id')}>{text(r,'relationship_type')} · {text(r,'contact_name')}</option>)}</select></label>
       <label>Authority basis<select name="authorityType"><option>PARENTAL_RESPONSIBILITY</option><option>LEGAL_GUARDIAN</option><option>COURT_APPOINTED</option><option>PATIENT_DELEGATE</option><option>OTHER_VERIFIED</option></select></label>
       <label>Verification method<select name="verificationMethod"><option>DOCUMENT_REVIEW</option><option>FACILITY_ATTESTATION</option><option>COURT_ORDER</option><option>OTHER_APPROVED</option></select></label>
-      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map((s,i)=><label key={s}><input type="checkbox" name="scopes" value={s}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
+      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map(s=><label key={s}><input type="checkbox" name="scopes" value={s}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
       <label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><label>Valid until<input name="validUntil" type="datetime-local"/></label>
       <button className="primary" disabled={busy||!relationships.some(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT')}>Record verified authority</button>
      </form>
