@@ -34,6 +34,14 @@ public class PatientGovernanceController {
                 r.contactName(),r.contactPhone(),r.authorizationScope(),r.validFrom(),r.validUntil())));
     }
 
+
+    @PostMapping("/relationships/{relationshipId}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeRelationship(@PathVariable UUID facilityId,@PathVariable UUID patientId,
+        @PathVariable UUID relationshipId,@Valid @RequestBody RevocationRequest r){
+        governance.revokeRelationship(facilityId,patientId,relationshipId,r.reason());
+    }
+
     @GetMapping("/representative-authorities")
     public List<Map<String,Object>> authorities(@PathVariable UUID facilityId,@PathVariable UUID patientId){
         return governance.authorities(facilityId,patientId);
