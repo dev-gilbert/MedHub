@@ -144,7 +144,7 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
      <label>Representative authority for proxy consent<select name="representativeAuthorityId"><option value="">Patient directly</option>{authorities.filter(a=>!a.revoked_at).map(a=><option key={text(a,'id')} value={text(a,'id')}>{text(a,'authority_type')}</option>)}</select></label>
      <label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><button className="primary" disabled={busy}>Record consent decision</button>
     </form>
-    <div className="list">{consents.map(c=><div className="list-row" key={text(c,'id')}><div className="split-heading"><strong>{text(c,'consent_type')} · {text(c,'purpose_code')}</strong><span>{text(c,'status')}</span></div><small>{text(c,'capture_method')} · effective {date(c.effective_at)} · expires {date(c.expires_at)}</small></div>)}</div>
+    <div className="list">{consents.map(c=><div className="list-row" key={text(c,'id')}><div className="split-heading"><strong>{text(c,'consent_type')} · {text(c,'purpose_code')}</strong><span>{text(c,'status')}</span></div><small>{text(c,'capture_method')} · captured by {text(c,'captured_by')} · effective {date(c.effective_at)} · expires {date(c.expires_at)} · evidence {text(c,'evidence_reference')||'not supplied'}</small></div>)}</div>
    </section>}
    {message&&<p className="notice" role="status">{message}</p>}{error&&<p className="error" role="alert">{error}</p>}
  </div>;
