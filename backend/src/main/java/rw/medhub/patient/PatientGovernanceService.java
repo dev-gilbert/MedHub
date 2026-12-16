@@ -88,10 +88,10 @@ public class PatientGovernanceService {
         UUID tenant=tenant(), actor=actorUserId(tenant);
         int changed=jdbc.update("""
             update patient_representative_authorities
-               set revoked_by=?,revoked_at=now()
+               set revoked_by=?,revoked_at=now(),revocation_reason=?
              where tenant_id=? and facility_id=? and patient_id=? and id=?
                and revoked_at is null
-            """,actor,tenant,facilityId,patientId,authorityId);
+            """,actor,reason.trim(),tenant,facilityId,patientId,authorityId);
         if(changed!=1) throw new IllegalArgumentException("Active representative authority was not found");
         audit.record("patient.representative.authority.revoked","patient_representative_authority",authorityId.toString(),
             AuditEventService.Outcome.SUCCESS,"REASON_RECORDED",null,facilityId,Map.of("reason",reason.trim()));
