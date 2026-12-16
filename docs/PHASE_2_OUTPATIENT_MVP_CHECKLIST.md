@@ -149,7 +149,7 @@ The following service/API implementations are now present on `phase-1/platform-f
 - `GET /api/v1/facilities/{facilityId}/report-exports/{exportId}/download`
 
 **Integration coverage added**
-- `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer, leaves the source patient active, and rejects new identifiers attached to a merged identity.
+- `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer, leaves the source patient active, rejects new identifiers attached to a merged identity, and verifies a competing patient-linked write cannot race through an in-flight merge.
 - `ReportExportAuditIntegrationTest` verifies that export download audit events cannot be updated or deleted.
 - `PatientDuplicateMergeServiceIntegrationTest` exercises human review, separate proposer/approver identities, atomic execution and preserved source provenance against PostgreSQL.
 - `AuditedReportExportServiceIntegrationTest` generates a private CSV, verifies formula neutralization and checksum-backed download authorization, and asserts the successful download event.
