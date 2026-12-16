@@ -95,6 +95,23 @@ public class PatientDuplicateMergeService {
     }
 
     @Transactional
+    public void rejectMerge(UUID facilityId, UUID requestId, String reason) {
+        require(facilityId,"patient.duplicate.merge.approve");
+        if(!StringUtils.hasText(reason) || reason.trim().length()<10)
+            throw new IllegalArgumentException("A detailed rejection reason is required");
+        UUID tenant=tenant(), actor=actor(tenant);
+        Integer changed=jdbc.update("""
+            update patient_merge_requests
+               set status='REJECTED',approved_by=?,approval_reason=?,approved_at=now(),updated_at=now()
+             where tenant_id=? and facility_id=? and id=? and status='PENDING_APPROVAL'
+               and proposed_by<>?
+            """,actor,reason.trim(),tenant,facilityId,requestId,actor);
+        if(changed!=1) throw new AccessDeniedException("Merge request is unavailable or rejection must be performed by a different user");
+        audit.record("patient.merge.rejected","patient_merge_request",requestId.toString(),
+            AuditEventService.Outcome.SUCCESS,"INDEPENDENT_REJECTION",null,facilityId,Map.of("independent_decision",true));
+    }
+
+    @Transactional
     public MergeResult executeMerge(UUID facilityId, UUID requestId) {
         require(facilityId,"patient.duplicate.merge.approve");
         UUID tenant=tenant(), executor=actor(tenant);
