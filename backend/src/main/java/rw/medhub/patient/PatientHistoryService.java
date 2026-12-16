@@ -269,7 +269,35 @@ public class PatientHistoryService {
                 "note_count", notes.size(), "triage_count", triage.size(),
                 "queue_ticket_count", queueTickets.size(), "follow_up_count", followUpTasks.size()));
 
-        return new ClinicalHistory(survivorId, identities, mergeHistory, recordProvenance, appointments, queueTickets, encounters, triage, notes, diagnoses, orders, followUpTasks);
+        List<Map<String,Object>> auditEvents = List.of();
+        if (authorization.hasPermission(facilityId, "audit.read")) {
+            List<String> resourceIds = new ArrayList<>();
+            resourceIds.add(survivorId.toString());
+            for (List<Map<String,Object>> rows : List.of(appointments, queueTickets, encounters, triage, notes, diagnoses, orders, followUpTasks)) {
+                for (Map<String,Object> row : rows) {
+                    Object id = row.get("id");
+                    if (id != null) resourceIds.add(id.toString());
+                }
+            }
+            String auditIn = placeholders(resourceIds.size());
+            List<Object> auditArgs = new ArrayList<>();
+            auditArgs.add(tenant);
+            auditArgs.add(facilityId);
+            auditArgs.addAll(resourceIds);
+            auditEvents = jdbc.queryForList("""
+                select a.id,a.actor_user_id,u.display_name as actor_display_name,
+                       a.action,a.resource_type,a.resource_id,a.outcome,a.reason_code,
+                       a.correlation_id,a.occurred_at
+                  from audit_events a
+                  left join app_users u on u.id=a.actor_user_id
+                 where a.tenant_id=? and a.facility_id=? and a.resource_id in (%s)
+                 order by a.occurred_at desc,a.id
+                 limit 250
+                """.formatted(auditIn), auditArgs.toArray());
+        }
+
+        return new ClinicalHistory(survivorId, identities, mergeHistory, recordProvenance,
+            appointments, queueTickets, encounters, triage, notes, diagnoses, orders, followUpTasks, auditEvents);
     }
 
 
@@ -386,5 +414,6 @@ public class PatientHistoryService {
         List<Map<String,Object>> appointments, List<Map<String,Object>> queueTickets,
         List<Map<String,Object>> encounters, List<Map<String,Object>> triageObservations,
         List<Map<String,Object>> clinicalNotes, List<Map<String,Object>> diagnoses,
-        List<Map<String,Object>> clinicalOrders, List<Map<String,Object>> followUpTasks) {}
+        List<Map<String,Object>> clinicalOrders, List<Map<String,Object>> followUpTasks,
+        List<Map<String,Object>> auditEvents) {}
 }
