@@ -184,9 +184,9 @@ public class PatientDuplicateMergeService {
             request.survivor(),tenant,facilityId,request.source());
         int orders=jdbc.update("update clinical_orders set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
             request.survivor(),tenant,facilityId,request.source());
-        // Invoices are legal/financial source documents. V26 makes every issued
-        // invoice's patient and amount facts immutable, so retain the original
-        // patient FK and resolve identity through the MERGED source record.
+        // Invoices are financial source documents. Retain every invoice against its
+        // original patient identity; issued-invoice immutability is also enforced
+        // by V26/V27. Resolve the identity through the MERGED source record.
         int invoicesRetained=jdbc.queryForObject("""
             select count(*) from invoices where tenant_id=? and facility_id=? and patient_id=?
             """,Integer.class,tenant,facilityId,request.source());
