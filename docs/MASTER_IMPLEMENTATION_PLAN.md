@@ -137,7 +137,7 @@ Acceptance: deterministic PostgreSQL concurrency tests prove exclusive slots all
 | P2-CLI-06 | Diagnosis capture and history | IMPLEMENTED | PARTIAL | NOT_RUN |
 | P2-CLI-07 | Facility-approved diagnosis terminology catalogue/versioning | PARTIAL | NOT_TESTED | NOT_RUN |
 | P2-CLI-08 | Follow-up tasks, assignment, overdue processing and worklist | IMPLEMENTED | PARTIAL | NOT_RUN |
-| P2-CLI-09 | Explicit triage-to-encounter/queue visit association through shared queue-ticket/appointment keys | IMPLEMENTED; history projection returns encounter ID/number only for one unambiguous visit match | PARTIAL; PostgreSQL tests added for queue-linked, unlinked and ambiguous observations; appointment-only and permission-boundary coverage remain | NOT_RUN |
+| P2-CLI-09 | Explicit triage-to-encounter/queue visit association through shared queue-ticket/appointment keys | IMPLEMENTED; history projection returns encounter ID/number only for one unambiguous visit match | PARTIAL; PostgreSQL tests added for queue-linked, appointment-only, unlinked and ambiguous observations; permission-boundary coverage and latest CI result remain | NOT_RUN |
 | P2-CLI-10 | Encounter drill-down: notes, diagnoses, orders, invoices, identity provenance and audit permission | IMPLEMENTED for supported linked records | PARTIAL; interaction and authorization tests remain | NOT_RUN |
 | P2-CLI-11 | Full clinical safety suite and clinician governance review | NOT_STARTED | NOT_TESTED | NOT_RUN |
 
