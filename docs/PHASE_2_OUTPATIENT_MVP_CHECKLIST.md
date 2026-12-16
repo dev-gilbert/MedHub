@@ -133,14 +133,14 @@ Do not treat implementation or a passing CI build as permission to process real 
 
 ## Implementation continuation: duplicate merge and audited exports
 
-The following service/API implementations are now present on `phase-1/platform-foundation` (with V40/V41/V42 database write guards):
+The following service/API implementations are now present on `phase-1/platform-foundation` (with V40/V41/V42/V43 database write guards):
 
 - `PatientDuplicateMergeService` and `PatientDuplicateMergeController`: duplicate review decisions, merge proposal, independent approval and execution endpoints.
 - Merge execution locks both patient records and both active facility-access rows in deterministic order, revalidates access at execution time, transfers supported identifiers and operational patient links in one database transaction, records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
 - Consent event history, guardian/proxy relationship records and authority evidence, duplicate-review evidence and merge provenance retain source identity references. Relationships and proxy authority are not silently transferred to the survivor; they must be re-verified for the surviving identity. Identifier conflicts or database constraint failures abort the transaction.
 - `AuditedReportExportService` and `AuditedReportExportController`: allowlisted `PATIENT_DIRECTORY` CSV generation (active patients by default; other statuses require an explicit filter), minimum-necessary selected columns, purpose capture, private filesystem storage, SHA-256 verification, 24-hour expiry and authenticated download audit events.
 - Production Compose now mounts a dedicated private export volume. The API container creates the directory with ownership for its non-root runtime user.
-- Governance APIs reject new consent/proxy actions against merged patient records while retaining access to historical consent events. V40/V41 add database triggers that reject new or updated operational rows, duplicate reviews and merge proposals against inactive/merged identities. V42 takes deterministic row locks on every referenced patient identity so concurrent clinical writes serialize safely with a merge.
+- Governance APIs reject new consent/proxy actions against merged patient records while retaining access to historical consent events. V40/V41 add database triggers that reject new or updated operational rows, duplicate reviews and merge proposals against inactive/merged identities. V42 takes deterministic row locks on every referenced patient identity so concurrent clinical writes serialize safely with a merge. V43 blocks new or reactivated facility access for merged identities while still allowing access revocation.
 
 **API routes**
 - `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/decision`
