@@ -69,8 +69,6 @@ class AuditedReportExportServiceIntegrationTest {
                     record_status,merged_into_patient_id,created_by,country_code,preferred_language)
                   values(?,?,?,?,'Merged','Source','MERGED',?,?, 'RW','en')
                   """,mergedPatient,tenant,facility,"MRN-"+mergedPatient,patient,actor);
-                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
-                    tenant,facility,mergedPatient,actor);
             });
             Jwt jwt=Jwt.withTokenValue("synthetic-export-"+actor).header("alg","none")
                 .issuer("https://export-service.test").subject("exporter-"+actor)
