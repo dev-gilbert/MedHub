@@ -38,6 +38,8 @@ class PatientHistoryServiceIntegrationTest {
         UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), actor=UUID.randomUUID();
         UUID survivor=UUID.randomUUID(), intermediate=UUID.randomUUID(), oldest=UUID.randomUUID();
         UUID unrelated=UUID.randomUUID(), invoice=UUID.randomUUID(), encounter=UUID.randomUUID();
+        UUID firstReview=UUID.randomUUID(), secondReview=UUID.randomUUID();
+        UUID firstMerge=UUID.randomUUID(), secondMerge=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         TransactionTemplate tx=new TransactionTemplate(transactionManager);
 
@@ -90,6 +92,42 @@ class PatientHistoryServiceIntegrationTest {
                where tenant_id=? and facility_id=? and patient_id in (?,?)
               """,actor,tenant,facility,intermediate,oldest);
             jdbc.update("""
+              insert into patient_duplicate_reviews(id,tenant_id,facility_id,candidate_patient_id,
+                possible_match_patient_id,review_reason)
+              values(?,?,?,?,?,'Synthetic earlier duplicate review')
+              """,firstReview,tenant,facility,oldest,intermediate);
+            jdbc.update("""
+              insert into patient_duplicate_reviews(id,tenant_id,facility_id,candidate_patient_id,
+                possible_match_patient_id,review_reason)
+              values(?,?,?,?,?,'Synthetic later duplicate review')
+              """,secondReview,tenant,facility,intermediate,survivor);
+            jdbc.update("""
+              insert into patient_merge_requests(id,tenant_id,facility_id,duplicate_review_id,
+                surviving_patient_id,merged_patient_id,proposed_by,proposal_reason)
+              values(?,?,?,?,?,?,?,'Synthetic earlier merge request')
+              """,firstMerge,tenant,facility,firstReview,intermediate,oldest,actor);
+            jdbc.update("""
+              insert into patient_merge_requests(id,tenant_id,facility_id,duplicate_review_id,
+                surviving_patient_id,merged_patient_id,proposed_by,proposal_reason)
+              values(?,?,?,?,?,?,?,'Synthetic later merge request')
+              """,secondMerge,tenant,facility,secondReview,survivor,intermediate,actor);
+            jdbc.update("""
+              insert into patient_merge_record_provenance(tenant_id,facility_id,merge_request_id,
+                resource_type,resource_id,original_patient_id,surviving_patient_id,captured_at)
+              values(?,?,?,'ENCOUNTER',?,?,?,now()-interval '1 minute')
+              """,tenant,facility,firstMerge,encounter,oldest,intermediate);
+            jdbc.update("""
+              update encounters set patient_id=? where tenant_id=? and facility_id=? and id=?
+              """,intermediate,tenant,facility,encounter);
+            jdbc.update("""
+              insert into patient_merge_record_provenance(tenant_id,facility_id,merge_request_id,
+                resource_type,resource_id,original_patient_id,surviving_patient_id,captured_at)
+              values(?,?,?,'ENCOUNTER',?,?,?,now())
+              """,tenant,facility,secondMerge,encounter,intermediate,survivor);
+            jdbc.update("""
+              update encounters set patient_id=? where tenant_id=? and facility_id=? and id=?
+              """,survivor,tenant,facility,encounter);
+            jdbc.update("""
               update patient_records set record_status='MERGED',merged_into_patient_id=?,updated_at=now()
                where tenant_id=? and id=?
               """,survivor,tenant,intermediate);
@@ -121,6 +159,7 @@ class PatientHistoryServiceIntegrationTest {
         assertEquals(1,financial.invoiceLines().size());
         assertEquals(3,clinical.includedPatientIdentities().size());
         assertEquals(2,clinical.mergeHistory().size());
+        assertEquals(2,clinical.recordProvenance().size());
         assertEquals(1,clinical.encounters().size());
         assertEquals(oldest,clinical.encounters().get(0).get("source_patient_id"));
         assertEquals(1,clinical.clinicalNotes().size());
