@@ -225,7 +225,8 @@ Frontend coverage includes chart navigation rendering; CI validates lint, TypeSc
 - [x] ✓ Encounter-linked merge provenance is shown where returned by the history API.
 - [x] ✓ Clinical history read model returns up to 250 resource-linked audit events only when the caller has the separate `audit.read` permission; event actor, action, outcome, reason, correlation ID and timestamp are displayed.
 - [x] ✓ History projection now resolves triage observations to an encounter only through the explicit shared queue-ticket reference, or appointment reference when no queue-ticket reference exists. It returns encounter ID/number only when exactly one matching encounter exists; unlinked and ambiguous observations remain unattached. The relationship is facility/tenant/patient scoped. PostgreSQL integration coverage verifies linked, unlinked and ambiguous queue-ticket cases.
-- [ ] ✗ Add appointment-only linkage coverage and a dedicated encounter-detail API contract that returns all linked resources in one authorization-scoped response; verify exact backend field coverage and add PostgreSQL authorization/tenant-boundary tests.
+- [x] ✓ PostgreSQL history integration coverage now includes queue-linked, appointment-only, unlinked and ambiguous triage observations; only a unique visit match receives an encounter ID/number.
+- [ ] ✗ Add a dedicated encounter-detail API contract that returns all linked resources in one authorization-scoped response; verify exact backend field coverage and add PostgreSQL authorization/tenant-boundary tests.
 - [ ] ✗ Add PostgreSQL tests proving audit event visibility requires `audit.read`, respects tenant/facility RLS and returns only encounter-linked resource IDs.
 - [ ] ✗ Add interaction-level frontend tests for encounter selection, linked resource filtering, financial permission denial and missing provenance.
 - [ ] ✗ Clinician and records-officer UAT of the assembled encounter view using synthetic data.
