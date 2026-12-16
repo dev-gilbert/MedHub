@@ -126,3 +126,34 @@ This migration adds:
 - Production identity, secret manager, backup restore drill, monitoring and external approvals.
 
 Do not treat V39 schema presence as permission to enable these workflows in production. CI migration execution and PostgreSQL integration verification are required before declaring the migration ready.
+
+
+## Implementation continuation: duplicate merge and audited exports
+
+The following service/API implementations are now present on `phase-1/platform-foundation`:
+
+- `PatientDuplicateMergeService` and `PatientDuplicateMergeController`: duplicate review decisions, merge proposal, independent approval and execution endpoints.
+- Merge execution locks both patient records in deterministic order, transfers supported identifiers and operational patient links in one database transaction, records row-count provenance in `patient_merge_history`, and marks the source record `MERGED` without deleting it.
+- Consent event history, representative authority evidence, duplicate-review evidence and merge provenance retain source identity references. Identifier conflicts or database constraint failures abort the transaction.
+- `AuditedReportExportService` and `AuditedReportExportController`: allowlisted `PATIENT_DIRECTORY` CSV generation, minimum-necessary selected columns, purpose capture, private filesystem storage, SHA-256 verification, 24-hour expiry and authenticated download audit events.
+- Production Compose now mounts a dedicated private export volume. The API container creates the directory with ownership for its non-root runtime user.
+- Governance APIs now reject new consent/proxy actions against merged patient records while retaining access to their historical consent events.
+
+**API routes**
+- `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/decision`
+- `POST /api/v1/facilities/{facilityId}/patient-governance/duplicate-reviews/{reviewId}/merge-requests`
+- `POST /api/v1/facilities/{facilityId}/patient-governance/merge-requests/{requestId}/approve`
+- `POST /api/v1/facilities/{facilityId}/patient-governance/merge-requests/{requestId}/execute`
+- `POST /api/v1/facilities/{facilityId}/report-exports`
+- `GET /api/v1/facilities/{facilityId}/report-exports/{exportId}/download`
+
+**Integration coverage added**
+- `PatientMergeTransactionIntegrationTest` verifies that a late foreign-key failure rolls back an earlier identifier transfer and leaves the source patient active.
+- `ReportExportAuditIntegrationTest` verifies that export download audit events cannot be updated or deleted.
+
+**Known limits and release gates**
+- CSV is the only enabled export format. PDF/XLSX and object-store signed URLs are not implemented.
+- Export delivery is authenticated through the API; raw storage keys and public file URLs are never returned.
+- The merge intentionally preserves source-linked consent and representative authority records. These require a governed clinical/legal migration policy before any future consolidation of those records.
+- A broader PostgreSQL service-level concurrency suite, end-to-end synthetic role UAT, backup/restore and external clinical/finance/security approvals remain required.
+- These implementations are not production approval. Wait for the latest CI run and review its migration, integration-test and container-build results before considering this milestone complete.
