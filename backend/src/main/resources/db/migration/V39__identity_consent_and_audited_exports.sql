@@ -3,6 +3,7 @@
 -- permissions below and must not expose raw evidence or export object keys.
 
 ALTER TABLE patient_duplicate_reviews
+  ADD CONSTRAINT uq_duplicate_review_tenant_facility_id UNIQUE (tenant_id,facility_id,id),
   ADD COLUMN IF NOT EXISTS proposed_by UUID REFERENCES app_users(id),
   ADD COLUMN IF NOT EXISTS proposal_reason TEXT,
   ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES app_users(id),
