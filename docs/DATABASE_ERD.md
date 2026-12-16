@@ -49,3 +49,13 @@ Patient merge is governed, audited and preserves source identifiers. Clinical co
 
 ## Next steps
 Translate this model into reviewed migrations, RLS policies, a data dictionary, terminology bindings, synthetic fixtures and automated constraint tests.
+
+
+## Organization administration additions (Phase 1.9)
+
+- `departments(tenant_id, facility_id, id)` belongs to one facility and has tenant/facility-scoped unique codes.
+- `service_points(tenant_id, facility_id, department_id, id)` belongs to one department and uses a composite FK to prevent cross-facility/tenant attachment.
+- `organizations` now stores optional registration/tax references and contact details.
+- `facilities` now stores optional address, district, province and contact fields.
+- Both `departments` and `service_points` use forced tenant RLS.
+- `medhub_onboard_organization(...)` is a SECURITY DEFINER provisioning capability owned by the non-login `medhub_control_plane` role. It atomically provisions the organization, first facility, owner identity/membership/role, role templates, default department/service point and onboarding audit event.

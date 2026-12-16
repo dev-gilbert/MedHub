@@ -1,0 +1,109 @@
+name: MedHub CI
+
+on:
+  push:
+    branches: [main, "phase-1/**", "feature/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend build and tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:17
+        env:
+          POSTGRES_DB: medhub
+          POSTGRES_USER: medhub_admin
+          POSTGRES_PASSWORD: medhub_admin_local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U medhub_admin -d medhub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: jdbc:postgresql://localhost:5432/medhub
+      DATABASE_USERNAME: medhub_app
+      DATABASE_PASSWORD: medhub_app_local
+      MIGRATION_DATABASE_USERNAME: medhub_migrator
+      MIGRATION_DATABASE_PASSWORD: medhub_migrator_local
+      MEDHUB_WORKER_DATABASE_USERNAME: medhub_worker
+      MEDHUB_WORKER_DATABASE_PASSWORD: medhub_worker_local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision restricted database roles
+        run: |
+          container_id=$(docker ps --filter "ancestor=public.ecr.aws/docker/library/postgres:17" --format "{{.ID}}" | head -n 1)
+          docker cp infra/postgres/init/01-roles.sql "$container_id:/tmp/01-roles.sql"
+          docker exec "$container_id" psql -v ON_ERROR_STOP=1 -U medhub_admin -d medhub -f /tmp/01-roles.sql
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Verify backend
+        working-directory: backend
+        run: mvn --batch-mode verify
+      - name: Build backend container image
+        run: docker build --file backend/Dockerfile --tag medhub-api:ci .
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Export resolved frontend dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: medhub-frontend-package-lock
+          path: frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Type check
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Test
+        working-directory: frontend
+        run: npm test
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+      - name: Build frontend container image
+        run: docker build --file frontend/Dockerfile --tag medhub-web:ci --build-arg VITE_OIDC_URL=http://localhost:8180 --build-arg VITE_OIDC_REALM=medhub --build-arg VITE_OIDC_CLIENT_ID=medhub-web frontend
+      - name: Validate local Compose configuration
+        run: docker compose -f docker-compose.yml config --quiet
+      - name: Validate Keycloak PKCE and MFA realm policy
+        run: |
+          node -e "const r=require('./infra/keycloak/medhub-realm.json'); const c=r.clients.find(x=>x.clientId==='medhub-web'); const a=r.requiredActions.find(x=>x.alias==='CONFIGURE_TOTP'); if(!c || c.attributes['pkce.code.challenge.method']!=='S256' || !a || !a.enabled || !a.defaultAction || r.otpPolicyType!=='totp') process.exit(1);"
+      - name: Validate production Compose configuration
+        env:
+          DATABASE_URL: jdbc:postgresql://db.example.test:5432/medhub
+          DATABASE_USERNAME: medhub_app
+          DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MIGRATION_DATABASE_USERNAME: medhub_migrator
+          MIGRATION_DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MEDHUB_OIDC_ISSUER_URI: https://identity.example.test/realms/medhub
+          MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET: ci-placeholder-secret-at-least-32-characters
+          MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+          MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION: ci-v1
+          MEDHUB_WORKER_DATABASE_USERNAME: medhub_worker
+          MEDHUB_WORKER_DATABASE_PASSWORD: ci-placeholder-not-a-secret
+          MEDHUB_INVITATION_FROM: invitations@example.test
+          MEDHUB_PUBLIC_BASE_URL: https://app.example.test
+          VITE_OIDC_URL: https://identity.example.test
+        run: docker compose -f compose.production.yml --profile observability config --quiet

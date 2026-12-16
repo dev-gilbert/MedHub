@@ -1,0 +1,125 @@
+spring:
+  application:
+    name: medhub-api
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/medhub}
+    username: ${DATABASE_USERNAME:medhub_app}
+    password: ${DATABASE_PASSWORD:medhub_app_local}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${MIGRATION_DATABASE_USERNAME:medhub_migrator}
+    password: ${MIGRATION_DATABASE_PASSWORD:medhub_migrator_local}
+  jackson:
+    default-property-inclusion: non_null
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  server:
+    address: ${MANAGEMENT_SERVER_ADDRESS:127.0.0.1}
+    port: ${MANAGEMENT_SERVER_PORT:9090}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+        liveness:
+          include: livenessState
+  metrics:
+    tags:
+      application: medhub-api
+      environment: ${MEDHUB_ENVIRONMENT:local}
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+logging:
+  structured:
+    format:
+      console: ${MEDHUB_LOG_FORMAT:logstash}
+
+medhub:
+  security:
+    oidc:
+      issuer-uri: ${MEDHUB_OIDC_ISSUER_URI:}
+      audience: ${MEDHUB_OIDC_AUDIENCE:medhub-api}
+    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET:local-development-only-change-me}
+    invitation-rate-limit-window-seconds: ${MEDHUB_INVITATION_RATE_LIMIT_WINDOW_SECONDS:900}
+    invitation-rate-limit-ip-limit: ${MEDHUB_INVITATION_RATE_LIMIT_IP_LIMIT:30}
+    invitation-rate-limit-token-limit: ${MEDHUB_INVITATION_RATE_LIMIT_TOKEN_LIMIT:5}
+    invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION:local-v1}
+    invitation-delivery-previous-keys: ${MEDHUB_INVITATION_DELIVERY_PREVIOUS_KEYS:}
+  worker:
+    database-username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
+    database-password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
+  exports:
+    storage-directory: ${MEDHUB_EXPORT_STORAGE_DIRECTORY:/var/lib/medhub/private-exports}
+  invitation:
+    smtp:
+      enabled: ${MEDHUB_INVITATION_SMTP_ENABLED:false}
+      from: ${MEDHUB_INVITATION_FROM:invitations@example.invalid}
+      public-base-url: ${MEDHUB_PUBLIC_BASE_URL:http://localhost:5173}
+    delivery:
+      enabled: ${MEDHUB_INVITATION_DELIVERY_ENABLED:false}
+    worker:
+      scheduler-enabled: ${MEDHUB_INVITATION_WORKER_SCHEDULER_ENABLED:false}
+      worker-id: ${MEDHUB_INVITATION_WORKER_ID:medhub-invitation-worker}
+      poll-interval-ms: ${MEDHUB_INVITATION_WORKER_POLL_INTERVAL_MS:5000}
+      initial-delay-ms: ${MEDHUB_INVITATION_WORKER_INITIAL_DELAY_MS:10000}
+      tenant-batch-size: ${MEDHUB_INVITATION_WORKER_TENANT_BATCH_SIZE:50}
+      delivery-batch-size: ${MEDHUB_INVITATION_WORKER_DELIVERY_BATCH_SIZE:25}
+---
+spring:
+  config:
+    activate:
+      on-profile: test
+  flyway:
+    enabled: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: production
+medhub:
+  security:
+    invitation-delivery-encryption-key-base64: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_BASE64}
+    invitation-delivery-encryption-key-version: ${MEDHUB_INVITATION_DELIVERY_ENCRYPTION_KEY_VERSION}
+    invitation-rate-limit-hmac-secret: ${MEDHUB_INVITATION_RATE_LIMIT_HMAC_SECRET}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: worker
+  main:
+    web-application-type: none
+  datasource:
+    username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
+    password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
+  flyway:
+    enabled: false

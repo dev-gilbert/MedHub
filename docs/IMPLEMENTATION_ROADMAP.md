@@ -38,3 +38,30 @@ Document behavior and edge cases; enforce tenant/authorization; implement valida
 
 ## Launch checklist
 Customer/data processing agreements; approved hosting/data location; tenant setup; least-privilege staff access; migration reconciliation; training; patient communication; support; downtime and recovery; tested backups; security assessment; privacy and clinical sign-off; integration monitoring; incident contacts; go-live decision record.
+
+## Current engineering status (17 December 2026)
+
+**Current delivery phase: Phase 2, outpatient MVP closure.** Work continues on `phase-1/platform-foundation`. The platform foundation is substantially implemented and CI-backed; production identity, secrets, infrastructure, monitoring, restore and independent approval gates remain open.
+
+Phase 2 implementation includes patient/MPI services, duplicate merge APIs, appointments and queues, triage protocols/observations, encounters and note signing/amendments, diagnoses, service catalog/orders, prepaid/postpaid billing, manual payments/refunds/receipts, follow-up, reports, audited CSV export, merged-identity history and patient-chart encounter drill-down. The migration history reaches V45. This is not a completed outpatient release.
+
+The master feature-level status, verification state, UAT state, dependencies and ordered backlog are maintained in [MASTER_IMPLEMENTATION_PLAN.md](MASTER_IMPLEMENTATION_PLAN.md). Use that document as the project control plan and the detailed phase checklists/runbooks for execution evidence.
+
+### Phase 1 remaining exit gates
+
+- Fresh Keycloak realm import and real browser login, TOTP enrollment, token refresh/logout and onboarding smoke test.
+- Production Keycloak with HTTPS, exact redirect URIs, enforced MFA, brute-force controls and restricted administrators.
+- Managed production secrets, access review and rotation drill.
+- Production database, ingress/TLS/WAF/trusted-proxy policy, worker supervision, backups and recovery drills.
+- Production alert rules, centralized log retention/forwarding, trace export and on-call ownership.
+- Accessibility and supported-browser/device review.
+- Branch protection and required checks verified in repository settings.
+- Independent security, privacy/legal and hosting approval.
+
+### Phase 2 exit rule
+
+Phase 2 remains open until the mandatory software features, PostgreSQL security/concurrency tests, complete synthetic role-based UAT, exact finance reconciliation, clinical governance, independent security/privacy review and legal/hosting/operational approvals are complete. Do not process live patient data.
+
+### Phase 3 entry rule
+
+Phase 3 diagnostics and medication work is blocked until Phase 2 exit is formally recorded against an exact tested commit. If a Phase 2 gap is discovered during later work, pause dependent work and close the gap first.
