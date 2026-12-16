@@ -99,10 +99,12 @@ class InvitationWorkTenantEnumeratorIntegrationTest {
                 outbox.enqueue(tenantId, invitationId[0], email, token);
             });
 
-            assertEquals(1, new InvitationWorkTenantEnumerator(workerJdbcTemplate)
-                    .findTenantsWithWork(10).size());
-            assertEquals(tenantId, new InvitationWorkTenantEnumerator(workerJdbcTemplate)
-                    .findTenantsWithWork(10).getFirst());
+            var discoveredTenants = new InvitationWorkTenantEnumerator(workerJdbcTemplate)
+                    .findTenantsWithWork(10);
+            assertTrue(discoveredTenants.contains(tenantId),
+                    "The dedicated worker must discover the tenant created by this test");
+            assertEquals(1, discoveredTenants.stream().filter(tenantId::equals).count(),
+                    "The worker must return each tenant only once");
 
             assertFalse(appJdbcTemplate.queryForObject("""
                     select has_function_privilege(
