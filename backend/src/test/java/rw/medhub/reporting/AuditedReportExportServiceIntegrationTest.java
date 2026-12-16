@@ -1,0 +1,97 @@
+package rw.medhub.reporting;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.when;
+
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@SpringBootTest
+class AuditedReportExportServiceIntegrationTest {
+    private static final Path EXPORT_DIR=createExportDirectory();
+    @DynamicPropertySource static void exportProperties(DynamicPropertyRegistry registry){
+        registry.add("medhub.exports.storage-directory",()->EXPORT_DIR.toString());
+    }
+    @Autowired AuditedReportExportService exports;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @MockitoBean MedHubAuthorization authorization;
+
+    @AfterEach void clear(){TenantContext.clear();SecurityContextHolder.clearContext();}
+    @AfterAll static void cleanup() throws Exception {
+        if(Files.exists(EXPORT_DIR)) try(var paths=Files.walk(EXPORT_DIR)){
+            paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(Exception ignored){}});
+        }
+    }
+
+    @Test void patientCsvIsGeneratedPrivatelyChecksumVerifiedAndDownloadAudited(){
+        when(authorization.hasPermission(any(),anyString())).thenReturn(true);
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),actor=UUID.randomUUID(),patient=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        TransactionTemplate tx=new TransactionTemplate(transactionManager);
+        try{
+            tx.executeWithoutResult(status->{
+                jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",
+                    tenant,"Export service integration","Export service integration");
+                jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Export service integration','CLINIC')",
+                    facility,tenant,"ESI-"+tenant.toString().substring(0,8));
+                jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://export-service.test',?,'ACTIVE')",
+                    actor,"exporter-"+actor);
+                jdbc.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,actor);
+                jdbc.update("""
+                  insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
+                    created_by,country_code,preferred_language)
+                  values(?,?,?,?,'=2+2','Synthetic',?,'RW','en')
+                  """,patient,tenant,facility,"MRN-"+patient,actor);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,patient,actor);
+            });
+            Jwt jwt=Jwt.withTokenValue("synthetic-export-"+actor).header("alg","none")
+                .issuer("https://export-service.test").subject("exporter-"+actor)
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300)).build();
+            SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+            var receipt=exports.request(facility,new AuditedReportExportService.ExportRequest(
+                "PATIENT_DIRECTORY","Synthetic data export integration verification","CSV",
+                List.of("MRN","GIVEN_NAME"),Map.of()));
+            assertEquals("READY",receipt.status());
+            assertEquals(1,receipt.rowCount());
+
+            var decision=exports.authorizeDownload(facility,receipt.id());
+            assertNull(decision.errorCode());
+            assertTrue(Files.isRegularFile(decision.file().path()));
+            String csv=Files.readString(decision.file().path());
+            assertTrue(csv.contains("\"'=2+2\""),"CSV formula-like values must be neutralized");
+            assertTrue(csv.contains("MRN-"+patient));
+
+            Integer downloads=tx.execute(status->jdbc.queryForObject("""
+              select count(*) from report_export_download_events
+               where tenant_id=? and export_id=? and outcome='SUCCESS'
+              """,Integer.class,tenant,receipt.id()));
+            assertEquals(1,downloads);
+        }finally{TenantContext.clear();SecurityContextHolder.clearContext();}
+    }
+
+    private static Path createExportDirectory(){
+        try{return Files.createTempDirectory("medhub-private-export-it-");}
+        catch(Exception e){throw new ExceptionInInitializerError(e);}
+    }
+}
