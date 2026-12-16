@@ -163,7 +163,7 @@ public class PatientDuplicateMergeService {
                 rs.getObject("approved_by",UUID.class),rs.getString("proposal_reason")):null,
             tenant,facilityId,requestId);
         if(request==null) throw new IllegalStateException("Only an approved merge request can be executed");
-        if(request.proposer().equals(executor)) throw new AccessDeniedException("The proposer cannot execute their own merge");
+        if(request.proposer().equals(executor) || request.approver().equals(executor)) throw new AccessDeniedException("Merge execution must be performed by a third authorized user, separate from proposer and approver");
 
         // Lock in deterministic UUID order to prevent deadlocks between concurrent merges.
         UUID first=request.survivor().compareTo(request.source())<0?request.survivor():request.source();
