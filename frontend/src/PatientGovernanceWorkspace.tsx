@@ -115,16 +115,16 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
       <label>Relationship access scope<select name="authorizationScope"><option value="CONTACT_ONLY">Contact only</option><option value="APPOINTMENTS">Appointment assistance</option><option value="RECORD_ACCESS">Record access</option><option value="PORTAL_PROXY">Portal proxy</option></select></label>
       <label>Valid until<input name="validUntil" type="datetime-local"/></label><button className="primary" disabled={busy}>Save relationship</button>
      </form>
-     <form className="stack" onSubmit={e=>submit(e,d=>call(patientBase+'/representative-authorities',{method:'POST',body:JSON.stringify({
+     <form className="stack" onSubmit={e=>{if(new FormData(e.currentTarget).getAll('scopes').length===0){e.preventDefault();setError('Select at least one representative authority scope.');return;}void submit(e,d=>call(patientBase+'/representative-authorities',{method:'POST',body:JSON.stringify({
        relationshipId:d.get('relationshipId'),authorityType:d.get('authorityType'),scopes:d.getAll('scopes'),
        verificationMethod:d.get('verificationMethod'),evidenceReference:d.get('evidenceReference')||null,
        validUntil:d.get('validUntil')?new Date(String(d.get('validUntil'))).toISOString():null
-     })}))}>
+     })}));}}>
       <h3>Verify representative authority</h3>
       <label>Relationship<select name="relationshipId" required>{relationships.filter(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT').map(r=><option key={text(r,'id')} value={text(r,'id')}>{text(r,'relationship_type')} · {text(r,'contact_name')}</option>)}</select></label>
       <label>Authority basis<select name="authorityType"><option>PARENTAL_RESPONSIBILITY</option><option>LEGAL_GUARDIAN</option><option>COURT_APPOINTED</option><option>PATIENT_DELEGATE</option><option>OTHER_VERIFIED</option></select></label>
       <label>Verification method<select name="verificationMethod"><option>DOCUMENT_REVIEW</option><option>FACILITY_ATTESTATION</option><option>COURT_ORDER</option><option>OTHER_APPROVED</option></select></label>
-      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map((s,i)=><label key={s}><input type="checkbox" name="scopes" value={s} required={i===0}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
+      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map((s,i)=><label key={s}><input type="checkbox" name="scopes" value={s}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
       <label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><label>Valid until<input name="validUntil" type="datetime-local"/></label>
       <button className="primary" disabled={busy||!relationships.some(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT')}>Record verified authority</button>
      </form>
