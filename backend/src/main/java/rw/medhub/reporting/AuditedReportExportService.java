@@ -112,10 +112,12 @@ public class AuditedReportExportService {
             return new ExportReceipt(exportId,"READY",lines.size()-1,expires,selected);
         }catch(Exception e){
             if(written!=null) try{Files.deleteIfExists(written);}catch(IOException ignored){}
+            if(e instanceof org.springframework.dao.DataAccessException dataAccess) throw dataAccess;
             jdbc.update("update report_export_requests set status='FAILED',failure_code='GENERATION_FAILED',updated_at=now() where tenant_id=? and id=?",
                 tenant,exportId);
-            if(e instanceof RuntimeException runtime) throw runtime;
-            throw new IllegalStateException("Report export generation failed",e);
+            audit.record("report.export.generation.failed","report_export",exportId.toString(),
+                AuditEventService.Outcome.FAILURE,"GENERATION_FAILED",null,facilityId,Map.of());
+            return new ExportReceipt(exportId,"FAILED",0,null,input.columns());
         }
     }
 
