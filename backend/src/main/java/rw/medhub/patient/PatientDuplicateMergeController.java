@@ -16,6 +16,17 @@ public class PatientDuplicateMergeController {
     private final PatientDuplicateMergeService merges;
     public PatientDuplicateMergeController(PatientDuplicateMergeService merges){this.merges=merges;}
 
+
+    @GetMapping("/duplicate-reviews")
+    public java.util.List<Map<String,Object>> duplicateReviews(@PathVariable UUID facilityId){
+        return merges.duplicateReviews(facilityId);
+    }
+
+    @GetMapping("/merge-requests")
+    public java.util.List<Map<String,Object>> mergeRequests(@PathVariable UUID facilityId){
+        return merges.mergeRequests(facilityId);
+    }
+
     @PostMapping("/duplicate-reviews/{reviewId}/decision")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void decide(@PathVariable UUID facilityId,@PathVariable UUID reviewId,@Valid @RequestBody DecisionRequest r){
