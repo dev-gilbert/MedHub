@@ -35,7 +35,31 @@ A PostgreSQL superuser can bypass RLS. RLS tests must execute as the actual non-
 
 ## Current implementation boundary
 
-The current branch adds OIDC JWT validation when an issuer is configured, a fail-closed fallback when it is not, membership verification by issuer/subject, request tenant context and transaction-local RLS context. It does not yet include an OIDC provider tenant configuration, user provisioning/onboarding flow, role/permission enforcement, refresh-token/session UX, break-glass access or PostgreSQL runtime-role provisioning. Do not enable production traffic until these are implemented and tested.
+The current `phase-1/platform-foundation` branch has moved beyond the original minimal tenant-context scaffold. Implemented platform controls include:
+
+- OIDC JWT signature, issuer and audience validation, with protected routes failing closed when identity configuration is absent.
+- Stable identity mapping by exact issuer + subject, active tenant-membership verification and server-side request tenant context.
+- Transaction-local PostgreSQL tenant context and forced RLS on tenant-owned tables.
+- Tenant-aware composite foreign keys and unique constraints.
+- Separate migration, API runtime and worker database roles; the API runtime role is non-owner, non-superuser and does not have BYPASSRLS.
+- A restricted non-login control-plane capability for verified-identity organization onboarding.
+- Organization/facility/department/service-point setup, scoped role templates, invitations and membership administration.
+- Facility-scoped authorization and PostgreSQL integration coverage for tenant isolation and selected administrative safeguards.
+- Keycloak Authorization Code + PKCE browser flow, local realm TOTP enrollment policy, audit pipeline and worker tenant context.
+
+See [Organization onboarding and administration](ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md), [Phase 1.10 identity and admin portal](PHASE_1_10_IDENTITY_AND_ADMIN_PORTAL.md), and the [Phase 1 checklist](PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) for exact scope and remaining gates.
+
+These implementations are not production approval. The local Keycloak realm is not a production realm. A fresh-realm real-browser login/TOTP/onboarding smoke test, production MFA enforcement, managed secret custody, production database/network/backups, monitoring/alert ownership and independent security/privacy/legal/hosting approval remain outstanding.
+
+## Remaining security and operational boundaries
+
+- Production OIDC realm/issuer, strict HTTPS redirect/origin configuration, MFA enforcement, brute-force controls, administrator separation and tested identity backup/restore.
+- Managed secret store, production key custody, least-privilege access review, rotation/revocation and recovery drills.
+- Production PostgreSQL private networking, TLS verification, encryption at rest, encrypted backups, PITR and restore validation.
+- Expanded adversarial tenant/facility isolation, transaction rollback, connection-pool reuse and concurrency testing.
+- Audit retention/archive integrity, privileged review workflow and incident/legal retention policy.
+- Session revocation, account deprovisioning, recovery and time-limited break-glass governance.
+- Production logs, alert rules, traces, SLOs, on-call ownership and incident response.
 
 ## Required security tests before merge
 
