@@ -147,6 +147,24 @@ public class PatientHistoryService {
              order by e.started_at desc,e.id
             """.formatted(in), bind(tenant, facilityId, identities));
 
+        List<Map<String,Object>> queueTickets = jdbc.queryForList("""
+            select q.id,coalesce(prov.original_patient_id,q.patient_id) as source_patient_id,
+                   source.medical_record_number as source_medical_record_number,
+                   q.ticket_number,q.status,q.priority_code,q.arrived_at,q.called_at,
+                   q.service_started_at,q.completed_at
+              from queue_tickets q
+              left join lateral (
+                select original_patient_id from patient_merge_record_provenance
+                 where tenant_id=q.tenant_id and facility_id=q.facility_id
+                   and resource_type='QUEUE_TICKET' and resource_id=q.id
+                 order by captured_at limit 1
+              ) prov on true
+              join patient_records source on source.tenant_id=q.tenant_id
+                and source.id=coalesce(prov.original_patient_id,q.patient_id)
+             where q.tenant_id=? and q.facility_id=? and q.patient_id in (%s)
+             order by q.arrived_at desc,q.id
+            """.formatted(in), bind(tenant, facilityId, identities));
+
         List<Map<String,Object>> triage = jdbc.queryForList("""
             select t.id,coalesce(prov.original_patient_id,t.patient_id) as source_patient_id,
                    source.medical_record_number as source_medical_record_number,
@@ -204,6 +222,24 @@ public class PatientHistoryService {
              order by d.recorded_at desc,d.id
             """.formatted(in), bind(tenant, facilityId, identities));
 
+        List<Map<String,Object>> followUpTasks = jdbc.queryForList("""
+            select f.id,coalesce(prov.original_patient_id,f.patient_id) as source_patient_id,
+                   source.medical_record_number as source_medical_record_number,
+                   f.due_at,f.task_type,f.instructions,f.status,f.assigned_to,
+                   f.completed_at,f.completion_note,f.created_at
+              from follow_up_tasks f
+              left join lateral (
+                select original_patient_id from patient_merge_record_provenance
+                 where tenant_id=f.tenant_id and facility_id=f.facility_id
+                   and resource_type='FOLLOW_UP_TASK' and resource_id=f.id
+                 order by captured_at limit 1
+              ) prov on true
+              join patient_records source on source.tenant_id=f.tenant_id
+                and source.id=coalesce(prov.original_patient_id,f.patient_id)
+             where f.tenant_id=? and f.facility_id=? and f.patient_id in (%s)
+             order by f.due_at desc,f.id
+            """.formatted(in), bind(tenant, facilityId, identities));
+
         List<Map<String,Object>> orders = jdbc.queryForList("""
             select o.id,coalesce(prov.original_patient_id,o.patient_id) as source_patient_id,
                    source.medical_record_number as source_medical_record_number,
@@ -230,9 +266,10 @@ public class PatientHistoryService {
         audit.record("patient.history.clinical.read", "patient_identity_set", survivorId.toString(),
             AuditEventService.Outcome.SUCCESS, "AUTHORIZED_READ", null, facilityId,
             Map.of("identity_count", identities.size(), "encounter_count", encounters.size(),
-                "note_count", notes.size(), "triage_count", triage.size()));
+                "note_count", notes.size(), "triage_count", triage.size(),
+                "queue_ticket_count", queueTickets.size(), "follow_up_count", followUpTasks.size()));
 
-        return new ClinicalHistory(survivorId, identities, mergeHistory, recordProvenance, appointments, encounters, triage, notes, diagnoses, orders);
+        return new ClinicalHistory(survivorId, identities, mergeHistory, recordProvenance, appointments, queueTickets, encounters, triage, notes, diagnoses, orders, followUpTasks);
     }
 
 
@@ -346,7 +383,8 @@ public class PatientHistoryService {
 
     public record ClinicalHistory(UUID survivingPatientId, List<UUID> includedPatientIdentities,
         List<Map<String,Object>> mergeHistory, List<Map<String,Object>> recordProvenance,
-        List<Map<String,Object>> appointments, List<Map<String,Object>> encounters,
-        List<Map<String,Object>> triageObservations, List<Map<String,Object>> clinicalNotes,
-        List<Map<String,Object>> diagnoses, List<Map<String,Object>> clinicalOrders) {}
+        List<Map<String,Object>> appointments, List<Map<String,Object>> queueTickets,
+        List<Map<String,Object>> encounters, List<Map<String,Object>> triageObservations,
+        List<Map<String,Object>> clinicalNotes, List<Map<String,Object>> diagnoses,
+        List<Map<String,Object>> clinicalOrders, List<Map<String,Object>> followUpTasks) {}
 }
