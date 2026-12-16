@@ -88,6 +88,14 @@ class PatientMergeTransactionIntegrationTest {
                 jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
                     survivor,tenant,source);
             });
+            tx.executeWithoutResult(status->jdbc.update("""
+              update patient_facility_access set access_status='REVOKED',revoked_by=?,revoked_at=now()
+               where tenant_id=? and facility_id=? and patient_id=?
+              """,actor,tenant,facility,source));
+            assertThrows(DataAccessException.class,()->tx.executeWithoutResult(status->jdbc.update("""
+              update patient_facility_access set access_status='ACTIVE',revoked_by=null,revoked_at=null
+               where tenant_id=? and facility_id=? and patient_id=?
+              """,tenant,facility,source)));
             assertThrows(DataAccessException.class,()->tx.executeWithoutResult(status->
                 jdbc.update("""
                   insert into patient_identifiers(tenant_id,facility_id,patient_id,identifier_type,assigning_authority,
