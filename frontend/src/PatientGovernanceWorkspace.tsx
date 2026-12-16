@@ -24,12 +24,15 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
  },[base,call]);
  const refreshPatient=useCallback(async()=>{
    if(!patient)return;
-   const [r,a,c]=await Promise.all([
+   const results=await Promise.allSettled([
      call<Row[]>(patientBase+'/relationships'),
      call<Row[]>(patientBase+'/representative-authorities'),
      call<Row[]>(patientBase+'/consents')
    ]);
-   setRelationships(r);setAuthorities(a);setConsents(c);
+   if(results[0].status==='fulfilled')setRelationships(results[0].value);
+   if(results[1].status==='fulfilled')setAuthorities(results[1].value);
+   if(results[2].status==='fulfilled')setConsents(results[2].value);
+   if(results.every(v=>v.status==='rejected'))throw new Error('Patient governance records are unavailable or your account lacks the required permissions.');
  },[patientBase,patient,call]);
  useEffect(()=>{let live=true;refreshReviews().catch(e=>{if(live)setError(e instanceof Error?e.message:'Duplicate worklist unavailable.');});return()=>{live=false;};},[refreshReviews]);
  useEffect(()=>{let live=true;if(patient)refreshPatient().catch(e=>{if(live)setError(e instanceof Error?e.message:'Patient governance history unavailable.');});return()=>{live=false;};},[refreshPatient,patient]);
@@ -121,7 +124,7 @@ export default function PatientGovernanceWorkspace({facilityId,patient,patients=
       <label>Relationship<select name="relationshipId" required>{relationships.filter(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT').map(r=><option key={text(r,'id')} value={text(r,'id')}>{text(r,'relationship_type')} · {text(r,'contact_name')}</option>)}</select></label>
       <label>Authority basis<select name="authorityType"><option>PARENTAL_RESPONSIBILITY</option><option>LEGAL_GUARDIAN</option><option>COURT_APPOINTED</option><option>PATIENT_DELEGATE</option><option>OTHER_VERIFIED</option></select></label>
       <label>Verification method<select name="verificationMethod"><option>DOCUMENT_REVIEW</option><option>FACILITY_ATTESTATION</option><option>COURT_ORDER</option><option>OTHER_APPROVED</option></select></label>
-      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map(s=><label key={s}><input type="checkbox" name="scopes" value={s}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
+      <fieldset><legend>Permitted scopes</legend>{['APPOINTMENT_ASSISTANCE','REGISTRATION_ASSISTANCE','COMMUNICATION','RECORD_ACCESS','PORTAL_PROXY','CONSENT_DECISION'].map((s,i)=><label key={s}><input type="checkbox" name="scopes" value={s} required={i===0}/> {s.replaceAll('_',' ').toLowerCase()}</label>)}</fieldset>
       <label>Evidence reference<input name="evidenceReference" maxLength={240}/></label><label>Valid until<input name="validUntil" type="datetime-local"/></label>
       <button className="primary" disabled={busy||!relationships.some(r=>!r.revoked_at&&r.relationship_type!=='EMERGENCY_CONTACT')}>Record verified authority</button>
      </form>
