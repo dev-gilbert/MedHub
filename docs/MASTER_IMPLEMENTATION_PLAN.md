@@ -4,9 +4,9 @@
 **Control branch:** `phase-1/platform-foundation`  
 **Plan revision:** 3  
 **Status baseline:** 17 December 2026  
-**Last verified green implementation commit:** `ca82f59b4d226a761396eb6afde64b4155d8e0a9`  
-**Latest implementation commit:** `565405ade872935f4640935b4cb7740f0f480a0c`  
-**Current CI run:** #1305 / run ID `49921448232`, in progress at last inspection  
+**Last verified green implementation commit:** `565405ade872935f4640935b4cb7740f0f480a0c`  
+**Latest branch head:** `c6f494b5f070049894732b369c196b8addaf2396`  
+**Current CI:** PR run #1360 / `49924210598` and push run #1361 / `49924223560` were queued at last inspection  
 **Release posture:** NO-GO for live patient data. Synthetic data only.
 
 > This document is the master control plan. Detailed module specifications, migrations, test plans and runbooks remain authoritative for technical behavior. If this plan and a detailed document disagree, record and resolve the discrepancy here; do not silently assume a feature is complete.
