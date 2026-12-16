@@ -1,0 +1,69 @@
+package rw.medhub.patient;
+
+import static org.junit.jupiter.api.Assertions.*;
+import java.util.UUID;
+import rw.medhub.platform.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** PostgreSQL integration test: a late FK failure must roll back earlier merge writes. */
+@SpringBootTest
+class PatientMergeTransactionIntegrationTest {
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @AfterEach void clearTenant(){TenantContext.clear();}
+
+    @Test void failedMergeRollsBackIdentifierTransferAndSourceStatus(){
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),actor=UUID.randomUUID();
+        UUID survivor=UUID.randomUUID(),source=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        TransactionTemplate tx=new TransactionTemplate(transactionManager);
+        try{
+            tx.executeWithoutResult(status->{
+                jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",
+                    tenant,"Merge test","Merge test");
+                jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Merge test','CLINIC')",
+                    facility,tenant,"MRG-"+tenant.toString().substring(0,8));
+                jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://merge.test',?,'ACTIVE')",
+                    actor,"actor-"+actor);
+                insertPatient(tenant,facility,actor,survivor,"SURVIVOR-"+survivor);
+                insertPatient(tenant,facility,actor,source,"SOURCE-"+source);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,survivor,actor);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,source,actor);
+                jdbc.update("""
+                  insert into patient_identifiers(tenant_id,facility_id,patient_id,identifier_type,assigning_authority,
+                    identifier_value,normalized_value) values(?,?,?,'NATIONAL_ID','TEST',?,?)
+                  """,tenant,facility,source,"source-id-"+source,"SOURCE-"+source);
+            });
+            assertThrows(DataAccessException.class,()->tx.executeWithoutResult(status->{
+                jdbc.update("update patient_identifiers set patient_id=? where tenant_id=? and patient_id=?",
+                    survivor,tenant,source);
+                // Deliberately violate the self-FK after an earlier successful write.
+                jdbc.update("update patient_records set record_status='MERGED',merged_into_patient_id=? where tenant_id=? and id=?",
+                    UUID.randomUUID(),tenant,source);
+            }));
+            Integer identifierOwner=jdbc.queryForObject(
+                "select count(*) from patient_identifiers where tenant_id=? and patient_id=?",Integer.class,tenant,source);
+            String sourceStatus=jdbc.queryForObject(
+                "select record_status from patient_records where tenant_id=? and id=?",String.class,tenant,source);
+            assertEquals(1,identifierOwner);
+            assertEquals("ACTIVE",sourceStatus);
+        }finally{TenantContext.clear();}
+    }
+
+    private void insertPatient(UUID tenant,UUID facility,UUID actor,UUID id,String mrn){
+        jdbc.update("""
+          insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
+            created_by,country_code,preferred_language)
+          values(?,?,?,?,'Synthetic','Patient',?,'RW','en')
+          """,id,tenant,facility,mrn,actor);
+    }
+}
