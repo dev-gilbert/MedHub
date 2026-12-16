@@ -145,7 +145,7 @@ public class PatientGovernanceService {
         require(facilityId,"patient.consent.read");
         return jdbc.queryForList("""
             select id,consent_type,purpose_code,status,scope,policy_version,form_version,
-                   capture_method,effective_at,expires_at,created_at
+                   captured_by,representative_authority_id,capture_method,evidence_reference,effective_at,expires_at,created_at
               from patient_consent_events
              where tenant_id=? and facility_id=? and patient_id=?
                and exists(select 1 from patient_facility_access a where a.tenant_id=patient_consent_events.tenant_id
