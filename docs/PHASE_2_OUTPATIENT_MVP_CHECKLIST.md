@@ -58,7 +58,8 @@
 - [x] ✓ Encounter lifecycle, draft/sign/amend note chain, diagnoses and queue/appointment completion synchronization API/UI.
 - [x] ✓ Encounter cancellation requires a reason and atomically cancels linked active queue/appointment work.
 - [x] ✓ Follow-up task creation, assignment validation, status lifecycle, overdue processing and worklist UI.
-- [ ] ✗ Facility-approved diagnosis terminology catalogue, full clinical safety test suite and clinician review.
+- [x] ✓ History projection links triage to an encounter only through explicit shared queue-ticket/appointment keys and only for one unambiguous match; queue-linked, appointment-only, unlinked and ambiguous PostgreSQL cases pass CI #1305.
+- [ ] ✗ Broader tenant/facility authorization-boundary tests for triage linkage, facility-approved diagnosis terminology catalogue, full clinical safety test suite and clinician review.
 
 ## 2.5 Service catalog and orders
 - [x] ✓ Service catalog and facility/service billing-policy schema.
@@ -81,6 +82,7 @@
 - [x] ✓ Metric dictionary defines event time, numerator/denominator, cohort, current-state caveats, currency and report range.
 - [x] ✓ Tenant/facility-scoped operational dashboard and reports; clinical, billing and report reads emit minimized access audit events.
 - [x] ✓ Audited patient-directory CSV export/download workflow, private storage, expiry, checksum verification and PostgreSQL integration tests. PDF/XLSX remain deferred.
+- [ ] ✗ Add dedicated encounter-detail API contract and PostgreSQL authorization tests; add interaction-level frontend tests for encounter selection, linked resources and financial permission denial.
 - [ ] ✗ Execute the complete synthetic outpatient UAT journey with a real facility workflow team.
 - [ ] ✗ Reception, nursing, clinician, cashier/finance and facility leadership UAT sign-off.
 - [ ] ✗ Independent security/privacy review and comprehensive cross-tenant/facility test report.
