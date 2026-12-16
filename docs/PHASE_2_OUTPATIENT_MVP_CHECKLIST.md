@@ -122,7 +122,7 @@ This migration adds:
 - [x] PostgreSQL service integration for proposer/approver separation, source provenance and successful merge.
 - [x] PostgreSQL rollback and concurrent-write serialization tests for patient identity merges.
 - [x] Patient-directory CSV generation, private filesystem storage, authenticated downloads, expiry, checksum verification and append-only download audit.
-- [x] PostgreSQL integration tests for private CSV generation, formula neutralization, download audit immutability, checksum-backed authorization and tampered-object rejection.
+- [x] PostgreSQL integration tests for private CSV generation, formula neutralization, download audit immutability, checksum-backed authorization and tampered-object rejection and filesystem cleanup after database rollback.
 - [ ] PDF/XLSX formats, cloud object storage and signed download URLs.
 - [ ] Guardian/proxy re-verification workflow on the surviving identity and full consent enforcement across every downstream processing path.
 - [ ] Broad financial concurrency/failure-recovery suite and complete role-based synthetic UAT.
