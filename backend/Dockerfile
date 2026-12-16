@@ -14,8 +14,12 @@ RUN --mount=type=cache,target=/root/.m2/repository \
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+RUN for attempt in 1 2 3 4 5; do \
+      apt-get -o Acquire::Retries=5 update && break; \
+      if [ "$attempt" -eq 5 ]; then exit 1; fi; \
+      sleep $((attempt * 10)); \
+    done \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /app medhub \
     && mkdir -p /var/lib/medhub/private-exports \
