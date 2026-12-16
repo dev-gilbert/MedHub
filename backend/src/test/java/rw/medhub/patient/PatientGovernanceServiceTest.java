@@ -38,6 +38,33 @@ class PatientGovernanceServiceTest {
         verifyNoInteractions(jdbc,audit);
     }
 
+
+    @Test void relationshipCreationRequiresDedicatedGovernancePermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.representative.manage")).thenReturn(false);
+        var request=new PatientGovernanceService.RelationshipInput(null,"GUARDIAN","Synthetic guardian",
+            "0780000000","CONTACT_ONLY",null,null);
+        assertThrows(AccessDeniedException.class,()->service.createRelationship(facility,UUID.randomUUID(),request));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void authorityWorklistRequiresGovernancePermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.representative.manage")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.authorities(facility,UUID.randomUUID()));
+        verifyNoInteractions(jdbc,audit);
+    }
+
+    @Test void relationshipWorklistRequiresPatientReadPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.read")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.relationships(facility,UUID.randomUUID()));
+        verifyNoInteractions(jdbc,audit);
+    }
+
     @Test void consentCaptureRequiresDedicatedPermissionBeforeDatabaseAccess(){
         UUID facility=UUID.randomUUID();
         TenantContext.setTenantId(UUID.randomUUID());
