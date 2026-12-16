@@ -196,6 +196,26 @@ public class PatientGovernanceService {
         return id;
     }
 
+
+    @Transactional
+    public void revokeRelationship(UUID facilityId,UUID patientId,UUID relationshipId,String reason) {
+        require(facilityId,"patient.representative.manage");
+        if(!StringUtils.hasText(reason)||reason.trim().length()<5)
+            throw new IllegalArgumentException("A meaningful relationship revocation reason is required");
+        UUID tenant=tenant(),actor=actorUserId(tenant);
+        int changed=jdbc.update("""
+          update patient_relationships set revoked_at=now()
+           where tenant_id=? and facility_id=? and patient_id=? and id=? and revoked_at is null
+          """,tenant,facilityId,patientId,relationshipId);
+        if(changed!=1)throw new IllegalArgumentException("Active patient relationship was not found");
+        jdbc.update("""
+          update patient_representative_authorities set revoked_by=?,revoked_at=now(),revocation_reason=?
+           where tenant_id=? and facility_id=? and patient_id=? and relationship_id=? and revoked_at is null
+          """,actor,"Underlying relationship revoked: "+reason.trim(),tenant,facilityId,patientId,relationshipId);
+        audit.record("patient.relationship.revoked","patient_relationship",relationshipId.toString(),
+          AuditEventService.Outcome.SUCCESS,"REASON_RECORDED",null,facilityId,Map.of("reason",reason.trim()));
+    }
+
     @Transactional(readOnly=true)
     public List<Map<String,Object>> authorities(UUID facilityId,UUID patientId) {
         require(facilityId,"patient.representative.manage");
