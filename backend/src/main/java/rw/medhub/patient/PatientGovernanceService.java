@@ -59,6 +59,9 @@ public class PatientGovernanceService {
                and exists(select 1 from patient_facility_access a where a.tenant_id=patient_relationships.tenant_id
                  and a.facility_id=patient_relationships.facility_id and a.patient_id=patient_relationships.patient_id
                  and a.access_status='ACTIVE')
+               and exists(select 1 from patient_records p where p.tenant_id=patient_relationships.tenant_id
+                 and p.facility_id=patient_relationships.facility_id and p.id=patient_relationships.patient_id
+                 and p.record_status='ACTIVE')
             """, Integer.class, tenant, facilityId, patientId, input.relationshipId());
         if (relationshipCount == null || relationshipCount != 1)
             throw new IllegalArgumentException("An active, non-emergency patient relationship is required");
@@ -154,8 +157,10 @@ public class PatientGovernanceService {
 
     private void requirePatientAccess(UUID tenant,UUID facilityId,UUID patientId) {
         Integer count=jdbc.queryForObject("""
-            select count(*) from patient_facility_access
-             where tenant_id=? and facility_id=? and patient_id=? and access_status='ACTIVE'
+            select count(*) from patient_facility_access a
+             join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+             where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.access_status='ACTIVE'
+               and p.record_status='ACTIVE'
             """,Integer.class,tenant,facilityId,patientId);
         if(count==null || count!=1) throw new org.springframework.dao.EmptyResultDataAccessException("Patient is not accessible at this facility",1);
     }
