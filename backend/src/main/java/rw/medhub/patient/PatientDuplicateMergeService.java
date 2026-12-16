@@ -30,6 +30,43 @@ public class PatientDuplicateMergeService {
         this.jdbc=jdbc; this.authorization=authorization; this.audit=audit;
     }
 
+
+    @Transactional(readOnly=true)
+    public java.util.List<Map<String,Object>> duplicateReviews(UUID facilityId) {
+        require(facilityId,"patient.duplicate.review");
+        return jdbc.queryForList("""
+          select r.id,r.candidate_patient_id,r.possible_match_patient_id,r.status,r.match_basis,
+                 r.review_reason,r.reviewer_user_id,r.reviewed_at,r.created_at,
+                 c.medical_record_number as candidate_mrn,c.given_name as candidate_given_name,
+                 c.family_name as candidate_family_name,c.date_of_birth as candidate_dob,
+                 p.medical_record_number as match_mrn,p.given_name as match_given_name,
+                 p.family_name as match_family_name,p.date_of_birth as match_dob
+            from patient_duplicate_reviews r
+            join patient_records c on c.tenant_id=r.tenant_id and c.id=r.candidate_patient_id
+            join patient_records p on p.tenant_id=r.tenant_id and p.id=r.possible_match_patient_id
+           where r.tenant_id=? and r.facility_id=?
+           order by case r.status when 'OPEN' then 0 when 'CONFIRMED_DUPLICATE' then 1 else 2 end,
+                    r.created_at desc,r.id limit 250
+          """,tenant(),facilityId);
+    }
+
+    @Transactional(readOnly=true)
+    public java.util.List<Map<String,Object>> mergeRequests(UUID facilityId) {
+        require(facilityId,"patient.duplicate.merge.approve");
+        return jdbc.queryForList("""
+          select r.id,r.duplicate_review_id,r.surviving_patient_id,r.merged_patient_id,
+                 r.proposed_by,r.proposal_reason,r.status,r.approved_by,r.approval_reason,
+                 r.approved_at,r.executed_at,r.created_at,
+                 s.medical_record_number as survivor_mrn,s.given_name as survivor_given_name,s.family_name as survivor_family_name,
+                 m.medical_record_number as merged_mrn,m.given_name as merged_given_name,m.family_name as merged_family_name
+            from patient_merge_requests r
+            join patient_records s on s.tenant_id=r.tenant_id and s.id=r.surviving_patient_id
+            join patient_records m on m.tenant_id=r.tenant_id and m.id=r.merged_patient_id
+           where r.tenant_id=? and r.facility_id=?
+           order by r.created_at desc,r.id limit 250
+          """,tenant(),facilityId);
+    }
+
     @Transactional
     public void decideReview(UUID facilityId, UUID reviewId, String decision, String reason) {
         require(facilityId,"patient.duplicate.review");
