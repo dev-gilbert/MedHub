@@ -1,8 +1,16 @@
+# syntax=docker/dockerfile:1.7
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY backend/pom.xml ./pom.xml
 COPY backend/src ./src
-RUN mvn --batch-mode -DskipTests package
+# Keep dependency downloads between BuildKit builds and retry transient Maven Central throttling.
+RUN --mount=type=cache,target=/root/.m2/repository \
+    for attempt in 1 2 3 4 5; do \
+      mvn --batch-mode -Dmaven.wagon.http.retryHandler.count=5 -DskipTests package && exit 0; \
+      result=$?; \
+      if [ "$attempt" -eq 5 ]; then exit "$result"; fi; \
+      sleep $((attempt * 10)); \
+    done
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
