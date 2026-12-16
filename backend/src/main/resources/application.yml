@@ -76,6 +76,8 @@ medhub:
   worker:
     database-username: ${MEDHUB_WORKER_DATABASE_USERNAME:medhub_worker}
     database-password: ${MEDHUB_WORKER_DATABASE_PASSWORD:medhub_worker_local}
+  exports:
+    storage-directory: ${MEDHUB_EXPORT_STORAGE_DIRECTORY:/var/lib/medhub/private-exports}
   invitation:
     smtp:
       enabled: ${MEDHUB_INVITATION_SMTP_ENABLED:false}
