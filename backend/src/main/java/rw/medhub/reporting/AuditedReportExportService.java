@@ -179,7 +179,8 @@ public class AuditedReportExportService {
     }
     private static String csv(String raw){
         String value=raw==null?"":raw;
-        if(!value.isEmpty() && "=+-@\t\r".indexOf(value.charAt(0))>=0) value="'"+value;
+        String leading=value.stripLeading();
+        if(!leading.isEmpty() && "=+-@".indexOf(leading.charAt(0))>=0) value="'"+value;
         return "\""+value.replace("\"","\"\"")+"\"";
     }
     private static String sha256(byte[] bytes){
