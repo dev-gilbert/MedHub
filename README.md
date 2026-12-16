@@ -28,6 +28,7 @@ The product is intended for commercial use by multiple independent healthcare or
 | [API and integrations](docs/API_AND_INTEGRATIONS.md) | API conventions, interoperability and external systems |
 | [UI/UX specification](docs/UI_UX_SPECIFICATION.md) | Navigation, design system and screen behavior |
 | [Implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) | Phases, milestones, dependencies and definition of done |
+| [Master implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md) | Authoritative feature-level status, evidence, dependencies, phase gates and ordered implementation backlog |
 | [Testing and deployment](docs/TESTING_AND_DEPLOYMENT.md) | Quality strategy, environments, release and operations |
 | [Local development](docs/LOCAL_DEVELOPMENT.md) | Prerequisites, local services and quality commands |
 | [Phase 1 checklist](docs/PHASE_1_PLATFORM_FOUNDATION_CHECKLIST.md) | Complete checked/unchecked Phase 1 scope and exit criteria |
@@ -55,9 +56,13 @@ Validate dependency versions, hosting, residency, cost and operational capacity 
 
 ## Current implementation status
 
-**Phase 1 platform foundation is in progress on branch `phase-1/platform-foundation`.** The branch now includes repository conventions, Spring Boot and React/TypeScript scaffolds, PostgreSQL migrations, separate local migration/runtime database roles, conditional OIDC JWT validation, active tenant-membership verification, request tenant context, transaction-local PostgreSQL RLS context, a health endpoint, integration tests and CI against PostgreSQL.
+**Current delivery phase: Phase 2, Outpatient MVP (in progress).** Development continues on the existing `phase-1/platform-foundation` branch. Phase 1 platform capabilities are substantially implemented and CI-backed, but production identity, secrets, infrastructure, monitoring, restore and independent review gates remain open.
 
-The backend has PostgreSQL integration coverage for organization onboarding, identity-scoped organization discovery, tenant-scoped row visibility, cross-tenant write rejection, facility-scoped RBAC, invitation security, facility lifecycle safeguards and active membership checks. The React portal supports multi-organization selection, owner and facility-administrator workspaces, branch/department/service-point lifecycle controls, invitations and scoped member administration. A local Keycloak realm defines TOTP enrollment for new users. A Prometheus metrics endpoint, structured logs, health probes and an optional private-network Prometheus scraper are included. This is still an engineering foundation, not a production-ready clinical system. Real browser Keycloak/TOTP smoke testing, production MFA enforcement, managed secrets, alerting/trace export, production infrastructure and independent security review remain release gates. Patient and clinical workflows are deliberately not part of Phase 1. CI results must be green for the latest branch head before merge.
+Phase 2 has substantial implementation across patient registration and MPI, duplicate review/merge APIs, appointments and queues, triage protocols and observations, encounters and signed/amended notes, diagnoses, service catalog and orders, prepaid/postpaid billing, manual payments/refunds/receipts, follow-up, reports, audited CSV exports, merged-identity history and patient-chart encounter drill-down. The database migration history extends through V45. The implementation is not a completed outpatient release: explicit triage-to-encounter linkage, guardian/proxy and consent workflow closure, duplicate-review UI, comprehensive PostgreSQL concurrency/security coverage, complete synthetic role-based UAT, finance reconciliation and external clinical/security/privacy/legal/hosting approvals remain open.
+
+The latest inspected CI run (#1276, run ID `49918874971`) passed frontend and backend jobs on commit `ca82f59b4d226a761396eb6afde64b4155d8e0a9`. CI success is not clinical validation, UAT sign-off or production approval. Use synthetic data only; do not process live patient data.
+
+The [Master implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md) is the authoritative feature-level status and ordered backlog. Detailed module specifications, checklists and runbooks remain linked from that plan. Phase 3 (diagnostics and medication) is blocked until all mandatory Phase 2 implementation, verification, UAT and approval gates are closed. If a Phase 2 gap is discovered later, stop dependent work and close it before proceeding.
 
 ## Development principles
 
