@@ -6,11 +6,10 @@ type Patient = {id:string;medicalRecordNumber:string;givenName:string;familyName
 const text=(r:Row,k:string)=>r[k]==null?'':String(r[k]);
 const date=(v:unknown)=>v?new Date(String(v)).toLocaleString():'Not recorded';
 
-export default function PatientGovernanceWorkspace({facilityId,patient,call}:{facilityId:string;patient?:Patient|null;patients?:Patient[];call:ApiCall}){
+export default function PatientGovernanceWorkspace({facilityId,patient,patients=[],call}:{facilityId:string;patient?:Patient|null;patients?:Patient[];call:ApiCall}){
  const [reviews,setReviews]=useState<Row[]>([]),[merges,setMerges]=useState<Row[]>([]);
  const [relationships,setRelationships]=useState<Row[]>([]),[authorities,setAuthorities]=useState<Row[]>([]),[consents,setConsents]=useState<Row[]>([]);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const [reviewReason,setReviewReason]=useState<Record<string,string>>({});
  const [proposal,setProposal]=useState<Record<string,{survivor:string;source:string;reason:string}>>({});
  const [decisionReason,setDecisionReason]=useState<Record<string,string>>({});
  const base='/api/v1/facilities/'+facilityId;
