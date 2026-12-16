@@ -31,7 +31,7 @@ class PatientDuplicateMergeServiceAuthorizationTest {
     @Test void mergeRequestWorklistRequiresIndependentApprovalPermissionBeforeDatabaseAccess(){
         UUID facility=UUID.randomUUID();
         TenantContext.setTenantId(UUID.randomUUID());
-        when(authorization.hasPermission(facility,"patient.duplicate.merge.approve")).thenReturn(false);
+        when(authorization.hasPermission(facility,"patient.duplicate.review")).thenReturn(false);
         assertThrows(AccessDeniedException.class,()->service.mergeRequests(facility));
         verifyNoInteractions(jdbc,audit);
     }
