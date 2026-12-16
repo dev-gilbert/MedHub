@@ -170,10 +170,10 @@ public class PatientDuplicateMergeService {
         // signed clinical notes, payment ledger rows and merge provenance are not rewritten.
         int identifiers=jdbc.update("update patient_identifiers set patient_id=? where tenant_id=? and patient_id=?",
             request.survivor(),tenant,request.source());
-        int relationshipsSubject=jdbc.update("update patient_relationships set patient_id=? where tenant_id=? and patient_id=?",
-            request.survivor(),tenant,request.source());
-        int relationshipsRelated=jdbc.update("update patient_relationships set related_patient_id=? where tenant_id=? and related_patient_id=?",
-            request.survivor(),tenant,request.source());
+        int relationshipsRetained=jdbc.queryForObject("""
+            select count(*) from patient_relationships
+             where tenant_id=? and facility_id=? and (patient_id=? or related_patient_id=?)
+            """,Integer.class,tenant,facilityId,request.source(),request.source());
         int appointments=jdbc.update("update appointments set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
             request.survivor(),tenant,facilityId,request.source());
         int queues=jdbc.update("update queue_tickets set patient_id=? where tenant_id=? and facility_id=? and patient_id=?",
@@ -195,7 +195,7 @@ public class PatientDuplicateMergeService {
             ) values(?,?,?,?,?,?,?,?::jsonb) returning id
             """,UUID.class,tenant,facilityId,request.survivor(),request.source(),request.reason(),
             request.approver(),executor,"{\"method\":\"approved_transactional_reparent\",\"identifiers\":"+identifiers+
-              ",\"relationships_subject\":"+relationshipsSubject+",\"relationships_related\":"+relationshipsRelated+
+              ",\"relationships_retained_for_reverification\":"+relationshipsRetained+
               ",\"appointments\":"+appointments+",\"queue_tickets\":"+queues+",\"triage\":"+triage+
               ",\"encounters\":"+encounters+",\"clinical_orders\":"+orders+",\"invoices\":"+invoices+
               ",\"follow_up_tasks\":"+followups+"}");
