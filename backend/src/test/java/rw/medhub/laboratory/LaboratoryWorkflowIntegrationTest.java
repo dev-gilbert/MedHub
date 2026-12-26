@@ -104,8 +104,8 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals(2,results.size());
         assertNull(results.get(0).get("amends_id"));
         assertEquals(original,results.get(1).get("amends_id"));
-        assertEquals("FINAL",db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId));
-        assertEquals(0,db.queryForObject("select count(*) from lab_drafts where tenant_id=? and case_id=?",Integer.class,f.tenant(),caseId));
+        assertEquals("FINAL",new TransactionTemplate(manager).execute(status->db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
+        assertEquals(0,new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_drafts where tenant_id=? and case_id=?",Integer.class,f.tenant(),caseId)));
     }
 
     @Test void concurrentCollectionSerializesAndOnlyOneRequestWins() throws Exception {
@@ -131,8 +131,8 @@ class LaboratoryWorkflowIntegrationTest {
             Future<Boolean> first=pool.submit(collect),second=pool.submit(collect);
             start.countDown();
             assertNotEquals(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS));
-            assertEquals("COLLECTED",db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId));
-            assertEquals(1,db.queryForObject("select count(*) from lab_cases where tenant_id=? and id=? and status='COLLECTED'",Integer.class,f.tenant(),caseId));
+            assertEquals("COLLECTED",new TransactionTemplate(manager).execute(status->db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
+            assertEquals(1,new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_cases where tenant_id=? and id=? and status='COLLECTED'",Integer.class,f.tenant(),caseId)));
         } finally {
             pool.shutdownNow();
         }
