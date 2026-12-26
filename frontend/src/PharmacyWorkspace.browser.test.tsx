@@ -120,4 +120,30 @@ describe('PharmacyWorkspace browser interactions',()=>{
   expect(JSON.parse(String(post!.init!.body))).toEqual(values);
  });
 
+
+ it('loads a patient medication history with signed directions and dispense facts',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const historyRow={id:'rx-history-1',status:'PARTIALLY_DISPENSED',name:'Synthetic medicine',strength:'10 mg',
+   dose_instruction:'1 tablet',route_code:'ORAL',frequency_instruction:'once daily',duration_instruction:'5 days',
+   prescribed_at:'2026-12-26T10:00:00Z',signed_by:'prescriber-1',ledger_dispensed_quantity:'1',returned_quantity:'0',
+   instructions:'Synthetic history note'};
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog'))return [] as T;
+   if(path.endsWith('/inventory'))return [lot] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/prescriptions'))return [] as T;
+   if(path.endsWith('/medication-history'))return [historyRow] as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const form=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="historyPatientId"]'))!;
+  (form.querySelector('[name="historyPatientId"]') as HTMLInputElement).value='patient-1';
+  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(calls.some(x=>x.path.endsWith('/patients/patient-1/medication-history'))).toBe(true);
+  expect(host.textContent).toContain('once daily');
+  expect(host.textContent).toContain('dispensed 1');
+ });
+
 });
