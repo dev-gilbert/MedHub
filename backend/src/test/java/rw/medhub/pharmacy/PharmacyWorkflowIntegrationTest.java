@@ -98,6 +98,11 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(finalMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
   assertEquals("DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
+  var history=pharmacy.medicationHistory(x.facility(),x.patient());
+  assertEquals(1,history.size());
+  assertEquals("ORAL",history.get(0).get("route_code"));
+  assertEquals(new BigDecimal("4.000"),history.get(0).get("ledger_dispensed_quantity"));
+  assertEquals(new BigDecimal("0.500"),history.get(0).get("returned_quantity"));
   assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
   assertEquals(new BigDecimal("1.500"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
