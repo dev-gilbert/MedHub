@@ -369,6 +369,54 @@ public class PharmacySupplyService {
         return run;
     }
 
+    @Transactional
+    public void setReorderLevel(UUID facility,UUID medication,BigDecimal minimum,int nearExpiryDays) {
+        UUID tenant=scope(facility,"pharmacy.alerts"),user=actor(tenant);
+        BigDecimal threshold=nonNegative(minimum);
+        if(nearExpiryDays<0 || nearExpiryDays>365) throw new IllegalArgumentException("Near-expiry window must be between 0 and 365 days");
+        int updated=db.update("""
+            insert into pharmacy_reorder_levels(tenant_id,facility_id,medication_id,minimum_on_hand_quantity,near_expiry_days,updated_by)
+            select ?,?,m.id,?,?,? from pharmacy_medications m
+            where m.tenant_id=? and m.facility_id=? and m.id=? and m.active
+            on conflict(tenant_id,facility_id,medication_id) do update
+              set minimum_on_hand_quantity=excluded.minimum_on_hand_quantity,near_expiry_days=excluded.near_expiry_days,
+                  updated_by=excluded.updated_by,updated_at=now()
+            """,tenant,facility,threshold,nearExpiryDays,user,tenant,facility,medication);
+        if(updated!=1) throw new IllegalArgumentException("Active facility medication required");
+        event(facility,medication,"inventory.alert_threshold.updated");
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> alerts(UUID facility) {
+        UUID tenant=scope(facility,"pharmacy.alerts");
+        return db.queryForList("""
+            select 'EXPIRED_LOT' as alert_type,l.id as reference_id,m.name,l.lot_number,l.expiry_date,
+              l.on_hand_quantity as current_quantity,0::numeric as threshold_quantity
+            from pharmacy_lots l join pharmacy_medications m
+              on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.expiry_date<current_date and l.on_hand_quantity>0
+            union all
+            select 'NEAR_EXPIRY' as alert_type,l.id as reference_id,m.name,l.lot_number,l.expiry_date,
+              l.on_hand_quantity as current_quantity,coalesce(r.near_expiry_days,30)::numeric as threshold_quantity
+            from pharmacy_lots l join pharmacy_medications m
+              on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            left join pharmacy_reorder_levels r
+              on r.tenant_id=l.tenant_id and r.facility_id=l.facility_id and r.medication_id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.expiry_date>=current_date
+              and l.expiry_date<=current_date+coalesce(r.near_expiry_days,30) and l.on_hand_quantity>0
+            union all
+            select 'LOW_STOCK' as alert_type,m.id as reference_id,m.name,null::text as lot_number,null::date as expiry_date,
+              coalesce(sum(l.on_hand_quantity) filter(where l.expiry_date>=current_date),0) as current_quantity,
+              r.minimum_on_hand_quantity as threshold_quantity
+            from pharmacy_reorder_levels r join pharmacy_medications m
+              on m.tenant_id=r.tenant_id and m.facility_id=r.facility_id and m.id=r.medication_id
+            left join pharmacy_lots l on l.tenant_id=m.tenant_id and l.facility_id=m.facility_id and l.medication_id=m.id
+            where r.tenant_id=? and r.facility_id=? and r.minimum_on_hand_quantity>0
+            group by m.id,m.name,r.minimum_on_hand_quantity
+            having coalesce(sum(l.on_hand_quantity) filter(where l.expiry_date>=current_date),0)<r.minimum_on_hand_quantity
+            order by alert_type,expiry_date nulls last,reference_id
+            """,tenant,facility,tenant,facility,tenant,facility);
+    }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> purchaseOrderLines(UUID facility, UUID orderId) {
         UUID tenant=scope(facility,"pharmacy.read");
