@@ -74,7 +74,7 @@ CREATE TABLE pharmacy_stock_transfers (
 CREATE TABLE pharmacy_stocktakes (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, facility_id uuid NOT NULL,
  reference text NOT NULL, status text NOT NULL DEFAULT 'POSTED' CHECK(status='POSTED'),
- idempotency_key text NOT NULL, created_by uuid NOT NULL REFERENCES app_users(id),
+ idempotency_key text NOT NULL, payload_fingerprint text NOT NULL, created_by uuid NOT NULL REFERENCES app_users(id),
  posted_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(tenant_id,facility_id,id), UNIQUE(tenant_id,facility_id,reference),
  UNIQUE(tenant_id,facility_id,idempotency_key),
