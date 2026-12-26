@@ -49,7 +49,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
   <button disabled={busy}>Load medication history</button>
  </form>
  {history.map(r=><article className="list-row" key={String(r.id)}>
-  <strong>{String(r.name)} {String(r.strength)} · {String(r.status)}</strong>
+  <strong>{String(r.dispensed_medications??r.name)} {String(r.strength)} · {String(r.status)}</strong>
   <small>Dose {String(r.dose_instruction??'legacy')} · {String(r.route_code??'legacy')} · {String(r.frequency_instruction??'legacy')} · {String(r.duration_instruction??'legacy')}</small>
   <small>Prescribed {String(r.prescribed_at)} · signed by {String(r.signed_by??r.prescribed_by)} · dispensed {String(r.ledger_dispensed_quantity??0)} · administered {String(r.administered_quantity??0)} · returned {String(r.returned_quantity??0)} · {String(r.instructions)}</small>
  </article>)}
