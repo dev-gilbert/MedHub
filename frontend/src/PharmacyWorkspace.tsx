@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/pharmacy';
- const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]);
+ const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [a,b,c,d]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [a,b,c,d,e]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function submit(e:FormEvent<HTMLFormElement>,path:string,build:(d:FormData)=>object){
   e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
@@ -51,11 +51,29 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  {history.map(r=><article className="list-row" key={String(r.id)}>
   <strong>{String(r.name)} {String(r.strength)} · {String(r.status)}</strong>
   <small>Dose {String(r.dose_instruction??'legacy')} · {String(r.route_code??'legacy')} · {String(r.frequency_instruction??'legacy')} · {String(r.duration_instruction??'legacy')}</small>
-  <small>Prescribed {String(r.prescribed_at)} · signed by {String(r.signed_by??r.prescribed_by)} · dispensed {String(r.ledger_dispensed_quantity??0)} · returned {String(r.returned_quantity??0)} · {String(r.instructions)}</small>
+  <small>Prescribed {String(r.prescribed_at)} · signed by {String(r.signed_by??r.prescribed_by)} · dispensed {String(r.ledger_dispensed_quantity??0)} · administered {String(r.administered_quantity??0)} · returned {String(r.returned_quantity??0)} · {String(r.instructions)}</small>
  </article>)}
  <h3>Prescription review & dispensing</h3>{rx.map(r=><article className="list-row" key={r.id}><strong>{String(r.name)} {String(r.strength)} · {r.status}</strong><small>Patient {String(r.patient_id)} · dispensed {String(r.dispensed_quantity??0)} / {String(r.quantity)} · dose {String(r.dose_instruction??'legacy')}, route {String(r.route_code??'legacy')}, frequency {String(r.frequency_instruction??'legacy')}, duration {String(r.duration_instruction??'legacy')} · {String(r.instructions)}</small>
  {r.status==='PENDING'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/review',d=>({approve:val(d,'decision')==='APPROVE',note:val(d,'note')}))}><select name="decision"><option>APPROVE</option><option>REJECT</option></select><input name="note" placeholder="Review note" required/><button disabled={busy}>Review</button></form>}
  {(r.status==='PENDING'||r.status==='APPROVED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/cancel',d=>({reason:val(d,'reason')}))}> <input name="reason" placeholder="Cancellation reason" required/><button disabled={busy}>Cancel unfilled prescription</button></form>}{(r.status==='APPROVED'||r.status==='PARTIALLY_DISPENSED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/dispense',d=>({lotId:val(d,'lotId'),quantity:val(d,'quantity')||null,idempotencyKey:val(d,'key')}))}>{dispenseLotSelect}<input name="quantity" type="number" min="0.001" step="0.001" placeholder="Quantity (blank = remaining)"/><input name="key" placeholder="Unique request key" required/><button disabled={busy}>Record dispensing</button></form>}</article>)}
+ <h3>Medication administration record</h3>
+ {administrations.map(a=><article className="list-row" key={String(a.dispense_movement_id)}>
+  <strong>{String(a.name)} {String(a.strength)} · patient {String(a.patient_id)}</strong>
+  <small>Prescription {String(a.prescription_id)} · dispensed {String(a.dispensed_quantity)} · administered {String(a.administered_quantity)} · returned {String(a.returned_quantity)} · remaining {String(a.available_quantity)}</small>
+  <small>Signed directions: {String(a.dose_instruction)} · {String(a.route_code)} · {String(a.frequency_instruction)} · {String(a.duration_instruction)} · lot {String(a.lot_number)}</small>
+  <form className="inline-form" onSubmit={e=>submit(e,'/dispense-movements/'+String(a.dispense_movement_id)+'/administrations',d=>{
+   const outcome=val(d,'outcome');
+   return {outcome,quantity:outcome==='ADMINISTERED'?val(d,'quantity'):'0',
+    routeCode:outcome==='ADMINISTERED'?val(d,'routeCode'):'',reason:val(d,'reason'),idempotencyKey:val(d,'key')};
+  })}>
+   <select name="outcome"><option>ADMINISTERED</option><option>NOT_GIVEN</option><option>HELD</option></select>
+   <input name="quantity" type="number" min="0.001" step="0.001" placeholder="Administered stock units"/>
+   <input name="routeCode" placeholder="Route used" defaultValue={String(a.route_code??'')}/>
+   <input name="reason" placeholder="Reason / administration note"/>
+   <input name="key" placeholder="Unique administration key" required/>
+   <button disabled={busy}>Record administration</button>
+  </form>
+ </article>)}
  <h3>Stock ledger</h3>{ledger.map(l=><article className="list-row" key={l.id}><p>{String(l.kind)} · {String(l.quantity)} · lot {String(l.lot_id)} · {String(l.reason)}</p>{l.kind==='DISPENSE'&&<form className="inline-form" onSubmit={e=>submit(e,'/dispense-movements/'+l.id+'/returns',d=>({quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',idempotencyKey:val(d,'key')}))}><input name="quantity" type="number" min="0.001" step="0.001" placeholder="Return quantity" required/><input name="reason" placeholder="Return reason" required/><input name="key" placeholder="Unique return key" required/><label><input name="confirmedUnadministered" type="checkbox" required/> I confirm this quantity was not administered</label><button disabled={busy}>Record unadministered return</button></form>}</article>)}
  </section>;
 }
