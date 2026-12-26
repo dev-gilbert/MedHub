@@ -146,4 +146,36 @@ describe('PharmacyWorkspace browser interactions',()=>{
   expect(host.textContent).toContain('dispensed 1');
  });
 
+
+ it('records medication administration against an authorized dispense movement',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const workItem={dispense_movement_id:'movement-dispensed-1',dispensed_quantity:'2',
+   prescription_id:'rx-1',patient_id:'patient-1',dose_instruction:'1 tablet',route_code:'ORAL',
+   frequency_instruction:'once daily',duration_instruction:'2 days',name:'Synthetic medicine',
+   strength:'10 mg',lot_number:'LOT-1',administered_quantity:'0',returned_quantity:'0',available_quantity:'2'};
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog'))return [] as T;
+   if(path.endsWith('/inventory'))return [lot] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/prescriptions'))return [prescription] as T;
+   if(path.endsWith('/administrations/worklist'))return [workItem] as T;
+   if(path.endsWith('/administrations'))return {id:'admin-event-1'} as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const form=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="outcome"]'))!;
+  (form.querySelector('[name="quantity"]') as HTMLInputElement).value='0.5';
+  (form.querySelector('[name="routeCode"]') as HTMLInputElement).value='ORAL';
+  (form.querySelector('[name="reason"]') as HTMLInputElement).value='Administered and observed';
+  (form.querySelector('[name="key"]') as HTMLInputElement).value='mar-browser-1';
+  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const post=calls.find(x=>x.path.endsWith('/movement-dispensed-1/administrations')&&x.init?.method==='POST');
+  expect(post).toBeTruthy();
+  expect(JSON.parse(String(post!.init!.body))).toEqual({
+   outcome:'ADMINISTERED',quantity:'0.5',routeCode:'ORAL',reason:'Administered and observed',idempotencyKey:'mar-browser-1'
+  });
+ });
+
 });
