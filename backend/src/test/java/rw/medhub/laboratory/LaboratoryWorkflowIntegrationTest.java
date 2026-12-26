@@ -45,7 +45,7 @@ class LaboratoryWorkflowIntegrationTest {
     private Fixture fixture() {
         UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),prescriber=UUID.randomUUID(),
             verifier=UUID.randomUUID(),patient=UUID.randomUUID(),encounter=UUID.randomUUID(),
-            service=UUID.randomUUID(),version=UUID.randomUUID(),order=UUID.randomUUID();
+            service=UUID.randomUUID(),version=UUID.randomUUID(),catalogVersion=UUID.randomUUID(),order=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         new TransactionTemplate(manager).executeWithoutResult(status->{
             db.update("insert into organizations(id,legal_name,display_name,status) values(?,'Synthetic lab organization','Synthetic lab organization','ACTIVE')",tenant);
@@ -71,6 +71,15 @@ class LaboratoryWorkflowIntegrationTest {
                   display_name,category,default_price,currency,billing_policy,requires_order,change_reason,created_by)
                 values(?,?,?, ?,1,'SYN-LAB-01','Synthetic laboratory test','LABORATORY',0,'RWF','PREPAID',true,'Synthetic test fixture',?)
                 """,version,tenant,facility,service,prescriber);
+            db.update("""
+                insert into lab_test_catalog_versions(id,tenant_id,facility_id,service_id,service_version_id,
+                  version_number,test_code,display_name,specimen_type,result_type,reference_range_text,created_by)
+                values(?,?,?,?,?,1,'SYN-LAB-01','Synthetic laboratory test','SERUM','TEXT','Synthetic reference',?)
+                """,catalogVersion,tenant,facility,service,version,prescriber);
+            db.update("""
+                update lab_test_catalog_versions set status='APPROVED',approved_by=?,approved_at=now(),
+                  approval_note='Synthetic clinical approval' where tenant_id=? and facility_id=? and id=?
+                """,verifier,tenant,facility,catalogVersion);
             db.update("""
                 insert into clinical_orders(id,tenant_id,facility_id,encounter_id,patient_id,service_id,
                   service_version_id,order_number,status,ordered_by)
