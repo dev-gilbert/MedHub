@@ -224,7 +224,34 @@ public class PatientGovernanceService {
             throw new IllegalArgumentException("Policy version and explicit scope are required");
         UUID tenant=tenant();
         lockConsent(tenant,facilityId,patientId,consentType,purposeCode);
+        // Lock the authority and its relationship until the protected operation commits.
+        // Revocation updates these same rows, so it cannot race past this decision.
         Map<String,Object> decision=effectiveConsent(facilityId,patientId,consentType,purposeCode);
+        if ("GRANTED".equals(decision.get("state"))) {
+            List<UUID> authorities=jdbc.queryForList("""
+                select representative_authority_id from patient_consent_events
+                 where tenant_id=? and facility_id=? and patient_id=? and id=?
+                   and representative_authority_id is not null
+                """,UUID.class,tenant,facilityId,patientId,decision.get("id"));
+            if (!authorities.isEmpty()) {
+                UUID authority=authorities.get(0);
+                // Relationship first: relationship revocation updates it before its authorities.
+                jdbc.query("""
+                    select r.id from patient_relationships r
+                      join patient_representative_authorities a
+                        on a.tenant_id=r.tenant_id and a.facility_id=r.facility_id
+                       and a.patient_id=r.patient_id and a.relationship_id=r.id
+                     where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=?
+                     for share of r
+                    """,rs->{},tenant,facilityId,patientId,authority);
+                jdbc.query("""
+                    select id from patient_representative_authorities
+                     where tenant_id=? and facility_id=? and patient_id=? and id=? for share
+                    """,rs->{},tenant,facilityId,patientId,authority);
+                // A revocation may have committed while the locks were being acquired.
+                decision=effectiveConsent(facilityId,patientId,consentType,purposeCode);
+            }
+        }
         if(!"GRANTED".equals(decision.get("state")) || !policyVersion.equals(decision.get("policy_version")))
             throw new AccessDeniedException("No current consent for this processing purpose");
         Boolean matches=jdbc.queryForObject("""
