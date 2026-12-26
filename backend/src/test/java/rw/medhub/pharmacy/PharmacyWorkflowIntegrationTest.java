@@ -1,0 +1,95 @@
+package rw.medhub.pharmacy;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import rw.medhub.platform.audit.AuditEventService;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest
+class PharmacyWorkflowIntegrationTest {
+ @Autowired JdbcTemplate db;
+ @Autowired PlatformTransactionManager manager;
+ @Autowired PharmacyService pharmacy;
+ @MockitoBean MedHubAuthorization authorization;
+ @MockitoBean AuditEventService audit;
+ @AfterEach void clear(){TenantContext.clear();SecurityContextHolder.clearContext();}
+
+ private record Fixture(UUID tenant,UUID facility,UUID prescriber,UUID pharmacist,UUID patient,UUID encounter) {}
+ private Fixture fixture(){
+  UUID t=UUID.randomUUID(),f=UUID.randomUUID(),p=UUID.randomUUID(),r=UUID.randomUUID(),patient=UUID.randomUUID(),enc=UUID.randomUUID();
+  TenantContext.setTenantId(t);
+  new TransactionTemplate(manager).executeWithoutResult(s->{
+   db.update("insert into organizations(id,legal_name,display_name,status) values(?,'Synthetic test facility','Synthetic test facility','ACTIVE')",t);
+   db.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,'PHARM-IT','Synthetic pharmacy clinic','CLINIC')",f,t);
+   db.update("insert into app_users(id,identity_issuer,identity_subject) values(?,'https://medhub.test',?)",p,p.toString());
+   db.update("insert into app_users(id,identity_issuer,identity_subject) values(?,'https://medhub.test',?)",r,r.toString());
+   db.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE'),(?,?,'ACTIVE')",t,p,t,r);
+   db.update("insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,created_by) values(?,?,?,'SYNTHETIC-PHARM','Test','Patient',?)",patient,t,f,p);
+   db.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by) values(?,?,?,?)",t,f,patient,p);
+   db.update("""
+    insert into encounters(id,tenant_id,facility_id,patient_id,encounter_number,encounter_type,status,created_by)
+    values(?,?,?,?,'SYNTHETIC-ENC','OUTPATIENT','IN_PROGRESS',?)
+    """,enc,t,f,patient,p);
+  });
+  when(authorization.hasPermission(eq(f),anyString())).thenReturn(true);
+  return new Fixture(t,f,p,r,patient,enc);
+ }
+ private void authenticate(UUID user){
+  Jwt jwt=Jwt.withTokenValue("synthetic-token").header("alg","none")
+   .issuer("https://medhub.test").subject(user.toString()).build();
+  SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+ }
+ @Test void prescriptionCanBeReviewedAndDispensedExactlyOnce(){
+  Fixture x=fixture(); authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-001","Synthetic medication","10 mg","tablet");
+  UUID lot=pharmacy.lot(x.facility(),med,"SYN-LOT-1",LocalDate.now().plusDays(20));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
+  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic test dose");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
+  UUID movement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
+  UUID retry=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
+  assertEquals(movement,retry);
+  assertEquals("DISPENSED",db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx));
+  assertEquals(1,db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx));
+  assertEquals(new BigDecimal("3.000"),db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot));
+ }
+ @Test void prescriberCannotReviewOwnPrescription(){
+  Fixture x=fixture();authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-002","Synthetic medication","5 mg","tablet");
+  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  assertThrows(org.springframework.security.access.AccessDeniedException.class,
+   ()->pharmacy.review(x.facility(),rx,true,"Self review"));
+ }
+ @Test void expiryBoundaryAllowsTodayButRejectsYesterday(){
+  Fixture x=fixture();authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-003","Synthetic medication","1 mg","tablet");
+  UUID expired=pharmacy.lot(x.facility(),med,"EXPIRED",LocalDate.now().minusDays(1));
+  UUID today=pharmacy.lot(x.facility(),med,"EXPIRES-TODAY",LocalDate.now());
+  pharmacy.stock(x.facility(),expired,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","expired-receipt");
+  pharmacy.stock(x.facility(),today,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","today-receipt");
+  UUID rxExpired=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  UUID rxToday=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rxExpired,true,"Review");
+  pharmacy.review(x.facility(),rxToday,true,"Review");
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rxExpired,expired,"expired-dispense"));
+  assertDoesNotThrow(()->pharmacy.dispense(x.facility(),rxToday,today,"today-dispense"));
+ }
+}
