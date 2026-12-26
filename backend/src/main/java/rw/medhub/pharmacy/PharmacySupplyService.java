@@ -233,6 +233,7 @@ public class PharmacySupplyService {
     @Transactional
     public UUID transfer(UUID sourceFacility, UUID destinationFacility, UUID sourceLot, BigDecimal quantity, String key) {
         UUID tenant=scope(sourceFacility,"pharmacy.transfer");
+        if(sourceFacility.equals(destinationFacility)) throw new IllegalArgumentException("Source and destination facilities must differ");
         if(!auth.hasPermission(destinationFacility,"pharmacy.transfer")) throw new AccessDeniedException("Destination facility permission denied");
         UUID user=actor(tenant);
         BigDecimal amount=positive(quantity);
