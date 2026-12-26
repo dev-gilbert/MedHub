@@ -1,6 +1,7 @@
 package rw.medhub.laboratory;
 
 import java.util.*;
+import java.time.LocalDate;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -108,6 +109,9 @@ class LaboratoryWorkflowIntegrationTest {
 
         var results=laboratory.results(f.facility(),caseId);
         assertEquals(2,results.size());
+        Map<String,Object> metrics=laboratory.turnaroundMetrics(f.facility(),LocalDate.now().minusDays(1),LocalDate.now());
+        assertEquals(1,((Number)metrics.get("total_cases")).intValue());
+        assertEquals(1,((Number)metrics.get("completed_cases")).intValue());
         assertNull(results.get(0).get("amends_id"));
         assertEquals(original,results.get(1).get("amends_id"));
         assertEquals("FINAL",new TransactionTemplate(manager).execute(status->db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
