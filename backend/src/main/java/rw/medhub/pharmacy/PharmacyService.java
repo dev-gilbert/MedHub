@@ -394,7 +394,13 @@ public class PharmacyService {
         event(f,id,"prescription.cancelled");
     }
     private Map<String,Object> lockLot(UUID t,UUID f,UUID lot) {
-        return db.queryForMap("select medication_id,expiry_date,expiry_date<current_date as expired,on_hand_quantity,unit_cost,cost_currency from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update",t,f,lot);
+        return db.queryForMap("""
+            select l.medication_id,l.expiry_date,l.expiry_date<current_date as expired,l.on_hand_quantity,
+              l.unit_cost,l.cost_currency,m.active as medication_active
+            from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id
+              and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
+            """,t,f,lot);
     }
     private BigDecimal balance(UUID t,UUID f,UUID lot) {
         return db.queryForObject("""
@@ -449,8 +455,8 @@ public class PharmacyService {
         String state=(String)r.get("status");
         if(!Set.of("APPROVED","PARTIALLY_DISPENSED").contains(state))
             throw new IllegalArgumentException("Approved prescription with an outstanding quantity required");
-        if(Boolean.TRUE.equals(l.get("expired")))
-            throw new IllegalArgumentException("Matching unexpired lot required");
+        if(Boolean.TRUE.equals(l.get("expired")) || !Boolean.TRUE.equals(l.get("medication_active")))
+            throw new IllegalArgumentException("An active medication in an unexpired lot is required");
         List<Map<String,Object>> activeSubstitutions=db.queryForList("""
             select id,substitute_medication_id,status from pharmacy_substitution_requests
             where tenant_id=? and facility_id=? and prescription_id=? and status in ('APPROVED','DISPENSED')
