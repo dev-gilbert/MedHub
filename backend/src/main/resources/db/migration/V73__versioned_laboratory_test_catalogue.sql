@@ -31,8 +31,8 @@ CREATE TABLE public.lab_test_catalog_versions (
   UNIQUE(tenant_id,facility_id,service_id,version_number),
   FOREIGN KEY(tenant_id,facility_id,service_id)
     REFERENCES public.service_catalog(tenant_id,facility_id,id),
-  FOREIGN KEY(tenant_id,facility_id,service_version_id)
-    REFERENCES public.service_catalog_versions(tenant_id,facility_id,id),
+  FOREIGN KEY(tenant_id,facility_id,service_id,service_version_id)
+    REFERENCES public.service_catalog_versions(tenant_id,facility_id,service_id,id),
   CHECK(result_type<>'NUMERIC' OR (unit IS NOT NULL AND length(trim(unit))>0)),
   CHECK(reference_low IS NULL OR reference_high IS NULL OR reference_low<=reference_high),
   CHECK(critical_low IS NULL OR critical_high IS NULL OR critical_low<=critical_high),
