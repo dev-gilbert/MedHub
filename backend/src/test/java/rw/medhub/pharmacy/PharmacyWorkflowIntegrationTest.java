@@ -118,7 +118,7 @@ class PharmacyWorkflowIntegrationTest {
    int successes=(a.get(15,TimeUnit.SECONDS)?1:0)+(b.get(15,TimeUnit.SECONDS)?1:0);
    assertEquals(1,successes);
    assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
-   assertEquals(1,new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot)));
+   assertEquals(Integer.valueOf(1),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot)));
   }catch(Exception e){throw new AssertionError("Concurrent dispensing test failed",e);}
   finally{pool.shutdownNow();}
  }
