@@ -31,6 +31,20 @@ public class PharmacyController {
     public List<Map<String,Object>> medicationHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
         return service.medicationHistory(facilityId,patientId);
     }
+    @GetMapping("/administrations/worklist")
+    public List<Map<String,Object>> administrationWorklist(@PathVariable UUID facilityId) {
+        return service.administrationWorklist(facilityId);
+    }
+    @PostMapping("/dispense-movements/{movementId}/administrations")
+    public Map<String,Object> recordAdministration(@PathVariable UUID facilityId,@PathVariable UUID movementId,
+        @Valid @RequestBody AdministrationRequest r) {
+        return Map.of("id",service.recordAdministration(facilityId,movementId,
+            new PharmacyService.AdministrationInput(r.outcome(),r.quantity(),r.routeCode(),r.reason(),r.idempotencyKey())));
+    }
+    @GetMapping("/patients/{patientId}/administration-history")
+    public List<Map<String,Object>> administrationHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
+        return service.administrationHistory(facilityId,patientId);
+    }
     @GetMapping("/prescriptions") public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) { return service.worklist(facilityId); }
     @PostMapping("/prescriptions/{id}/review") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void review(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Review r) {
@@ -67,6 +81,10 @@ public class PharmacyController {
     public record Cancellation(@NotBlank @Size(max=4000) String reason) {}
     public record DispenseReturn(@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=4000) String reason,@jakarta.validation.constraints.AssertTrue boolean confirmedUnadministered,@NotBlank @Size(max=120) String idempotencyKey) {}
+    public record AdministrationRequest(@NotBlank @Size(max=30) String outcome,
+        @DecimalMin("0.000") @Digits(integer=9,fraction=3) BigDecimal quantity,
+        @Size(max=40) String routeCode,@Size(max=4000) String reason,
+        @NotBlank @Size(max=120) String idempotencyKey) {}
     public record Stock(@NotNull UUID lotId,@NotBlank String kind,@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
 }
