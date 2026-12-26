@@ -3,6 +3,7 @@ package rw.medhub.pharmacy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,13 +60,16 @@ class PharmacyWorkflowIntegrationTest {
   Fixture x=fixture(); authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-001","Synthetic medication","10 mg","tablet");
   UUID lot=pharmacy.lot(x.facility(),med,"SYN-LOT-1",LocalDate.now().plusDays(20));
-  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
+  UUID receipt=pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
+  assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
   UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic test dose");
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
   UUID movement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
   UUID retry=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
   assertEquals(movement,retry);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
   assertEquals("DISPENSED",db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx));
   assertEquals(1,db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx));
   assertEquals(new BigDecimal("3.000"),db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot));
@@ -80,8 +84,9 @@ class PharmacyWorkflowIntegrationTest {
  @Test void expiryBoundaryAllowsTodayButRejectsYesterday(){
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-003","Synthetic medication","1 mg","tablet");
-  UUID expired=pharmacy.lot(x.facility(),med,"EXPIRED",LocalDate.now().minusDays(1));
-  UUID today=pharmacy.lot(x.facility(),med,"EXPIRES-TODAY",LocalDate.now());
+  LocalDate databaseToday=db.queryForObject("select current_date",LocalDate.class);
+  UUID expired=pharmacy.lot(x.facility(),med,"EXPIRED",databaseToday.minusDays(1));
+  UUID today=pharmacy.lot(x.facility(),med,"EXPIRES-TODAY",databaseToday);
   pharmacy.stock(x.facility(),expired,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","expired-receipt");
   pharmacy.stock(x.facility(),today,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","today-receipt");
   UUID rxExpired=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
@@ -91,5 +96,26 @@ class PharmacyWorkflowIntegrationTest {
   pharmacy.review(x.facility(),rxToday,true,"Review");
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rxExpired,expired,"expired-dispense"));
   assertDoesNotThrow(()->pharmacy.dispense(x.facility(),rxToday,today,"today-dispense"));
+ }
+ @Test void concurrentDispensingCannotOversellOneLot(){
+  Fixture x=fixture();authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-004","Synthetic medication","2 mg","tablet");
+  UUID lot=pharmacy.lot(x.facility(),med,"RACE-LOT",LocalDate.now().plusDays(10));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("10"),"Synthetic opening stock","race-receipt");
+  UUID first=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order one");
+  UUID second=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order two");
+  authenticate(x.pharmacist());pharmacy.review(x.facility(),first,true,"Independent review one");
+  pharmacy.review(x.facility(),second,true,"Independent review two");
+  ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
+  try{
+   Callable<Boolean> one=()->{TenantContext.setTenantId(x.tenant());authenticate(x.pharmacist());try{start.await();pharmacy.dispense(x.facility(),first,lot,"race-first");return true;}catch(IllegalArgumentException e){return false;}finally{TenantContext.clear();SecurityContextHolder.clearContext();}};
+   Callable<Boolean> two=()->{TenantContext.setTenantId(x.tenant());authenticate(x.pharmacist());try{start.await();pharmacy.dispense(x.facility(),second,lot,"race-second");return true;}catch(IllegalArgumentException e){return false;}finally{TenantContext.clear();SecurityContextHolder.clearContext();}};
+   Future<Boolean> a=pool.submit(one),b=pool.submit(two);start.countDown();
+   int successes=(a.get(15,TimeUnit.SECONDS)?1:0)+(b.get(15,TimeUnit.SECONDS)?1:0);
+   assertEquals(1,successes);
+   assertEquals(new BigDecimal("3.000"),db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot));
+   assertEquals(1,db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot));
+  }catch(Exception e){throw new AssertionError("Concurrent dispensing test failed",e);}
+  finally{pool.shutdownNow();}
  }
 }
