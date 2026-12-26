@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import {act} from 'react';
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import PharmacyWorkspace from './PharmacyWorkspace';
+
+type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
+const facility='00000000-0000-0000-0000-000000000001';
+const prescription={id:'rx-1',status:'PENDING',name:'Synthetic medicine',strength:'10 mg',patient_id:'patient-1',quantity:'2',instructions:'Synthetic dose'};
+const lot={id:'lot-1',name:'Synthetic medicine',lot_number:'LOT-1',expiry_date:'2099-12-31',balance:'10',expired:false};
+
+describe('PharmacyWorkspace browser interactions',()=>{
+ let root:ReturnType<typeof createRoot>,host:HTMLDivElement;
+ afterEach(async()=>{if(root)await act(async()=>root.unmount());host?.remove();});
+ it('submits independent review and dispensing actions from the worklist',async()=>{
+  let currentRx={...prescription};const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog')&&init?.method!=='POST')return [] as T;
+   if(path.endsWith('/inventory'))return [lot] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/prescriptions')&&init?.method==='POST')return {id:'new-rx'} as T;
+   if(path.endsWith('/prescriptions'))return [currentRx] as T;
+   if(path.endsWith('/review')){currentRx={...currentRx,status:JSON.parse(String(init?.body)).approve?'APPROVED':'REJECTED'};return undefined as T;}
+   if(path.endsWith('/dispense'))return {movementId:'movement-1'} as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const review=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('select[name="decision"]'));
+  expect(review).toBeTruthy();
+  const note=review!.querySelector<HTMLInputElement>('input[name="note"]')!;
+  note.value='Synthetic independent check';
+  await act(async()=>{review!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  const reviewCall=calls.find(c=>c.path.endsWith('/review'));
+  expect(reviewCall).toBeTruthy();
+  expect(JSON.parse(String(reviewCall!.init?.body))).toMatchObject({approve:true,note:'Synthetic independent check'});
+  const dispense=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="key"]')&&f.querySelector('select[name="lotId"]'));
+  expect(dispense).toBeTruthy();
+  dispense!.querySelector<HTMLInputElement>('input[name="key"]')!.value='browser-dispense-1';
+  await act(async()=>{dispense!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  const dispenseCall=calls.find(c=>c.path.endsWith('/dispense'));
+  expect(dispenseCall).toBeTruthy();
+  expect(JSON.parse(String(dispenseCall!.init?.body))).toEqual({lotId:'lot-1',idempotencyKey:'browser-dispense-1'});
+ });
+ it('surfaces server failures without showing a success message',async()=>{
+  const call=(async <T,>(path:string):Promise<T>=>{
+   if(path.endsWith('/catalog'))throw new Error('permission denied');
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  expect(host.textContent).toContain('permission denied');
+  expect(host.textContent).not.toContain('Saved successfully');
+ });
+});
