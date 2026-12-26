@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS build
+FROM mirror.gcr.io/library/maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY backend/pom.xml ./pom.xml
 COPY backend/src ./src
@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.m2/repository \
       sleep $((attempt * 10)); \
     done
 
-FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre-noble AS runtime-base
+FROM mirror.gcr.io/library/eclipse-temurin:21-jre-noble AS runtime-base
 WORKDIR /app
 RUN for attempt in 1 2 3 4 5; do \
       apt-get -o Acquire::Retries=5 update && break; \
