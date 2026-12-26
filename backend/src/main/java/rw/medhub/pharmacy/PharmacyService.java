@@ -327,11 +327,15 @@ public class PharmacyService {
         String action=required(decision).toUpperCase(Locale.ROOT),decisionNote=required(note);
         if(!Set.of("APPROVE","REJECT").contains(action))
             throw new IllegalArgumentException("Decision must be APPROVE or REJECT");
+        UUID prescriptionId=db.queryForObject("""
+            select prescription_id from pharmacy_substitution_requests
+            where tenant_id=? and facility_id=? and id=?
+            """,UUID.class,t,f,requestId);
+        Map<String,Object> prescription=lockPrescription(t,f,prescriptionId);
         Map<String,Object> request=db.queryForMap("""
             select id,prescription_id,status from pharmacy_substitution_requests
             where tenant_id=? and facility_id=? and id=? for update
             """,t,f,requestId);
-        Map<String,Object> prescription=lockPrescription(t,f,(UUID)request.get("prescription_id"));
         if(!u.equals(prescription.get("prescribed_by")))
             throw new AccessDeniedException("Only the original prescriber may approve or reject this substitution");
         if(!"PENDING".equals(request.get("status")))
