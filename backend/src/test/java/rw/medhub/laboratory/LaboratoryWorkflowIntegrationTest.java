@@ -29,7 +29,7 @@ class LaboratoryWorkflowIntegrationTest {
     @MockitoBean MedHubAuthorization authorization;
     @MockitoBean AuditEventService audit;
 
-    private record Fixture(UUID tenant,UUID facility,UUID prescriber,UUID verifier,UUID patient,UUID order) {}
+    private record Fixture(UUID tenant,UUID facility,UUID prescriber,UUID verifier,UUID patient,UUID order,UUID service,UUID serviceVersion) {}
 
     @AfterEach void clear() {
         TenantContext.clear();
@@ -96,7 +96,7 @@ class LaboratoryWorkflowIntegrationTest {
                 """,order,tenant,facility,encounter,patient,service,version,prescriber);
         });
         when(authorization.hasPermission(eq(facility),anyString())).thenReturn(true);
-        return new Fixture(tenant,facility,prescriber,verifier,patient,order);
+        return new Fixture(tenant,facility,prescriber,verifier,patient,order,service,version);
     }
 
     @Test void specimenResultAndAmendmentLifecyclePreservesVerifiedHistory() {
@@ -266,6 +266,33 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals("CRITICAL_LOW",row.get("result_flag"));
         assertEquals(Boolean.TRUE,row.get("critical_flag"));
         assertTrue(String.valueOf(row.get("critical_reason")).contains("critical lower limit"));
+    }
+
+
+    @Test
+    void catalogueDraftRequiresIndependentApprovalAndRetirement() {
+        Fixture x=fixture();
+        UUID oldVersion=new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select catalog_version_id from lab_cases where tenant_id=? and order_id is null",
+            UUID.class,x.tenant()));
+        // The fixture's approved version is read directly from its service mapping.
+        oldVersion=new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=? and status='APPROVED'",
+            UUID.class,x.tenant(),x.facility(),x.service()));
+        authenticate(x.verifier());
+        lab.retireCatalogVersion(x.facility(),oldVersion,"Synthetic version superseded for governance test");
+        authenticate(x.prescriber());
+        UUID draft=lab.createCatalogVersion(x.facility(),new LaboratoryService.CatalogVersionInput(
+            x.service(),x.serviceVersion(),"SYN-LAB-02","Synthetic laboratory test v2","SERUM","TEXT",null,
+            "Synthetic revised range",null,null,null,null,LocalDate.now(),null));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+            ()->lab.approveCatalogVersion(x.facility(),draft,"Creator cannot approve own catalogue version"));
+        authenticate(x.verifier());
+        lab.approveCatalogVersion(x.facility(),draft,"Independent synthetic clinical approval");
+        assertEquals("APPROVED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select status from lab_test_catalog_versions where tenant_id=? and id=?",String.class,x.tenant(),draft)));
+        assertEquals("RETIRED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select status from lab_test_catalog_versions where tenant_id=? and id=?",String.class,x.tenant(),oldVersion)));
     }
 
 }
