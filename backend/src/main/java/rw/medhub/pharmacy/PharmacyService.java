@@ -122,6 +122,45 @@ public class PharmacyService {
             where r.tenant_id=? and r.facility_id=? order by r.prescribed_at,r.id
             """,t,f);
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> medicationHistory(UUID f,UUID patientId) {
+        UUID t=scope(f,"pharmacy.read");
+        Integer access=db.queryForObject("""
+            select count(*) from patient_facility_access a
+            join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+            where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+              and a.access_status='ACTIVE' and p.record_status='ACTIVE'
+            """,Integer.class,t,f,patientId);
+        if(access==null || access!=1) throw new AccessDeniedException("Active patient facility access is required");
+        return db.queryForList("""
+            select r.id,r.status,r.quantity,r.dispensed_quantity,r.dose_instruction,r.route_code,
+              r.frequency_instruction,r.duration_instruction,r.instructions,r.prescribed_at,r.prescribed_by,
+              r.signed_by,r.signed_at,r.reviewed_by,r.reviewed_at,r.review_note,r.cancelled_at,
+              r.cancellation_reason,m.code,m.name,m.strength,m.unit,
+              coalesce(d.dispense_count,0) as dispense_count,
+              coalesce(d.dispensed_quantity,0) as ledger_dispensed_quantity,
+              coalesce(d.returned_quantity,0) as returned_quantity
+            from pharmacy_prescriptions r
+            join pharmacy_medications m on m.tenant_id=r.tenant_id and m.facility_id=r.facility_id and m.id=r.medication_id
+            join patient_facility_access a on a.tenant_id=r.tenant_id and a.facility_id=r.facility_id
+              and a.patient_id=r.patient_id and a.access_status='ACTIVE'
+            join patient_records p on p.tenant_id=r.tenant_id and p.id=r.patient_id and p.record_status='ACTIVE'
+            left join lateral (
+              select count(*) as dispense_count,coalesce(sum(pm.quantity),0) as dispensed_quantity,
+                coalesce((select sum(dr.quantity) from pharmacy_dispense_returns dr
+                  join pharmacy_movements original on original.tenant_id=dr.tenant_id
+                    and original.facility_id=dr.facility_id and original.id=dr.original_movement_id
+                  where original.tenant_id=r.tenant_id and original.facility_id=r.facility_id
+                    and original.prescription_id=r.id),0) as returned_quantity
+              from pharmacy_movements pm
+              where pm.tenant_id=r.tenant_id and pm.facility_id=r.facility_id
+                and pm.prescription_id=r.id and pm.kind='DISPENSE'
+            ) d on true
+            where r.tenant_id=? and r.facility_id=? and r.patient_id=?
+            order by r.prescribed_at desc,r.id
+            """,t,f,patientId);
+    }
+
     @Transactional
     public void review(UUID f,UUID id,boolean approve,String note) {
         UUID t=scope(f,"pharmacy.review"),u=actor(t);
