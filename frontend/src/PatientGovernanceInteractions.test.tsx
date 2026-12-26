@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import PatientGovernanceWorkspace from './PatientGovernanceWorkspace';
 
 describe('patient governance interactions', () => {
@@ -9,10 +9,10 @@ describe('patient governance interactions', () => {
   it('submits a refusal as a distinct consent event', async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const calls: {path:string; init?:RequestInit}[] = [];
-    const call = vi.fn(async <T,>(path:string, init?:RequestInit):Promise<T> => {
+    const call = async <T,>(path:string, init?:RequestInit):Promise<T> => {
       calls.push({path,init});
       return (init?.method === 'POST' ? {id:'synthetic-event'} : []) as T;
-    });
+    };
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
