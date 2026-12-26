@@ -27,10 +27,11 @@ class PharmacySupplyWorkflowIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired PlatformTransactionManager manager;
     @Autowired PharmacySupplyService supply;
+    @Autowired PharmacyService pharmacy;
     @MockitoBean MedHubAuthorization authorization;
     @MockitoBean AuditEventService audit;
 
-    private record Fixture(UUID tenant,UUID facility,UUID user,UUID medication) {}
+    private record Fixture(UUID tenant,UUID facility,UUID destinationFacility,UUID user,UUID medication) {}
 
     @AfterEach void clear() {
         TenantContext.clear();
@@ -38,23 +39,29 @@ class PharmacySupplyWorkflowIntegrationTest {
     }
 
     private Fixture fixture() {
-        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),user=UUID.randomUUID(),medication=UUID.randomUUID();
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),destinationFacility=UUID.randomUUID(),user=UUID.randomUUID(),medication=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         new TransactionTemplate(manager).executeWithoutResult(status->{
             db.update("insert into organizations(id,legal_name,display_name,status) values(?,'Synthetic supply organization','Synthetic supply organization','ACTIVE')",tenant);
             db.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,'SUPPLY-IT','Synthetic supply clinic','CLINIC')",facility,tenant);
+            db.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,'SUPPLY-DEST','Synthetic destination clinic','CLINIC')",destinationFacility,tenant);
             db.update("insert into app_users(id,identity_issuer,identity_subject) values(?,'https://medhub.test',?)",user,user.toString());
             db.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,user);
             db.update("""
                 insert into pharmacy_medications(id,tenant_id,facility_id,code,name,strength,unit,created_by)
                 values(?,?,?,'SYN-SUP-01','Synthetic stock item','1 unit','unit',?)
                 """,medication,tenant,facility,user);
+            db.update("""
+                insert into pharmacy_medications(tenant_id,facility_id,code,name,strength,unit,created_by)
+                values(?,?,'SYN-SUP-01','Synthetic stock item','1 unit','unit',?)
+                """,tenant,destinationFacility,user);
         });
         when(authorization.hasPermission(eq(facility),anyString())).thenReturn(true);
+        when(authorization.hasPermission(eq(destinationFacility),anyString())).thenReturn(true);
         Jwt jwt=Jwt.withTokenValue("synthetic-supply-token").header("alg","none")
             .issuer("https://medhub.test").subject(user.toString()).build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
-        return new Fixture(tenant,facility,user,medication);
+        return new Fixture(tenant,facility,destinationFacility,user,medication);
     }
 
     private <T> T inTenant(Fixture f,java.util.function.Supplier<T> query) {
@@ -98,4 +105,28 @@ class PharmacySupplyWorkflowIntegrationTest {
         assertEquals(new BigDecimal("4.000"),inTenant(f,()->db.queryForObject(
             "select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,f.tenant(),lotId)));
     }
+    @Test void interFacilityTransferPostsBothLedgerSidesAndRetriesExactlyOnce() {
+        Fixture f=fixture();
+        UUID sourceLot=pharmacy.lot(f.facility(),f.medication(),"SYN-TRANSFER-LOT",LocalDate.now().plusDays(45));
+        pharmacy.stock(f.facility(),sourceLot,"RECEIPT",new BigDecimal("5"),"Synthetic transfer opening stock","transfer-opening-stock");
+        UUID transfer=supply.transfer(f.facility(),f.destinationFacility(),sourceLot,new BigDecimal("3"),"transfer-key-001");
+        assertEquals(transfer,supply.transfer(f.facility(),f.destinationFacility(),sourceLot,new BigDecimal("3"),"transfer-key-001"));
+        assertThrows(IllegalArgumentException.class,()->supply.transfer(f.facility(),f.destinationFacility(),sourceLot,new BigDecimal("2"),"transfer-key-001"));
+
+        UUID destinationLot=inTenant(f,()->db.queryForObject(
+            "select id from pharmacy_lots where tenant_id=? and facility_id=? and lot_number='SYN-TRANSFER-LOT'",
+            UUID.class,f.tenant(),f.destinationFacility()));
+        assertEquals(new BigDecimal("2.000"),inTenant(f,()->db.queryForObject(
+            "select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and id=?",
+            BigDecimal.class,f.tenant(),f.facility(),sourceLot)));
+        assertEquals(new BigDecimal("3.000"),inTenant(f,()->db.queryForObject(
+            "select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and id=?",
+            BigDecimal.class,f.tenant(),f.destinationFacility(),destinationLot)));
+        assertEquals(Integer.valueOf(1),inTenant(f,()->db.queryForObject(
+            "select count(*) from pharmacy_stock_transfers where tenant_id=? and id=?",Integer.class,f.tenant(),transfer)));
+        assertEquals(Integer.valueOf(2),inTenant(f,()->db.queryForObject(
+            "select count(*) from pharmacy_movements where tenant_id=? and reason like ?",
+            Integer.class,f.tenant(),"Inter-facility transfer "+transfer)));
+    }
+
 }
