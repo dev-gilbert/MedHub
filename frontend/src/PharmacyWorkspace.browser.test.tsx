@@ -46,7 +46,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   const dispenseCall=calls.find(c=>c.path.endsWith('/dispense'));
   expect(dispenseCall).toBeTruthy();
   expect(JSON.parse(String(dispenseCall!.init?.body))).toEqual({lotId:'lot-1',quantity:'1',idempotencyKey:'browser-dispense-1'});
-  const returnForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="quantity"]')&&f.querySelector('input[name="reason"]')&&f.querySelector('input[name="key"]'));
+  const returnForm=Array.from(host.querySelectorAll('article')).find(a=>a.textContent?.includes('Prescription dispensing'))?.querySelector('form')??null;
   expect(returnForm).toBeTruthy();
   returnForm!.querySelector<HTMLInputElement>('input[name="quantity"]')!.value='0.5';
   returnForm!.querySelector<HTMLInputElement>('input[name="reason"]')!.value='Synthetic unused medicine';
@@ -69,7 +69,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
-  const form=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="reason"]'));
+  const form=host.querySelector('article form');
   expect(form).toBeTruthy();
   form!.querySelector<HTMLInputElement>('input[name="reason"]')!.value='Synthetic duplicate order';
   await act(async()=>{form!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
