@@ -82,4 +82,11 @@ class PatientGovernanceServiceTest {
         assertThrows(AccessDeniedException.class,()->service.consentHistory(facility,UUID.randomUUID()));
         verifyNoInteractions(jdbc,audit);
     }
+    @Test void effectiveConsentRequiresReadPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.consent.read")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.effectiveConsent(facility,UUID.randomUUID(),"CARE","CARE_DELIVERY"));
+        verifyNoInteractions(jdbc,audit);
+    }
 }
