@@ -25,7 +25,9 @@ This register separates engineering verification from clinical, privacy, securit
 | Low-stock and expiry alerts | `PharmacySupplyWorkflowIntegrationTest` | Configured reorder threshold, near-expiry and expired-stock alerts |
 | Authorization | Pharmacy authorization and service permission tests | Facility permission checks and tenant-scoped access paths |
 
-CI run evidence is recorded against the exact commit in the project delivery report. Failed runs are not treated as acceptance evidence; only the latest completed green run for the tested commit qualifies.
+**Completed automated CI evidence:** commit `f5468fffb4b925c7fad51192c9f797332db3d5d5`, workflow run [#1663](https://github.com/dev-gilbert/MedHub/actions/runs/52021433929). Both backend and frontend jobs completed successfully, including PostgreSQL-backed tests, frontend lint/type-check/Vitest, Chromium Playwright browser interaction tests, and build/configuration checks.
+
+The later commits on this branch update documentation only; no application code changed after the tested commit. Failed runs before #1663 are not acceptance evidence.
 
 ## 2. Human UAT register
 
