@@ -152,23 +152,41 @@ public class PharmacyService {
     }
     @Transactional
     public UUID dispense(UUID f,UUID id,UUID lot,String key) {
+        return dispense(f,id,lot,key,null);
+    }
+    @Transactional
+    public UUID dispense(UUID f,UUID id,UUID lot,String key,BigDecimal requestedQuantity) {
         UUID t=scope(f,"pharmacy.dispense"),u=actor(t);
-        // Keep lock order consistent with the database ledger trigger: lot, then prescription.
+        // Match the database trigger lock order: lot first, prescription second.
         var l=lockLot(t,f,lot);
         var r=lockPrescription(t,f,id);
-        if("DISPENSED".equals(r.get("status"))) {
-            var e=db.queryForMap("select id,lot_id,idempotency_key from pharmacy_movements where tenant_id=? and facility_id=? and prescription_id=? and kind='DISPENSE'",t,f,id);
-            if(lot.equals(e.get("lot_id")) && required(key).equals(e.get("idempotency_key"))) return (UUID)e.get("id");
-            throw new IllegalArgumentException("Already dispensed");
+        String idempotency=required(key);
+        var existing=db.queryForList("select id,lot_id,prescription_id,quantity,reason from pharmacy_movements where tenant_id=? and facility_id=? and idempotency_key=?",t,f,idempotency);
+        if(!existing.isEmpty()) {
+            var movement=existing.get(0);
+            if(lot.equals(movement.get("lot_id")) && id.equals(movement.get("prescription_id"))
+                && (requestedQuantity==null || requestedQuantity.compareTo((BigDecimal)movement.get("quantity"))==0)
+                && "Prescription dispensing".equals(movement.get("reason"))) return (UUID)movement.get("id");
+            throw new IllegalArgumentException("Dispense idempotency key conflict");
         }
-        if(!"APPROVED".equals(r.get("status"))) throw new IllegalArgumentException("Approved prescription required");
+        String state=(String)r.get("status");
+        if(!Set.of("APPROVED","PARTIALLY_DISPENSED").contains(state))
+            throw new IllegalArgumentException("Approved prescription with an outstanding quantity required");
         if(!r.get("medication_id").equals(l.get("medication_id")) || Boolean.TRUE.equals(l.get("expired")))
             throw new IllegalArgumentException("Matching unexpired lot required");
-        BigDecimal q=(BigDecimal)r.get("quantity");
+        BigDecimal prescribed=(BigDecimal)r.get("quantity");
+        BigDecimal already=(BigDecimal)r.get("dispensed_quantity");
+        BigDecimal remaining=prescribed.subtract(already);
+        BigDecimal q=requestedQuantity==null?remaining:positive(requestedQuantity);
+        if(q.compareTo(remaining)>0) throw new IllegalArgumentException("Dispense exceeds outstanding prescription quantity");
         if(balance(t,f,lot).compareTo(q)<0) throw new IllegalArgumentException("Insufficient stock");
-        UUID mid=movement(t,f,lot,"DISPENSE",q,id,"Prescription dispensing",key,u);
-        db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and facility_id=? and id=?",t,f,id);
-        event(f,id,"dispensed"); return mid;
+        UUID movement=movement(t,f,lot,"DISPENSE",q,id,"Prescription dispensing",idempotency,u);
+        BigDecimal totalDispensed=already.add(q);
+        String nextStatus=totalDispensed.compareTo(prescribed)>=0?"DISPENSED":"PARTIALLY_DISPENSED";
+        db.update("update pharmacy_prescriptions set status=?,dispensed_quantity=?,dispensed_at=now(),dispensed_by=? where tenant_id=? and facility_id=? and id=?",
+            nextStatus,totalDispensed,u,t,f,id);
+        event(f,id,nextStatus.equals("DISPENSED")?"dispensed":"partially_dispensed");
+        return movement;
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> inventory(UUID f) {
