@@ -97,7 +97,8 @@ BEGIN
   IF OLD.status='PENDING' AND NEW.status IN ('APPROVED','REJECTED') THEN
     IF NEW.decided_by<>prescriber OR NEW.decided_by=NEW.requested_by OR NEW.decided_at IS NULL
        OR NEW.decision_note IS NULL OR length(trim(NEW.decision_note))=0
-       OR NEW.dispensed_by IS NOT NULL OR NEW.dispensed_at IS NOT NULL THEN
+       OR NEW.dispensed_by IS NOT NULL OR NEW.dispensed_at IS NOT NULL
+       OR (NEW.status='APPROVED' AND dispensed<>0) THEN
       RAISE EXCEPTION 'Only the original prescriber may approve or reject a substitution' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
@@ -141,7 +142,7 @@ DECLARE
   prescription_dispensed_quantity numeric(12,3);
   prescription_status text;
   delta numeric(12,3);
-  substitution_allowed boolean;
+  approved_substitute uuid;
   prescription_found boolean;
 BEGIN
   SELECT medication_id,expiry_date,on_hand_quantity,unit_cost,cost_currency
@@ -171,14 +172,14 @@ BEGIN
     WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id
     FOR UPDATE;
     prescription_found:=FOUND;
-    SELECT EXISTS(
-      SELECT 1 FROM public.pharmacy_substitution_requests s
-      WHERE s.tenant_id=NEW.tenant_id AND s.facility_id=NEW.facility_id
-        AND s.prescription_id=NEW.prescription_id
-        AND s.substitute_medication_id=lot_medication AND s.status IN ('APPROVED','DISPENSED')
-    ) INTO substitution_allowed;
+    SELECT substitute_medication_id INTO approved_substitute
+    FROM public.pharmacy_substitution_requests
+    WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id
+      AND prescription_id=NEW.prescription_id AND status IN ('APPROVED','DISPENSED')
+    ORDER BY requested_at DESC LIMIT 1;
     IF NOT prescription_found OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
-       OR (prescription_medication<>lot_medication AND NOT substitution_allowed)
+       OR (approved_substitute IS NOT NULL AND approved_substitute<>lot_medication)
+       OR (approved_substitute IS NULL AND prescription_medication<>lot_medication)
        OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity THEN
       RAISE EXCEPTION 'Dispense must match an approved prescription or prescriber-approved substitution and outstanding quantity' USING ERRCODE='23514';
     END IF;
