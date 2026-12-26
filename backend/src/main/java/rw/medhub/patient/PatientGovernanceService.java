@@ -156,6 +156,7 @@ public class PatientGovernanceService {
         } else if(authorityId!=null) {
             throw new IllegalArgumentException("Representative authority is only valid for proxy consent capture");
         }
+        lockConsent(tenant,facilityId,patientId,input.consentType(),input.purposeCode());
         UUID id=jdbc.queryForObject("""
             insert into patient_consent_events(
               tenant_id,facility_id,patient_id,consent_type,purpose_code,status,scope,policy_version,
@@ -211,6 +212,32 @@ public class PatientGovernanceService {
         else if("GRANTED".equals(state) && !Boolean.TRUE.equals(row.get("authority_valid"))) state="AUTHORITY_INVALID";
         row.put("state",state);
         return row;
+    }
+
+    /** For optional processing whose approved legal basis is consent. The caller must
+     * perform the protected database operation in the same transaction, after this check.
+     * Never use this as a substitute for clinical access or other legal-basis decisions. */
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void requireProcessingConsent(UUID facilityId, UUID patientId, String consentType,
+                                         String purposeCode, String policyVersion, String requiredScopeJson) {
+        if(!StringUtils.hasText(policyVersion) || !StringUtils.hasText(requiredScopeJson))
+            throw new IllegalArgumentException("Policy version and explicit scope are required");
+        UUID tenant=tenant();
+        lockConsent(tenant,facilityId,patientId,consentType,purposeCode);
+        Map<String,Object> decision=effectiveConsent(facilityId,patientId,consentType,purposeCode);
+        if(!"GRANTED".equals(decision.get("state")) || !policyVersion.equals(decision.get("policy_version")))
+            throw new AccessDeniedException("No current consent for this processing purpose");
+        Boolean matches=jdbc.queryForObject("""
+            select scope @> cast(? as jsonb) and cast(? as jsonb) <> '{}'::jsonb
+              from patient_consent_events where tenant_id=? and facility_id=? and patient_id=? and id=?
+            """,Boolean.class,requiredScopeJson,requiredScopeJson,tenant,facilityId,patientId,decision.get("id"));
+        if(!Boolean.TRUE.equals(matches)) throw new AccessDeniedException("Consent scope does not cover processing");
+    }
+
+    private void lockConsent(UUID tenant, UUID facility, UUID patient, String type, String purpose) {
+        // Transaction-scoped lock shared by consent capture and consent-dependent processing.
+        String key=tenant+":"+facility+":"+patient+":"+type.length()+":"+type+":"+purpose;
+        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->{},key);
     }
 
     @Transactional(readOnly=true)
