@@ -50,16 +50,23 @@ class ConsentStateIntegrationTest {
                 values(?,?,?,?,?,'LEGAL_GUARDIAN',ARRAY['CONSENT_DECISION'],'DOCUMENT_REVIEW',?)
                 """,authority,tenant,facility,patient,relationship,actor);
             jdbc.update("""
-                insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,policy_version,captured_by,capture_method,representative_authority_id)
-                values(?,?,?,'TEST','PROXY','GRANTED','v1',?,'AUTHORIZED_PROXY',?)
+                insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,policy_version,captured_by,capture_method,representative_authority_id,scope)
+                values(?,?,?,'TEST','PROXY','GRANTED','v1',?,'AUTHORIZED_PROXY',?,'{"channel":"research"}'::jsonb)
                 """,tenant,facility,patient,actor,authority);
         });
         assertEquals("GRANTED",governance.effectiveConsent(facility,patient,"TEST","PROXY").get("state"));
+        tx.executeWithoutResult(s->governance.requireProcessingConsent(facility,patient,"TEST","PROXY","v1","{\"channel\":\"research\"}"));
+        assertThrows(AccessDeniedException.class,()->tx.executeWithoutResult(s->
+            governance.requireProcessingConsent(facility,patient,"TEST","PROXY","v2","{\"channel\":\"research\"}")));
+        assertThrows(AccessDeniedException.class,()->tx.executeWithoutResult(s->
+            governance.requireProcessingConsent(facility,patient,"TEST","PROXY","v1","{\"channel\":\"other\"}")));
         tx.executeWithoutResult(s->jdbc.update("""
             update patient_representative_authorities set revoked_by=?,revoked_at=now(),revocation_reason='Synthetic revocation'
             where tenant_id=? and id=?
             """,actor,tenant,authority));
         assertEquals("AUTHORITY_INVALID",governance.effectiveConsent(facility,patient,"TEST","PROXY").get("state"));
+        assertThrows(AccessDeniedException.class,()->tx.executeWithoutResult(t->
+            governance.requireProcessingConsent(facility,patient,"TEST","PROXY","v1","{\"channel\":\"research\"}")));
     }
 
     @Test void effectiveStateIsPurposeScopedAndFailsClosedOnExpiryAndConflicts() {
