@@ -148,6 +148,7 @@ public class PharmacySupplyService {
     public UUID receive(UUID facility, UUID orderId, String receiptNumber, String idempotencyKey, List<ReceiptLine> lines) {
         UUID tenant=scope(facility,"pharmacy.receive"), user=actor(tenant);
         if(lines==null || lines.isEmpty() || lines.size()>200) throw new IllegalArgumentException("One to 200 receipt lines are required");
+        Set<UUID> receiptLineIds=new HashSet<>();
         Map<String,Object> order=db.queryForMap("""
             select status from pharmacy_purchase_orders
             where tenant_id=? and facility_id=? and id=? for update
@@ -156,12 +157,12 @@ public class PharmacySupplyService {
             throw new IllegalArgumentException("Approved, not-yet-complete purchase order required");
         List<String> canonical=new ArrayList<>();
         for(ReceiptLine line:lines) {
-            if(line==null || line.purchaseOrderLineId()==null || line.expiryDate()==null || line.expiryDate().isBefore(LocalDate.of(1900,1,1)))
+            if(line==null || line.purchaseOrderLineId()==null || !receiptLineIds.add(line.purchaseOrderLineId()) || line.expiryDate()==null || line.expiryDate().isBefore(LocalDate.now()))
                 throw new IllegalArgumentException("Invalid receipt line");
             canonical.add(line.purchaseOrderLineId()+":"+required(line.lotNumber())+":"+line.expiryDate()+":"+positive(line.quantity()).stripTrailingZeros().toPlainString());
         }
         Collections.sort(canonical);
-        String hash=fingerprint(String.join("|",canonical));
+        String hash=fingerprint(orderId+":"+required(receiptNumber)+":"+String.join("|",canonical));
         String key=required(idempotencyKey);
         List<Map<String,Object>> prior=db.queryForList("""
             select id,payload_fingerprint from pharmacy_goods_receipts
@@ -295,16 +296,16 @@ public class PharmacySupplyService {
             .map(x->x.lotId()+":"+nonNegative(x.countedQuantity()).stripTrailingZeros().toPlainString()).reduce((a,b)->a+"|"+b).orElse("");
         String hash=fingerprint(canonical), idempotency=required(key);
         List<Map<String,Object>> prior=db.queryForList("""
-            select id,reference from pharmacy_stocktakes where tenant_id=? and facility_id=? and idempotency_key=?
+            select id,reference,payload_fingerprint from pharmacy_stocktakes where tenant_id=? and facility_id=? and idempotency_key=?
             """,tenant,facility,idempotency);
         if(!prior.isEmpty()) {
-            if(!reference.equals(prior.get(0).get("reference"))) throw new IllegalArgumentException("Stocktake idempotency key conflict");
+            if(!reference.equals(prior.get(0).get("reference")) || !hash.equals(prior.get(0).get("payload_fingerprint"))) throw new IllegalArgumentException("Stocktake idempotency key conflict");
             return (UUID)prior.get(0).get("id");
         }
         UUID id=db.queryForObject("""
-            insert into pharmacy_stocktakes(tenant_id,facility_id,reference,idempotency_key,created_by)
-            values(?,?,?,?,?) returning id
-            """,UUID.class,tenant,facility,required(reference),idempotency,user);
+            insert into pharmacy_stocktakes(tenant_id,facility_id,reference,idempotency_key,payload_fingerprint,created_by)
+            values(?,?,?,?,?,?) returning id
+            """,UUID.class,tenant,facility,required(reference),idempotency,hash,user);
         for(StocktakeLine line:lines) {
             Map<String,Object> lot=db.queryForMap("""
                 select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update
