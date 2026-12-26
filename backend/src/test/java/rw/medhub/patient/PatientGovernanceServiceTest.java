@@ -111,4 +111,12 @@ class PatientGovernanceServiceTest {
         assertEquals("AMBIGUOUS",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
         assertEquals("WITHDRAWN",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
     }
+    @Test void reverificationRequiresDedicatedPermissionBeforeDatabaseAccess(){
+        UUID facility=UUID.randomUUID();
+        TenantContext.setTenantId(UUID.randomUUID());
+        when(authorization.hasPermission(facility,"patient.representative.manage")).thenReturn(false);
+        assertThrows(AccessDeniedException.class,()->service.reverifyAuthority(facility,UUID.randomUUID(),
+            UUID.randomUUID(),"review evidence",null));
+        verifyNoInteractions(jdbc,audit);
+    }
 }
