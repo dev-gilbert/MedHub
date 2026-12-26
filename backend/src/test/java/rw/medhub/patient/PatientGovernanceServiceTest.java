@@ -6,6 +6,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.UUID;
 
 import rw.medhub.platform.audit.AuditEventService;
@@ -88,5 +91,24 @@ class PatientGovernanceServiceTest {
         when(authorization.hasPermission(facility,"patient.consent.read")).thenReturn(false);
         assertThrows(AccessDeniedException.class,()->service.effectiveConsent(facility,UUID.randomUUID(),"CARE","CARE_DELIVERY"));
         verifyNoInteractions(jdbc,audit);
+    }
+    @Test void effectiveConsentFailsClosedForMissingExpiredAndConflictingDecisions(){
+        UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), patient=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        when(authorization.hasPermission(facility,"patient.consent.read")).thenReturn(true);
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.eq(Integer.class),
+            org.mockito.ArgumentMatchers.eq(tenant),org.mockito.ArgumentMatchers.eq(facility),
+            org.mockito.ArgumentMatchers.eq(patient))).thenReturn(1);
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.eq(tenant),
+            org.mockito.ArgumentMatchers.eq(facility),org.mockito.ArgumentMatchers.eq(patient),
+            org.mockito.ArgumentMatchers.eq("CARE"),org.mockito.ArgumentMatchers.eq("DELIVERY")))
+            .thenReturn(List.of())
+            .thenReturn(List.of(new HashMap<String,Object>(Map.of("status","GRANTED","expired",true,"same_time_count",1L))))
+            .thenReturn(List.of(new HashMap<String,Object>(Map.of("status","GRANTED","expired",false,"same_time_count",2L))))
+            .thenReturn(List.of(new HashMap<String,Object>(Map.of("status","WITHDRAWN","expired",false,"same_time_count",1L))));
+        assertEquals("NO_DECISION",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
+        assertEquals("EXPIRED",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
+        assertEquals("AMBIGUOUS",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
+        assertEquals("WITHDRAWN",service.effectiveConsent(facility,patient,"CARE","DELIVERY").get("state"));
     }
 }
