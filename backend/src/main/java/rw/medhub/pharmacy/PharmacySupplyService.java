@@ -61,6 +61,11 @@ public class PharmacySupplyService {
         return value;
     }
 
+    private LocalDate localDate(Object value) {
+        if(value instanceof LocalDate date) return date;
+        if(value instanceof java.sql.Date date) return date.toLocalDate();
+        throw new IllegalArgumentException("Invalid database date value");
+    }
     private String fingerprint(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
@@ -201,7 +206,7 @@ public class PharmacySupplyService {
                     """,UUID.class,tenant,facility,medication,lotNumber,line.expiryDate());
             } else {
                 lot=(UUID)lots.get(0).get("id");
-                if(!line.expiryDate().equals(lots.get(0).get("expiry_date")))
+                if(!line.expiryDate().equals(localDate(lots.get(0).get("expiry_date"))))
                     throw new IllegalArgumentException("Existing lot expiry does not match supplier receipt");
             }
             UUID movement=db.queryForObject("""
@@ -256,7 +261,7 @@ public class PharmacySupplyService {
             where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
             """,tenant,sourceFacility,sourceLot);
         if(((BigDecimal)source.get("on_hand_quantity")).compareTo(amount)<0) throw new IllegalArgumentException("Insufficient stock for transfer");
-        if(((LocalDate)source.get("expiry_date")).isBefore(LocalDate.now())) throw new IllegalArgumentException("Expired stock cannot be transferred");
+        if(localDate(source.get("expiry_date")).isBefore(LocalDate.now())) throw new IllegalArgumentException("Expired stock cannot be transferred");
         UUID destinationMedication=db.queryForObject("""
             select id from pharmacy_medications where tenant_id=? and facility_id=? and code=? and strength=? and unit=? and active
             """,UUID.class,tenant,destinationFacility,source.get("code"),source.get("strength"),source.get("unit"));
@@ -268,10 +273,10 @@ public class PharmacySupplyService {
             destinationLot=db.queryForObject("""
                 insert into pharmacy_lots(tenant_id,facility_id,medication_id,lot_number,expiry_date)
                 values(?,?,?,?,?) returning id
-                """,UUID.class,tenant,destinationFacility,destinationMedication,source.get("lot_number"),source.get("expiry_date"));
+                """,UUID.class,tenant,destinationFacility,destinationMedication,source.get("lot_number"),localDate(source.get("expiry_date")));
         } else {
             destinationLot=(UUID)destLots.get(0).get("id");
-            if(!source.get("expiry_date").equals(destLots.get(0).get("expiry_date")))
+            if(!localDate(source.get("expiry_date")).equals(localDate(destLots.get(0).get("expiry_date"))))
                 throw new IllegalArgumentException("Destination lot expiry mismatch");
         }
         UUID transfer=UUID.randomUUID();
