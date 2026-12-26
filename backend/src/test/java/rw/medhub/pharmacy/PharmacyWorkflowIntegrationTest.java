@@ -95,6 +95,10 @@ class PharmacyWorkflowIntegrationTest {
    new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1"));
   assertEquals(administered,pharmacy.recordAdministration(x.facility(),firstMovement,
    new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1")));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update(
+   "update pharmacy_administration_events set administered_quantity=1 where tenant_id=? and id=?",x.tenant(),administered)));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update(
+   "delete from pharmacy_administration_events where tenant_id=? and id=?",x.tenant(),administered)));
   assertEquals("PARTIALLY_DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
   assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
   UUID secondMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-2",new BigDecimal("2"));
