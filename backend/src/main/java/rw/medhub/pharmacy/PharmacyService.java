@@ -26,6 +26,12 @@ public class PharmacyService {
         if(t==null || !auth.hasPermission(f,permission)) throw new AccessDeniedException("Permission denied");
         return t;
     }
+    private UUID scopeAny(UUID f,String... permissions) {
+        UUID t=TenantContext.getTenantId();
+        if(t==null || Arrays.stream(permissions).noneMatch(p->auth.hasPermission(f,p)))
+            throw new AccessDeniedException("Permission denied");
+        return t;
+    }
     private UUID actor(UUID t) {
         var a=SecurityContextHolder.getContext().getAuthentication();
         if(!(a instanceof JwtAuthenticationToken jwt) || jwt.getToken().getIssuer()==null)
@@ -119,6 +125,18 @@ public class PharmacyService {
             approve?"APPROVED":"REJECTED",u,required(note),t,f,id);
         event(f,id,approve?"review.approved":"review.rejected");
     }
+    @Transactional
+    public void cancelPrescription(UUID f,UUID id,String reason) {
+        UUID t=scopeAny(f,"pharmacy.prescribe","pharmacy.review"),u=actor(t);
+        var r=lockPrescription(t,f,id);
+        if(!Set.of("PENDING","APPROVED").contains(r.get("status")))
+            throw new IllegalArgumentException("Only unfilled pending or approved prescriptions can be cancelled");
+        db.update("""
+            update pharmacy_prescriptions set status='CANCELLED',cancelled_by=?,cancelled_at=now(),cancellation_reason=?
+            where tenant_id=? and facility_id=? and id=?
+            """,u,required(reason),t,f,id);
+        event(f,id,"prescription.cancelled");
+    }
     private Map<String,Object> lockLot(UUID t,UUID f,UUID lot) {
         return db.queryForMap("select medication_id,expiry_date,expiry_date<current_date as expired from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update",t,f,lot);
     }
@@ -187,6 +205,46 @@ public class PharmacyService {
             nextStatus,totalDispensed,u,t,f,id);
         event(f,id,nextStatus.equals("DISPENSED")?"dispensed":"partially_dispensed");
         return movement;
+    }
+    @Transactional
+    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,String key) {
+        UUID t=scope(f,"pharmacy.return"),u=actor(t);
+        String idempotency=required(key),returnReason=required(reason);
+        BigDecimal amount=positive(quantity);
+        var existing=db.queryForList("""
+            select id,original_movement_id,quantity,reason from pharmacy_dispense_returns
+            where tenant_id=? and facility_id=? and idempotency_key=?
+            """,t,f,idempotency);
+        if(!existing.isEmpty()) {
+            var prior=existing.get(0);
+            if(originalMovement.equals(prior.get("original_movement_id"))
+               && amount.compareTo((BigDecimal)prior.get("quantity"))==0
+               && returnReason.equals(prior.get("reason"))) return (UUID)prior.get("id");
+            throw new IllegalArgumentException("Dispense return idempotency key conflict");
+        }
+        Map<String,Object> original=db.queryForMap("""
+            select lot_id,kind,quantity from pharmacy_movements
+            where tenant_id=? and facility_id=? and id=?
+            """,t,f,originalMovement);
+        if(!"DISPENSE".equals(original.get("kind"))) throw new IllegalArgumentException("Original dispense movement required");
+        UUID lot=(UUID)original.get("lot_id");
+        lockLot(t,f,lot);
+        db.queryForMap("select id from pharmacy_movements where tenant_id=? and facility_id=? and id=? for update",t,f,originalMovement);
+        BigDecimal alreadyReturned=db.queryForObject("""
+            select coalesce(sum(quantity),0) from pharmacy_dispense_returns
+            where tenant_id=? and facility_id=? and original_movement_id=?
+            """,BigDecimal.class,t,f,originalMovement);
+        BigDecimal originalQuantity=(BigDecimal)original.get("quantity");
+        if(alreadyReturned.add(amount).compareTo(originalQuantity)>0)
+            throw new IllegalArgumentException("Return exceeds the unreturned dispensed quantity");
+        UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,null,
+            "Return of dispense "+originalMovement+": "+returnReason,"DISPENSE-RETURN-"+idempotency,u);
+        UUID returned=db.queryForObject("""
+            insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,quantity,reason,idempotency_key,returned_by)
+            values(?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,originalMovement,stockMovement,amount,returnReason,idempotency,u);
+        event(f,returned,"dispense.returned");
+        return returned;
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> inventory(UUID f) {
