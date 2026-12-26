@@ -1,0 +1,155 @@
+package rw.medhub.laboratory;
+
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import rw.medhub.platform.audit.AuditEventService;
+import rw.medhub.platform.security.MedHubAuthorization;
+import rw.medhub.platform.tenant.TenantContext;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest
+class LaboratoryWorkflowIntegrationTest {
+    @Autowired JdbcTemplate db;
+    @Autowired PlatformTransactionManager manager;
+    @Autowired LaboratoryService laboratory;
+    @MockitoBean MedHubAuthorization authorization;
+    @MockitoBean AuditEventService audit;
+
+    private record Fixture(UUID tenant,UUID facility,UUID prescriber,UUID verifier,UUID patient,UUID order) {}
+
+    @AfterEach void clear() {
+        TenantContext.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticate(UUID user) {
+        Jwt jwt=Jwt.withTokenValue("synthetic-lab-token").header("alg","none")
+            .issuer("https://medhub.test").subject(user.toString()).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
+    private Fixture fixture() {
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),prescriber=UUID.randomUUID(),
+            verifier=UUID.randomUUID(),patient=UUID.randomUUID(),encounter=UUID.randomUUID(),
+            service=UUID.randomUUID(),version=UUID.randomUUID(),order=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        new TransactionTemplate(manager).executeWithoutResult(status->{
+            db.update("insert into organizations(id,legal_name,display_name,status) values(?,'Synthetic lab organization','Synthetic lab organization','ACTIVE')",tenant);
+            db.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,'LAB-IT','Synthetic laboratory clinic','CLINIC')",facility,tenant);
+            db.update("insert into app_users(id,identity_issuer,identity_subject) values(?,'https://medhub.test',?)",prescriber,prescriber.toString());
+            db.update("insert into app_users(id,identity_issuer,identity_subject) values(?,'https://medhub.test',?)",verifier,verifier.toString());
+            db.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE'),(?,?,'ACTIVE')",tenant,prescriber,tenant,verifier);
+            db.update("""
+                insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,created_by)
+                values(?,?,?,'SYNTHETIC-LAB','Synthetic','Patient',?)
+                """,patient,tenant,facility,prescriber);
+            db.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by) values(?,?,?,?)",tenant,facility,patient,prescriber);
+            db.update("""
+                insert into encounters(id,tenant_id,facility_id,patient_id,encounter_number,encounter_type,status,created_by)
+                values(?,?,?,?,'SYNTHETIC-LAB-ENC','OUTPATIENT','IN_PROGRESS',?)
+                """,encounter,tenant,facility,patient,prescriber);
+            db.update("""
+                insert into service_catalog(id,tenant_id,facility_id,service_code,display_name,category)
+                values(?,?,?,'SYN-LAB-01','Synthetic laboratory test','LABORATORY')
+                """,service,tenant,facility);
+            db.update("""
+                insert into service_catalog_versions(id,tenant_id,facility_id,service_id,version_number,service_code,
+                  display_name,category,default_price,currency,billing_policy,requires_order,change_reason,created_by)
+                values(?,?,?, ?,1,'SYN-LAB-01','Synthetic laboratory test','LABORATORY',0,'RWF','PREPAID',true,'Synthetic test fixture',?)
+                """,version,tenant,facility,service,prescriber);
+            db.update("""
+                insert into clinical_orders(id,tenant_id,facility_id,encounter_id,patient_id,service_id,
+                  service_version_id,order_number,status,ordered_by)
+                values(?,?,?,?,?,?,?,'SYN-LAB-ORDER','IN_PROGRESS',?)
+                """,order,tenant,facility,encounter,patient,service,version,prescriber);
+        });
+        when(authorization.hasPermission(eq(facility),anyString())).thenReturn(true);
+        return new Fixture(tenant,facility,prescriber,verifier,patient,order);
+    }
+
+    @Test void specimenResultAndAmendmentLifecyclePreservesVerifiedHistory() {
+        Fixture f=fixture();
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-001");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(f.facility(),caseId,"Synthetic result: within reference interval");
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+            ()->laboratory.verify(f.facility(),caseId));
+        authenticate(f.verifier());
+        UUID original=laboratory.verify(f.facility(),caseId);
+        assertNotNull(original);
+
+        authenticate(f.prescriber());
+        laboratory.amendmentDraft(f.facility(),caseId,"Synthetic corrected result","Correction after instrument quality review");
+        authenticate(f.verifier());
+        UUID amendment=laboratory.verifyAmendment(f.facility(),caseId);
+        assertNotNull(amendment);
+
+        var results=laboratory.results(f.facility(),caseId);
+        assertEquals(2,results.size());
+        assertNull(results.get(0).get("amends_id"));
+        assertEquals(original,results.get(1).get("amends_id"));
+        assertEquals("FINAL",db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId));
+        assertEquals(0,db.queryForObject("select count(*) from lab_drafts where tenant_id=? and case_id=?",Integer.class,f.tenant(),caseId));
+    }
+
+    @Test void concurrentCollectionSerializesAndOnlyOneRequestWins() throws Exception {
+        Fixture f=fixture();
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        ExecutorService pool=Executors.newFixedThreadPool(2);
+        CountDownLatch start=new CountDownLatch(1);
+        try {
+            Callable<Boolean> collect=()->{
+                TenantContext.setTenantId(f.tenant());
+                try {
+                    start.await();
+                    laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-RACE");
+                    return true;
+                } catch(IllegalArgumentException expected) {
+                    return false;
+                } finally {
+                    TenantContext.clear();
+                    SecurityContextHolder.clearContext();
+                }
+            };
+            Future<Boolean> first=pool.submit(collect),second=pool.submit(collect);
+            start.countDown();
+            assertNotEquals(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS));
+            assertEquals("COLLECTED",db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId));
+            assertEquals(1,db.queryForObject("select count(*) from lab_cases where tenant_id=? and id=? and status='COLLECTED'",Integer.class,f.tenant(),caseId));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test void specimenIdentityAndVerifiedResultsCannotBeRewritten() {
+        Fixture f=fixture();
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-IMMUTABLE");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(f.facility(),caseId,"Synthetic original");
+        authenticate(f.verifier());
+        UUID result=laboratory.verify(f.facility(),caseId);
+        assertThrows(org.springframework.dao.DataAccessException.class,()->new TransactionTemplate(manager).execute(status->
+            db.update("update lab_results set result_text='tampered' where tenant_id=? and id=?",f.tenant(),result)));
+        assertThrows(org.springframework.dao.DataAccessException.class,()->new TransactionTemplate(manager).execute(status->
+            db.update("update lab_cases set status='REQUESTED' where tenant_id=? and id=?",f.tenant(),caseId)));
+    }
+}
