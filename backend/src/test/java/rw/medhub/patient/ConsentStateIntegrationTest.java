@@ -27,13 +27,14 @@ class ConsentStateIntegrationTest {
     @AfterEach void clear() { TenantContext.clear(); }
 
     @Test void effectiveStateIsPurposeScopedAndFailsClosedOnExpiryAndConflicts() {
-        UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), actor=UUID.randomUUID(), patient=UUID.randomUUID();
+        UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), otherFacility=UUID.randomUUID(), actor=UUID.randomUUID(), patient=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         when(authorization.hasPermission(any(),anyString())).thenReturn(true);
         TransactionTemplate tx=new TransactionTemplate(transactions);
         tx.executeWithoutResult(s->{
             jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",tenant,"Consent test","Consent test");
             jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Consent test','CLINIC')",facility,tenant,"CT-"+tenant.toString().substring(0,8));
+            jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Other consent facility','CLINIC')",otherFacility,tenant,"OT-"+tenant.toString().substring(0,8));
             jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://consent.test',?,'ACTIVE')",actor,actor.toString());
             jdbc.update("""
                 insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,created_by,country_code,preferred_language)
@@ -56,6 +57,7 @@ class ConsentStateIntegrationTest {
         assertEquals("WITHDRAWN",governance.effectiveConsent(facility,patient,"TEST","WITHDRAWN").get("state"));
         assertEquals("AMBIGUOUS",governance.effectiveConsent(facility,patient,"TEST","CONFLICT").get("state"));
         assertEquals("NO_DECISION",governance.effectiveConsent(facility,patient,"OTHER","WITHDRAWN").get("state"));
+        assertThrows(org.springframework.dao.EmptyResultDataAccessException.class,()->governance.effectiveConsent(otherFacility,patient,"TEST","WITHDRAWN"));
         when(authorization.hasPermission(facility,"patient.consent.read")).thenReturn(false);
         assertThrows(AccessDeniedException.class,()->governance.effectiveConsent(facility,patient,"TEST","EXPIRED"));
     }
