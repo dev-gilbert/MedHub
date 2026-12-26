@@ -51,7 +51,7 @@ jobs:
         working-directory: backend
         run: mvn --batch-mode verify
       - name: Build backend container image
-        run: docker build --file backend/Dockerfile --tag medhub-api:ci .
+        run: docker build --target ci --file backend/Dockerfile --tag medhub-api:ci .
 
   frontend:
     name: Frontend checks
