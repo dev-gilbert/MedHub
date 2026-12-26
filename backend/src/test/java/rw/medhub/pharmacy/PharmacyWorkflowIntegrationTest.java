@@ -3,6 +3,7 @@ package rw.medhub.pharmacy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.Map;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -69,7 +70,17 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
   UUID rx=prescribe(x,med,new BigDecimal("4"),"Synthetic test dose");
+  Map<String,Object> signed=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+   "select dose_instruction,route_code,frequency_instruction,duration_instruction,signed_by,signed_at from pharmacy_prescriptions where tenant_id=? and id=?",
+   x.tenant(),rx));
+  assertEquals("1 tablet",signed.get("dose_instruction"));
+  assertEquals("ORAL",signed.get("route_code"));
+  assertEquals("once daily",signed.get("frequency_instruction"));
+  assertEquals("5 days",signed.get("duration_instruction"));
+  assertEquals(x.prescriber(),signed.get("signed_by"));
+  assertNotNull(signed.get("signed_at"));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx)));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set route_code='INTRAVENOUS' where tenant_id=? and id=?",x.tenant(),rx)));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx)));
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
