@@ -14,16 +14,17 @@ describe('PharmacyWorkspace browser interactions',()=>{
  let root:ReturnType<typeof createRoot>,host:HTMLDivElement;
  afterEach(async()=>{if(root)await act(async()=>root.unmount());host?.remove();});
  it('submits independent review and dispensing actions from the worklist',async()=>{
-  let currentRx={...prescription};const calls:Array<{path:string;init?:RequestInit}>=[];
+  let currentRx={...prescription};let ledgerRows:Array<{id:string;kind:string;quantity:string;lot_id:string;reason:string}>=[];const calls:Array<{path:string;init?:RequestInit}>=[];
   const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
    calls.push({path,init});
    if(path.endsWith('/catalog')&&init?.method!=='POST')return [] as T;
    if(path.endsWith('/inventory'))return [lot] as T;
-   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/ledger'))return ledgerRows as T;
    if(path.endsWith('/prescriptions')&&init?.method==='POST')return {id:'new-rx'} as T;
    if(path.endsWith('/prescriptions'))return [currentRx] as T;
    if(path.endsWith('/review')){currentRx={...currentRx,status:JSON.parse(String(init?.body)).approve?'APPROVED':'REJECTED'};return undefined as T;}
-   if(path.endsWith('/dispense'))return {movementId:'movement-1'} as T;
+   if(path.endsWith('/dispense')){currentRx={...currentRx,status:'PARTIALLY_DISPENSED',dispensed_quantity:'1'};ledgerRows=[{id:'movement-1',kind:'DISPENSE',quantity:'1',lot_id:'lot-1',reason:'Prescription dispensing'}];return {movementId:'movement-1'} as T;}
+   if(path.endsWith('/returns'))return {id:'return-1'} as T;
    return [] as T;
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
@@ -45,6 +46,37 @@ describe('PharmacyWorkspace browser interactions',()=>{
   const dispenseCall=calls.find(c=>c.path.endsWith('/dispense'));
   expect(dispenseCall).toBeTruthy();
   expect(JSON.parse(String(dispenseCall!.init?.body))).toEqual({lotId:'lot-1',quantity:'1',idempotencyKey:'browser-dispense-1'});
+  const returnForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="quantity"]')&&f.querySelector('input[name="reason"]')&&f.querySelector('input[name="key"]'));
+  expect(returnForm).toBeTruthy();
+  returnForm!.querySelector<HTMLInputElement>('input[name="quantity"]')!.value='0.5';
+  returnForm!.querySelector<HTMLInputElement>('input[name="reason"]')!.value='Synthetic unused medicine';
+  returnForm!.querySelector<HTMLInputElement>('input[name="key"]')!.value='browser-return-1';
+  await act(async()=>{returnForm!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  const returnCall=calls.find(c=>c.path.endsWith('/returns'));
+  expect(returnCall).toBeTruthy();
+  expect(JSON.parse(String(returnCall!.init?.body))).toEqual({quantity:'0.5',reason:'Synthetic unused medicine',idempotencyKey:'browser-return-1'});
+ });
+ it('cancels an unfilled prescription with a reason',async()=>{
+  let current={...prescription};const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog'))return [] as T;
+   if(path.endsWith('/inventory'))return [lot] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/prescriptions')&&init?.method!=='POST')return [current] as T;
+   if(path.endsWith('/cancel')){current={...current,status:'CANCELLED'};return undefined as T;}
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const form=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="reason"]'));
+  expect(form).toBeTruthy();
+  form!.querySelector<HTMLInputElement>('input[name="reason"]')!.value='Synthetic duplicate order';
+  await act(async()=>{form!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  const cancelCall=calls.find(c=>c.path.endsWith('/cancel'));
+  expect(cancelCall).toBeTruthy();
+  expect(JSON.parse(String(cancelCall!.init?.body))).toEqual({reason:'Synthetic duplicate order'});
+  expect(host.textContent).toContain('CANCELLED');
  });
  it('surfaces server failures without showing a success message',async()=>{
   const call=(async <T,>(path:string):Promise<T>=>{
