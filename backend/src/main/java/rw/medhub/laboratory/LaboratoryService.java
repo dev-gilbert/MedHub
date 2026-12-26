@@ -1,6 +1,7 @@
 package rw.medhub.laboratory;
 
 import java.util.*;
+import java.time.LocalDate;
 import rw.medhub.platform.audit.AuditEventService;
 import rw.medhub.platform.security.MedHubAuthorization;
 import rw.medhub.platform.tenant.TenantContext;
@@ -70,6 +71,32 @@ public class LaboratoryService {
             insert into lab_cases(tenant_id,facility_id,order_id,created_by) values(?,?,?,?) returning id
             """,UUID.class,t,f,order,user);
         event(f,id,"registered"); return id;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> turnaroundMetrics(UUID facility,LocalDate from,LocalDate to) {
+        UUID tenant=scope(facility,"lab.read");
+        if(from==null || to==null || from.isAfter(to) || to.isAfter(LocalDate.now()))
+            throw new IllegalArgumentException("A valid completed date range is required");
+        if(java.time.temporal.ChronoUnit.DAYS.between(from,to)>365)
+            throw new IllegalArgumentException("Turnaround reporting range cannot exceed 366 days");
+        return db.queryForMap("""
+            SELECT count(*) AS total_cases,
+              count(*) FILTER(WHERE c.status='FINAL') AS completed_cases,
+              count(*) FILTER(WHERE c.status='REJECTED') AS rejected_cases,
+              count(*) FILTER(WHERE c.status IN ('REQUESTED','COLLECTED','RECEIVED')) AS open_cases,
+              coalesce(round(avg(extract(epoch from (c.collected_at-c.created_at))/60)::numeric,2),0) AS order_to_collection_avg_minutes,
+              coalesce(round((percentile_cont(0.50) WITHIN GROUP(ORDER BY extract(epoch from (c.collected_at-c.created_at))/60) FILTER(WHERE c.collected_at IS NOT NULL))::numeric,2),0) AS order_to_collection_p50_minutes,
+              coalesce(round(avg(extract(epoch from (c.received_at-c.collected_at))/60)::numeric,2),0) AS collection_to_receipt_avg_minutes,
+              coalesce(round(avg(extract(epoch from (result.verified_at-c.received_at))/60)::numeric,2),0) AS receipt_to_verification_avg_minutes,
+              count(*) FILTER(WHERE c.status='REQUESTED' AND c.created_at<now()-interval '2 hours') AS requested_over_two_hours,
+              coalesce(round(max(extract(epoch from (now()-c.created_at))/60) FILTER(WHERE c.status='REQUESTED')::numeric,2),0) AS oldest_requested_age_minutes
+            FROM lab_cases c
+            LEFT JOIN LATERAL (
+              SELECT max(r.verified_at) AS verified_at FROM lab_results r
+              WHERE r.tenant_id=c.tenant_id AND r.facility_id=c.facility_id AND r.case_id=c.id
+            ) result ON true
+            WHERE c.tenant_id=? AND c.facility_id=? AND c.created_at>=? AND c.created_at<?::date+interval '1 day'
+            """,tenant,facility,from,to);
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> worklist(UUID f) {
