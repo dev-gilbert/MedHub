@@ -29,6 +29,7 @@ describe('PharmacySupplyWorkspace interactions',()=>{
    if(path.endsWith('/purchase-orders'))return orders as T;
    if(path.endsWith('/catalog'))return [medication] as T;
    if(path.endsWith('/inventory'))return [] as T;
+   if(path.endsWith('/alerts'))return [] as T;
    if(path.endsWith('/lines'))return [] as T;
    if(path.endsWith('/reconciliations'))return {id:'recon-1'} as T;
    return undefined as T;
