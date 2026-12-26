@@ -30,7 +30,7 @@ class RepresentativeReverificationIntegrationTest {
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean MedHubAuthorization authorization;
 
-    private record Fixture(UUID tenant, UUID facility, UUID firstVerifier, UUID secondVerifier,
+    private record Fixture(UUID tenant, UUID facility, UUID firstVerifier, UUID secondVerifier, UUID captureActor,
                            UUID patient, UUID relationship, UUID oldAuthority) {}
 
     @AfterEach void clear() {
@@ -58,8 +58,10 @@ class RepresentativeReverificationIntegrationTest {
                 first,first.toString());
             db.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://medhub.test',?,'ACTIVE')",
                 second,second.toString());
-            db.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE'),(?,?,'ACTIVE')",
-                tenant,first,tenant,second);
+            db.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://medhub.test',?,'ACTIVE')",
+                capture,capture.toString());
+            db.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE'),(?,?,'ACTIVE'),(?,?,'ACTIVE')",
+                tenant,first,tenant,second,tenant,capture);
             db.update("""
                 insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,created_by)
                 values(?,?,?,?,'Synthetic','Patient',?)
@@ -86,7 +88,7 @@ class RepresentativeReverificationIntegrationTest {
                 """,tenant,facility,patient,first,authority);
         });
         when(authorization.hasPermission(any(),anyString())).thenReturn(true);
-        return new Fixture(tenant,facility,first,second,patient,relationship,authority);
+        return new Fixture(tenant,facility,first,second,capture,patient,relationship,authority);
     }
 
     @Test void reverificationReplacesAuthorityAndDoesNotTransferPriorProxyConsent() {
@@ -118,6 +120,20 @@ class RepresentativeReverificationIntegrationTest {
         assertEquals("AUTHORITY_INVALID",
             governance.effectiveConsent(f.facility(),f.patient(),"RESEARCH","OPTIONAL_CONTACT").get("state"));
 
+        authenticate(f.captureActor());
+        var freshProxyConsent=new PatientGovernanceService.ConsentInput(
+            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\\"channel\\":\\"email\\"}","v1",null,
+            "AUTHORIZED_PROXY",replacement,"SYNTHETIC-NEW-CONSENT",OffsetDateTime.now(),null);
+        assertNotNull(governance.recordConsent(f.facility(),f.patient(),freshProxyConsent));
+        var revokedProxyConsent=new PatientGovernanceService.ConsentInput(
+            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\\"channel\\":\\"email\\"}","v1",null,
+            "AUTHORIZED_PROXY",f.oldAuthority(),"SYNTHETIC-OLD-CONSENT",OffsetDateTime.now(),null);
+        assertThrows(AccessDeniedException.class,
+            () -> governance.recordConsent(f.facility(),f.patient(),revokedProxyConsent));
+        assertEquals("GRANTED",
+            governance.effectiveConsent(f.facility(),f.patient(),"RESEARCH","OPTIONAL_CONTACT").get("state"));
+
+        authenticate(f.secondVerifier());
         assertThrows(AccessDeniedException.class,() -> governance.reverifyAuthority(
             f.facility(),f.patient(),replacement,"Same verifier cannot re-verify itself",input));
     }
