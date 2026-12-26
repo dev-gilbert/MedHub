@@ -18,7 +18,7 @@ describe('PharmacySupplyWorkspace interactions',()=>{
   let suppliers:typeof supplier[]=[];
   let orders:Array<{id:string;order_number:string;status:string;supplier_name:string;ordered_units:number;received_units:number}>=[];
   const calls:Array<{path:string;init?:RequestInit}>=[];
-  const call=(async <T,>(path:string):Promise<T>=>{
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
    calls.push({path,init});
    if(path.endsWith('/suppliers')&&init?.method==='POST'){suppliers=[supplier];return {id:supplier.id} as T;}
    if(path.endsWith('/suppliers'))return suppliers as T;
@@ -59,7 +59,7 @@ describe('PharmacySupplyWorkspace interactions',()=>{
 
  it('runs and reports an inventory reconciliation',async()=>{
   let calls=0;
-  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+  const call=(async <T,>(path:string):Promise<T>=>{
    if(path.endsWith('/suppliers'))return [] as T;
    if(path.endsWith('/purchase-orders'))return [] as T;
    if(path.endsWith('/catalog'))return [] as T;
