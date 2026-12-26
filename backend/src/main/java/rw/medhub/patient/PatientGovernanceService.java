@@ -80,6 +80,33 @@ public class PatientGovernanceService {
         return id;
     }
 
+    /** Replace, never overwrite, a verified authority. The previous verifier cannot re-verify it. */
+    @Transactional
+    public UUID reverifyAuthority(UUID facilityId, UUID patientId, UUID authorityId, String reason, AuthorityInput input) {
+        require(facilityId,"patient.representative.manage");
+        if(!StringUtils.hasText(reason) || reason.trim().length()<5)
+            throw new IllegalArgumentException("A meaningful re-verification reason is required");
+        UUID tenant=tenant(), actor=actorUserId(tenant);
+        List<Map<String,Object>> rows=jdbc.queryForList("""
+            select relationship_id, verified_by, revoked_at
+              from patient_representative_authorities
+             where tenant_id=? and facility_id=? and patient_id=? and id=?
+             for update
+            """,tenant,facilityId,patientId,authorityId);
+        if(rows.size()!=1 || rows.get(0).get("revoked_at")!=null)
+            throw new IllegalArgumentException("Unrevoked authority was not found");
+        if(actor.equals(rows.get(0).get("verified_by")))
+            throw new AccessDeniedException("Re-verification requires a different verifier");
+        if(!rows.get(0).get("relationship_id").equals(input.relationshipId()))
+            throw new IllegalArgumentException("Re-verification must retain the original relationship");
+        UUID replacement=createAuthority(facilityId,patientId,input);
+        revokeAuthority(facilityId,patientId,authorityId,"Re-verified: "+reason.trim());
+        audit.record("patient.representative.authority.reverified","patient_representative_authority",replacement.toString(),
+            AuditEventService.Outcome.SUCCESS,"INDEPENDENT_REVERIFICATION",null,facilityId,
+            Map.of("previous_authority_id",authorityId.toString(),"reason",reason.trim()));
+        return replacement;
+    }
+
     @Transactional
     public void revokeAuthority(UUID facilityId, UUID patientId, UUID authorityId, String reason) {
         require(facilityId, "patient.representative.manage");
