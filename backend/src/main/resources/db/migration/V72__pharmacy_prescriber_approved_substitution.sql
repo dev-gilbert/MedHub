@@ -98,7 +98,11 @@ BEGIN
     IF NEW.decided_by<>prescriber OR NEW.decided_by=NEW.requested_by OR NEW.decided_at IS NULL
        OR NEW.decision_note IS NULL OR length(trim(NEW.decision_note))=0
        OR NEW.dispensed_by IS NOT NULL OR NEW.dispensed_at IS NOT NULL
-       OR (NEW.status='APPROVED' AND dispensed<>0) THEN
+       OR (NEW.status='APPROVED' AND (dispensed<>0 OR NOT EXISTS(
+         SELECT 1 FROM public.pharmacy_medications sm
+         WHERE sm.tenant_id=NEW.tenant_id AND sm.facility_id=NEW.facility_id
+           AND sm.id=NEW.substitute_medication_id AND sm.active=TRUE
+       ))) THEN
       RAISE EXCEPTION 'Only the original prescriber may approve or reject a substitution' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
@@ -151,7 +155,7 @@ BEGIN
   FROM public.pharmacy_lots l
   JOIN public.pharmacy_medications m ON m.tenant_id=l.tenant_id AND m.facility_id=l.facility_id AND m.id=l.medication_id
   WHERE l.tenant_id=NEW.tenant_id AND l.facility_id=NEW.facility_id AND l.id=NEW.lot_id
-  FOR UPDATE OF l;
+  FOR UPDATE OF l,m;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pharmacy lot not found' USING ERRCODE='23503';
   END IF;
