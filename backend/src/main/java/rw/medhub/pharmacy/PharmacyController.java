@@ -31,6 +31,21 @@ public class PharmacyController {
     public List<Map<String,Object>> medicationHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
         return service.medicationHistory(facilityId,patientId);
     }
+    @GetMapping("/substitution-requests")
+    public List<Map<String,Object>> substitutionRequests(@PathVariable UUID facilityId) {
+        return service.substitutionRequests(facilityId);
+    }
+    @PostMapping("/prescriptions/{prescriptionId}/substitution-requests")
+    public Map<String,Object> requestSubstitution(@PathVariable UUID facilityId,@PathVariable UUID prescriptionId,
+        @Valid @RequestBody SubstitutionRequest r) {
+        return Map.of("id",service.requestSubstitution(facilityId,prescriptionId,
+            r.substituteMedicationId(),r.reason(),r.idempotencyKey()));
+    }
+    @PostMapping("/substitution-requests/{id}/decision") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void decideSubstitution(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody SubstitutionDecision r) {
+        service.decideSubstitution(facilityId,id,r.decision(),r.note());
+    }
     @GetMapping("/administrations/worklist")
     public List<Map<String,Object>> administrationWorklist(@PathVariable UUID facilityId) {
         return service.administrationWorklist(facilityId);
@@ -81,6 +96,10 @@ public class PharmacyController {
     public record Cancellation(@NotBlank @Size(max=4000) String reason) {}
     public record DispenseReturn(@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=4000) String reason,@jakarta.validation.constraints.AssertTrue boolean confirmedUnadministered,@NotBlank @Size(max=120) String idempotencyKey) {}
+    public record SubstitutionRequest(@NotNull UUID substituteMedicationId,
+        @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
+    public record SubstitutionDecision(@NotBlank @Size(max=20) String decision,
+        @NotBlank @Size(max=4000) String note) {}
     public record AdministrationRequest(@NotBlank @Size(max=30) String outcome,
         @DecimalMin("0.000") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @Size(max=40) String routeCode,@Size(max=4000) String reason,
