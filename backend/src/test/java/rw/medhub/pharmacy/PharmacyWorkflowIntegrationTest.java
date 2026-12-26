@@ -206,7 +206,10 @@ class PharmacyWorkflowIntegrationTest {
  @Test void medicationSubstitutionRequiresOriginalPrescriberApprovalAndLocksDispensingToAlternative() {
   Fixture x=fixture();
   authenticate(x.prescriber());
-  UUID rx=prescribe(x,x.medication(),new BigDecimal("2"),"Synthetic substitution directions");
+  UUID originalMed=pharmacy.medication(x.facility(),"SYN-ORIGINAL","Synthetic original medicine","10 mg","tablet");
+  UUID originalLot=pharmacy.lot(x.facility(),originalMed,"SYN-ORIGINAL-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),originalLot,"RECEIPT",new BigDecimal("2"),"Synthetic original stock","sub-original-stock");
+  UUID rx=prescribe(x,originalMed,new BigDecimal("2"),"Synthetic substitution directions");
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
 
@@ -224,7 +227,7 @@ class PharmacyWorkflowIntegrationTest {
   authenticate(x.pharmacist());
   UUID first=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-001",BigDecimal.ONE);
   assertNotNull(first);
-  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,x.lot(),"sub-original-after-approval",BigDecimal.ONE));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,originalLot,"sub-original-after-approval",BigDecimal.ONE));
   UUID second=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-002",BigDecimal.ONE);
   assertNotNull(second);
   Map<String,Object> decision=new TransactionTemplate(manager).execute(tx->db.queryForMap(
@@ -233,11 +236,11 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals("DISPENSED",decision.get("status"));
   assertEquals(x.prescriber(),decision.get("decided_by"));
   assertEquals(x.pharmacist(),decision.get("dispensed_by"));
-  assertEquals(x.medication(),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+  assertEquals(originalMed,new TransactionTemplate(manager).execute(tx->db.queryForObject(
       "select medication_id from pharmacy_prescriptions where tenant_id=? and id=?",UUID.class,x.tenant(),rx)));
-  assertEquals(0,new TransactionTemplate(manager).execute(tx->db.queryForObject(
+  assertEquals(Integer.valueOf(0),new TransactionTemplate(manager).execute(tx->db.queryForObject(
       "select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE' and lot_id=?",
-      Integer.class,x.tenant(),rx,x.lot())));
+      Integer.class,x.tenant(),rx,originalLot)));
  }
 
 }
