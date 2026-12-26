@@ -89,8 +89,8 @@ public class LaboratoryService {
         String state=(String)row.get("status");
         switch(action) {
             case "COLLECT" -> {
-                if(!state.equals("REQUESTED")) throw new IllegalArgumentException("Specimen cannot be collected");
-                db.update("update lab_cases set status='COLLECTED',specimen_reference=?,collected_at=now(),collected_by=? where tenant_id=? and facility_id=? and id=?",required(detail),user,t,f,id);
+                if(!Set.of("REQUESTED","REJECTED").contains(state)) throw new IllegalArgumentException("Specimen cannot be collected or recollected");
+                db.update("update lab_cases set status='COLLECTED',specimen_reference=?,collected_at=now(),collected_by=?,received_at=NULL,received_by=NULL,rejection_reason=NULL,rejected_at=NULL,rejected_by=NULL where tenant_id=? and facility_id=? and id=?",required(detail),user,t,f,id);
             }
             case "RECEIVE" -> {
                 if(!state.equals("COLLECTED")) throw new IllegalArgumentException("Specimen cannot be received");
