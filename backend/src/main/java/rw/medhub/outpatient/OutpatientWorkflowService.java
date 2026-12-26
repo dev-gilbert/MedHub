@@ -1190,8 +1190,8 @@ public class OutpatientWorkflowService {
              join patient_facility_access pfa on pfa.tenant_id=i.tenant_id and pfa.facility_id=i.facility_id
                and pfa.patient_id=i.patient_id and pfa.access_status='ACTIVE'
              left join payment_receipts r on r.tenant_id=p.tenant_id and r.payment_id=p.id
-           where p.tenant_id=? and p.idempotency_key=?
-          """,tenant,in.idempotencyKey());
+           where p.tenant_id=? and p.facility_id=? and p.idempotency_key=?
+          """,tenant,facilityId,in.idempotencyKey().trim());
         if(!existing.isEmpty()) {
             Map<String,Object> old=existing.get(0);
             if(!old.get("invoice_id").equals(invoiceId)||((BigDecimal)old.get("amount")).compareTo(in.amount())!=0||
@@ -1266,8 +1266,8 @@ public class OutpatientWorkflowService {
              and pfa.patient_id=(select patient_id from invoices i where i.tenant_id=r.tenant_id and i.id=r.invoice_id)
              and pfa.access_status='ACTIVE'
              left join payment_refund_receipts rr on rr.tenant_id=r.tenant_id and rr.refund_id=r.id
-           where r.tenant_id=? and r.idempotency_key=?
-          """,tenant,in.idempotencyKey().trim());
+           where r.tenant_id=? and r.facility_id=? and r.idempotency_key=?
+          """,tenant,facilityId,in.idempotencyKey().trim());
         if(!existing.isEmpty()) {
             Map<String,Object> old=existing.get(0);
             if(!Objects.equals(old.get("payment_id"),paymentId)||
