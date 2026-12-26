@@ -41,7 +41,7 @@ public class PharmacyController {
     }
     @PostMapping("/dispense-movements/{movementId}/returns") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> returnDispense(@PathVariable UUID facilityId,@PathVariable UUID movementId,@Valid @RequestBody DispenseReturn r) {
-        return Map.of("id",service.returnDispense(facilityId,movementId,r.quantity(),r.reason(),r.idempotencyKey()));
+        return Map.of("id",service.returnDispense(facilityId,movementId,r.quantity(),r.reason(),r.confirmedUnadministered(),r.idempotencyKey()));
     }
     @GetMapping("/inventory") public List<Map<String,Object>> inventory(@PathVariable UUID facilityId) { return service.inventory(facilityId); }
     @GetMapping("/ledger") public List<Map<String,Object>> ledger(@PathVariable UUID facilityId) { return service.ledger(facilityId); }
@@ -58,7 +58,7 @@ public class PharmacyController {
     public record Dispense(@NotNull UUID lotId,@DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record Cancellation(@NotBlank @Size(max=4000) String reason) {}
     public record DispenseReturn(@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
-        @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
+        @NotBlank @Size(max=4000) String reason,@jakarta.validation.constraints.AssertTrue boolean confirmedUnadministered,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record Stock(@NotNull UUID lotId,@NotBlank String kind,@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
 }
