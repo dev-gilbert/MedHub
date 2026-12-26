@@ -207,20 +207,21 @@ public class PharmacyService {
         return movement;
     }
     @Transactional
-    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,String key) {
+    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,boolean confirmedUnadministered,String key) {
         UUID t=scope(f,"pharmacy.return"),u=actor(t);
         String idempotency=required(key),returnReason=required(reason);
+        if(!confirmedUnadministered) throw new IllegalArgumentException("Returned quantity must be confirmed unadministered");
         db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,t+":"+f+":"+idempotency);
         BigDecimal amount=positive(quantity);
         var existing=db.queryForList("""
-            select id,original_movement_id,quantity,reason from pharmacy_dispense_returns
+            select id,original_movement_id,quantity,reason,unadministered_confirmed from pharmacy_dispense_returns
             where tenant_id=? and facility_id=? and idempotency_key=?
             """,t,f,idempotency);
         if(!existing.isEmpty()) {
             var prior=existing.get(0);
             if(originalMovement.equals(prior.get("original_movement_id"))
                && amount.compareTo((BigDecimal)prior.get("quantity"))==0
-               && returnReason.equals(prior.get("reason"))) return (UUID)prior.get("id");
+               && returnReason.equals(prior.get("reason")) && Boolean.TRUE.equals(prior.get("unadministered_confirmed"))) return (UUID)prior.get("id");
             throw new IllegalArgumentException("Dispense return idempotency key conflict");
         }
         Map<String,Object> original=db.queryForMap("""
@@ -241,9 +242,9 @@ public class PharmacyService {
         UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,null,
             "Return of dispense "+originalMovement+": "+returnReason,"DISPENSE-RETURN-"+idempotency,u);
         UUID returned=db.queryForObject("""
-            insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,quantity,reason,idempotency_key,returned_by)
-            values(?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,originalMovement,stockMovement,amount,returnReason,idempotency,u);
+            insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,quantity,reason,idempotency_key,returned_by,unadministered_confirmed)
+            values(?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,originalMovement,stockMovement,amount,returnReason,idempotency,u,confirmedUnadministered);
         event(f,returned,"dispense.returned");
         return returned;
     }
