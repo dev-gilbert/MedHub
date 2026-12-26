@@ -88,7 +88,7 @@ BEGIN
          AND a.patient_id=NEW.patient_id AND a.access_status='ACTIVE'
          AND p.record_status='ACTIVE'
      ) THEN
-    RAISE EXCEPTION 'Administration must reference an active patient's posted dispense' USING ERRCODE='23514';
+    RAISE EXCEPTION 'Administration must reference an active patient''s posted dispense' USING ERRCODE='23514';
   END IF;
 
   IF NEW.outcome='ADMINISTERED' THEN
