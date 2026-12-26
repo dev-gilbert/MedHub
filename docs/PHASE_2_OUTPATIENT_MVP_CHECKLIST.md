@@ -241,3 +241,14 @@ Frontend coverage includes chart navigation rendering; CI validates lint, TypeSc
 - [ ] ✗ Clinician and records-officer UAT of the assembled encounter view using synthetic data.
 
 The current drill-down is a read-only aggregation of the clinical and financial history read models. Audit events are independently permission-gated and limited to the linked resources included in the read model. Triage is deliberately not guessed from patient identity alone; encounter-level triage remains blocked until an explicit source relationship is implemented and tested.
+
+## Continuation: consent state foundation
+
+- [x] Purpose/type-specific effective-state read API: future decisions are excluded, expired grants are reported as expired, and equal effective timestamps return AMBIGUOUS rather than granting access.
+- [x] Proxy consent capture rechecks the underlying relationship's validity and revocation in addition to authority scope and validity.
+- [x] Permission-denial unit test added for effective-state reads.
+- [ ] PostgreSQL effective-state tests for future, expired, conflicting and withdrawn decisions, and cross-facility isolation.
+- [ ] Define and enforce purpose, scope, policy version and legal basis at each applicable downstream processing boundary. The state lookup is not an authorization decision.
+- [ ] Verify representative re-verification and full lifecycle; complete browser interaction and clinical UAT tests.
+
+CI backend image construction now uses the JAR produced by the runner's Maven verify step via the Dockerfile CI target. The default Docker target remains self-contained. Verify the exact branch head in CI before marking this slice verified. Phase 3 remains blocked by the Phase 2 exit gates.
