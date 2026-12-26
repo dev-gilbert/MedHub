@@ -363,4 +363,9 @@ public class LaboratoryService {
         event(f,(UUID)row.get("case_id"),"critical.acknowledged");
     }
 
+    public record CatalogVersionInput(UUID serviceId,UUID serviceVersionId,String testCode,String displayName,
+        String specimenType,String resultType,String unit,String referenceRangeText,
+        BigDecimal referenceLow,BigDecimal referenceHigh,BigDecimal criticalLow,BigDecimal criticalHigh,
+        LocalDate effectiveFrom,LocalDate effectiveTo) {}
+
 }
