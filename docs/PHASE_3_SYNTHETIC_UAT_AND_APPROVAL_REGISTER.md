@@ -78,7 +78,7 @@ The following requirements are not represented as complete:
 - Analyzer adapters, vendor mappings, message validation, retry/dead-letter and contract tests.
 - Full prescription dose, route, frequency, duration and signing/authorization governance.
 - Authorized medication substitution, patient medication history and medication-administration safety checks.
-- Full dispense reversal policy and integration with medication-administration records.
+- Full dispense reversal policy and integration with medication-administration records. Returned stock currently relies on a pharmacist's explicit unadministered attestation; the system cannot independently confirm administration until a medication-administration workflow exists.
 - Inventory valuation and supplier integration contracts.
 
 These require clinical policy, external interface specifications or additional engineering before Phase 3 can exit.
