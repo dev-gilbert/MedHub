@@ -82,6 +82,10 @@ public class LaboratoryService {
             throw new IllegalArgumentException("Reference lower bound must not exceed upper bound");
         if(input.criticalLow()!=null && input.criticalHigh()!=null && input.criticalLow().compareTo(input.criticalHigh())>0)
             throw new IllegalArgumentException("Critical lower bound must not exceed upper bound");
+        if(input.criticalLow()!=null && input.referenceLow()!=null && input.criticalLow().compareTo(input.referenceLow())>0)
+            throw new IllegalArgumentException("Critical lower bound cannot exceed the reference lower bound");
+        if(input.criticalHigh()!=null && input.referenceHigh()!=null && input.criticalHigh().compareTo(input.referenceHigh())<0)
+            throw new IllegalArgumentException("Critical upper bound cannot be below the reference upper bound");
         db.queryForMap("""
             select id from service_catalog where tenant_id=? and facility_id=? and id=? and category='LABORATORY' for update
             """,t,f,input.serviceId());
@@ -259,7 +263,7 @@ public class LaboratoryService {
             } else if(low!=null && numeric.compareTo(low)<0) flag="LOW";
             else if(high!=null && numeric.compareTo(high)>0) flag="HIGH";
             else if(low!=null || high!=null) flag="NORMAL";
-            if(!StringUtils.hasText(reference)) {
+            if(!StringUtils.hasText(reference) && (low!=null || high!=null)) {
                 reference=(low==null?"":low.toPlainString())+" - "+(high==null?"":high.toPlainString())+" "+unit;
             }
         } else {
