@@ -153,8 +153,6 @@ public class PharmacySupplyService {
             select status from pharmacy_purchase_orders
             where tenant_id=? and facility_id=? and id=? for update
             """,tenant,facility,orderId);
-        if(!Set.of("APPROVED","PARTIALLY_RECEIVED").contains(order.get("status")))
-            throw new IllegalArgumentException("Approved, not-yet-complete purchase order required");
         List<String> canonical=new ArrayList<>();
         for(ReceiptLine line:lines) {
             if(line==null || line.purchaseOrderLineId()==null || !receiptLineIds.add(line.purchaseOrderLineId()) || line.expiryDate()==null || line.expiryDate().isBefore(LocalDate.now()))
@@ -164,6 +162,7 @@ public class PharmacySupplyService {
         Collections.sort(canonical);
         String hash=fingerprint(orderId+":"+required(receiptNumber)+":"+String.join("|",canonical));
         String key=required(idempotencyKey);
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,tenant+":"+facility+":"+key);
         List<Map<String,Object>> prior=db.queryForList("""
             select id,payload_fingerprint from pharmacy_goods_receipts
             where tenant_id=? and facility_id=? and idempotency_key=?
@@ -172,6 +171,8 @@ public class PharmacySupplyService {
             if(!hash.equals(prior.get(0).get("payload_fingerprint"))) throw new IllegalArgumentException("Receipt idempotency key conflict");
             return (UUID)prior.get(0).get("id");
         }
+        if(!Set.of("APPROVED","PARTIALLY_RECEIVED").contains(order.get("status")))
+            throw new IllegalArgumentException("Approved, not-yet-complete purchase order required");
         UUID receipt=db.queryForObject("""
             insert into pharmacy_goods_receipts(tenant_id,facility_id,purchase_order_id,receipt_number,idempotency_key,payload_fingerprint,received_by)
             values(?,?,?,?,?,?,?) returning id
@@ -237,13 +238,6 @@ public class PharmacySupplyService {
         BigDecimal amount=positive(quantity);
         String facilityPair=sourceFacility.compareTo(destinationFacility)<0?sourceFacility+":"+destinationFacility:destinationFacility+":"+sourceFacility;
         db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,tenant+":"+facilityPair);
-        Map<String,Object> source=db.queryForMap("""
-            select l.medication_id,l.lot_number,l.expiry_date,l.on_hand_quantity,m.code,m.strength,m.unit
-            from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
-            where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
-            """,tenant,sourceFacility,sourceLot);
-        if(((BigDecimal)source.get("on_hand_quantity")).compareTo(amount)<0) throw new IllegalArgumentException("Insufficient stock for transfer");
-        if(((LocalDate)source.get("expiry_date")).isBefore(LocalDate.now())) throw new IllegalArgumentException("Expired stock cannot be transferred");
         String idempotency=required(key);
         List<Map<String,Object>> prior=db.queryForList("""
             select id,destination_facility_id,source_lot_id,quantity from pharmacy_stock_transfers
@@ -255,6 +249,13 @@ public class PharmacySupplyService {
                 throw new IllegalArgumentException("Transfer idempotency key conflict");
             return (UUID)row.get("id");
         }
+        Map<String,Object> source=db.queryForMap("""
+            select l.medication_id,l.lot_number,l.expiry_date,l.on_hand_quantity,m.code,m.strength,m.unit
+            from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
+            """,tenant,sourceFacility,sourceLot);
+        if(((BigDecimal)source.get("on_hand_quantity")).compareTo(amount)<0) throw new IllegalArgumentException("Insufficient stock for transfer");
+        if(((LocalDate)source.get("expiry_date")).isBefore(LocalDate.now())) throw new IllegalArgumentException("Expired stock cannot be transferred");
         UUID destinationMedication=db.queryForObject("""
             select id from pharmacy_medications where tenant_id=? and facility_id=? and code=? and strength=? and unit=? and active
             """,UUID.class,tenant,destinationFacility,source.get("code"),source.get("strength"),source.get("unit"));
@@ -297,6 +298,7 @@ public class PharmacySupplyService {
         String canonical=lines.stream().sorted(Comparator.comparing(x->x.lotId().toString()))
             .map(x->x.lotId()+":"+nonNegative(x.countedQuantity()).stripTrailingZeros().toPlainString()).reduce((a,b)->a+"|"+b).orElse("");
         String hash=fingerprint(canonical), idempotency=required(key);
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,tenant+":"+facility+":"+idempotency);
         List<Map<String,Object>> prior=db.queryForList("""
             select id,reference,payload_fingerprint from pharmacy_stocktakes where tenant_id=? and facility_id=? and idempotency_key=?
             """,tenant,facility,idempotency);
