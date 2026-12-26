@@ -64,18 +64,23 @@ class PharmacyWorkflowIntegrationTest {
   UUID receipt=pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic test dose");
+  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic test dose");
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx)));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx)));
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
-  UUID movement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
-  UUID retry=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
-  assertEquals(movement,retry);
+  UUID firstMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1"));
+  assertEquals(firstMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1")));
+  assertEquals("PARTIALLY_DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
+  assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
+  UUID secondMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-2",new BigDecimal("2"));
+  UUID finalMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3");
+  assertNotNull(secondMovement);assertNotNull(finalMovement);
+  assertEquals(finalMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
   assertEquals("DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
-  assertEquals(Integer.valueOf(1),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
-  assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
+  assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
@@ -121,5 +126,24 @@ class PharmacyWorkflowIntegrationTest {
    assertEquals(Integer.valueOf(1),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot)));
   }catch(Exception e){throw new AssertionError("Concurrent dispensing test failed",e);}
   finally{pool.shutdownNow();}
+ }
+ @Test void concurrentPartialDispensingCannotExceedOutstandingPrescriptionQuantity() throws Exception {
+  Fixture x=fixture();authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-005","Synthetic medication","3 mg","tablet");
+  LocalDate databaseToday=new TransactionTemplate(manager).execute(tx->db.queryForObject("select current_date",LocalDate.class));
+  UUID lot=pharmacy.lot(x.facility(),med,"PARTIAL-RACE-LOT",databaseToday.plusDays(12));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("4"),"Synthetic opening stock","partial-race-receipt");
+  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic partial order");
+  authenticate(x.pharmacist());pharmacy.review(x.facility(),rx,true,"Independent review");
+  ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
+  try {
+   Callable<Boolean> dispense=()->{TenantContext.setTenantId(x.tenant());authenticate(x.pharmacist());try{start.await();pharmacy.dispense(x.facility(),rx,lot,UUID.randomUUID().toString(),new BigDecimal("3"));return true;}catch(IllegalArgumentException expected){return false;}finally{TenantContext.clear();SecurityContextHolder.clearContext();}};
+   Future<Boolean> a=pool.submit(dispense),b=pool.submit(dispense);start.countDown();
+   int success=(a.get(15,TimeUnit.SECONDS)?1:0)+(b.get(15,TimeUnit.SECONDS)?1:0);
+   assertEquals(1,success);
+   assertEquals("PARTIALLY_DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
+   assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
+   assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  } finally {pool.shutdownNow();}
  }
 }
