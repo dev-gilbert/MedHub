@@ -89,4 +89,35 @@ describe('PharmacyWorkspace browser interactions',()=>{
   expect(host.textContent).toContain('permission denied');
   expect(host.textContent).not.toContain('Saved successfully');
  });
+
+ it('submits all prescriber-authored directions in a signed prescription',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog')&&init?.method!=='POST')return [{id:'med-1',code:'SYN-1',name:'Synthetic medicine',strength:'10 mg',unit:'tablet',active:true}] as T;
+   if(path.endsWith('/inventory'))return [] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/prescriptions')&&init?.method!=='POST')return [] as T;
+   if(path.endsWith('/prescriptions')&&init?.method==='POST')return {id:'rx-new'} as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const form=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="doseInstruction"]'));
+  expect(form).toBeTruthy();
+  const values:Record<string,string>={
+   patientId:'patient-synthetic',encounterId:'encounter-synthetic',medicationId:'med-1',quantity:'2',
+   doseInstruction:'1 tablet',routeCode:'ORAL',frequencyInstruction:'once daily',
+   durationInstruction:'5 days',instructions:'Synthetic prescriber note'
+  };
+  for(const [name,value] of Object.entries(values)){
+   const field=form!.querySelector<HTMLInputElement|HTMLSelectElement>('[name="'+name+'"]')!;
+   field.value=value;
+  }
+  await act(async()=>{form!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+  const post=calls.find(x=>x.path.endsWith('/prescriptions')&&x.init?.method==='POST');
+  expect(post).toBeTruthy();
+  expect(JSON.parse(String(post!.init!.body))).toEqual(values);
+ });
+
 });
