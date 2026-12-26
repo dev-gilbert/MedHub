@@ -113,12 +113,17 @@ public class PatientGovernanceService {
         if("AUTHORIZED_PROXY".equals(input.captureMethod())) {
             if(authorityId==null) throw new IllegalArgumentException("Proxy consent requires a verified representative authority");
             Integer allowed=jdbc.queryForObject("""
-                select count(*) from patient_representative_authorities
-                 where tenant_id=? and facility_id=? and patient_id=? and id=?
-                   and revoked_at is null and valid_from<=now()
-                   and (valid_until is null or valid_until>now())
-                   and scopes @> ARRAY['CONSENT_DECISION']::text[]
-                   and verified_by<>?
+                select count(*) from patient_representative_authorities a
+                  join patient_relationships r on r.tenant_id=a.tenant_id and r.id=a.relationship_id
+                    and r.facility_id=a.facility_id and r.patient_id=a.patient_id
+                 where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=?
+                   and a.revoked_at is null and a.valid_from<=now()
+                   and (a.valid_until is null or a.valid_until>now())
+                   and r.revoked_at is null and r.valid_from<=now()
+                   and (r.valid_until is null or r.valid_until>now())
+                   and r.relationship_type<>'EMERGENCY_CONTACT'
+                   and a.scopes @> ARRAY['CONSENT_DECISION']::text[]
+                   and a.verified_by<>?
                 """,Integer.class,tenant,facilityId,patientId,authorityId,actor);
             if(allowed==null || allowed!=1) throw new AccessDeniedException("Representative is not authorized to make consent decisions");
         } else if(authorityId!=null) {
