@@ -185,4 +185,35 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals(1,recollectionCount.intValue());
         assertEquals("RECEIVED",new TransactionTemplate(manager).execute(status->db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
     }
+
+    @Test void criticalResultRequiresAcknowledgementByOrderingClinician() {
+        Fixture f=fixture();
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-CRITICAL-TUBE");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(f.facility(),caseId,"Synthetic critical result",true,
+            "Synthetic critical threshold review");
+        authenticate(f.verifier());
+        UUID result=laboratory.verify(f.facility(),caseId);
+        assertNotNull(result);
+
+        var notifications=laboratory.criticalNotifications(f.facility());
+        assertEquals(1,notifications.size());
+        UUID notificationId=(UUID)notifications.get(0).get("id");
+        assertEquals("PENDING",notifications.get(0).get("status"));
+        assertEquals("Synthetic critical threshold review",notifications.get(0).get("critical_reason"));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,
+            ()->laboratory.acknowledgeCritical(f.facility(),notificationId,"Wrong clinician acknowledgement"));
+
+        authenticate(f.prescriber());
+        laboratory.acknowledgeCritical(f.facility(),notificationId,
+            "Reviewed result and documented follow-up action");
+        var acknowledged=laboratory.criticalNotifications(f.facility());
+        assertEquals("ACKNOWLEDGED",acknowledged.get(0).get("status"));
+        assertEquals(f.prescriber(),acknowledged.get(0).get("acknowledged_by"));
+        assertThrows(IllegalArgumentException.class,
+            ()->laboratory.acknowledgeCritical(f.facility(),notificationId,"Duplicate acknowledgement"));
+    }
+
 }
