@@ -234,7 +234,7 @@ public class LaboratoryService {
     public List<Map<String,Object>> criticalNotifications(UUID f) {
         UUID t=scope(f,"lab.read"),user=actor(t);
         return db.queryForList("""
-            select n.id,n.status,n.created_at,n.acknowledged_at,n.acknowledgement_note,
+            select n.id,n.status,n.created_at,n.acknowledged_by,n.acknowledged_at,n.acknowledgement_note,
               r.result_text,r.critical_reason,c.id as case_id,o.order_number,o.patient_id
             from lab_critical_notifications n
             join lab_results r on r.tenant_id=n.tenant_id and r.facility_id=n.facility_id and r.id=n.result_id
