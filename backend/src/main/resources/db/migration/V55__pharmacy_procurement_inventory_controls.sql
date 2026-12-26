@@ -41,6 +41,9 @@ CREATE TABLE pharmacy_goods_receipts (
  UNIQUE(tenant_id,facility_id,idempotency_key),
  FOREIGN KEY(tenant_id,facility_id,purchase_order_id) REFERENCES pharmacy_purchase_orders(tenant_id,facility_id,id)
 );
+ALTER TABLE pharmacy_movements
+ ADD CONSTRAINT uq_pharmacy_movement_scope UNIQUE(tenant_id,facility_id,id);
+
 CREATE TABLE pharmacy_goods_receipt_lines (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, facility_id uuid NOT NULL,
  receipt_id uuid NOT NULL, purchase_order_line_id uuid NOT NULL, lot_id uuid NOT NULL,
