@@ -73,9 +73,9 @@ class PharmacyWorkflowIntegrationTest {
   UUID retry=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
   assertEquals(movement,retry);
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
-  assertEquals("DISPENSED",db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx));
-  assertEquals(1,db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx));
-  assertEquals(new BigDecimal("3.000"),db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot));
+  assertEquals("DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
+  assertEquals(1,new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
+  assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
