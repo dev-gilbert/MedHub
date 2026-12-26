@@ -24,7 +24,8 @@ public class PharmacyController {
     }
     @PostMapping("/prescriptions") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> prescribe(@PathVariable UUID facilityId,@Valid @RequestBody Prescription r) {
-        return Map.of("id",service.prescribe(facilityId,r.encounterId(),r.patientId(),r.medicationId(),r.quantity(),\n            r.doseInstruction(),r.routeCode(),r.frequencyInstruction(),r.durationInstruction(),r.instructions()));
+        return Map.of("id",service.prescribe(facilityId,r.encounterId(),r.patientId(),r.medicationId(),r.quantity(),
+            r.doseInstruction(),r.routeCode(),r.frequencyInstruction(),r.durationInstruction(),r.instructions()));
     }
     @GetMapping("/prescriptions") public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) { return service.worklist(facilityId); }
     @PostMapping("/prescriptions/{id}/review") @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -53,7 +54,10 @@ public class PharmacyController {
         @NotBlank @Size(max=80) String strength,@NotBlank @Size(max=40) String unit) {}
     public record Lot(@NotNull UUID medicationId,@NotBlank @Size(max=100) String lotNumber,@NotNull LocalDate expiryDate) {}
     public record Prescription(@NotNull UUID encounterId,@NotNull UUID patientId,@NotNull UUID medicationId,
-        @NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,\n        @NotBlank @Size(max=160) String doseInstruction,@NotBlank @Size(max=40) String routeCode,\n        @NotBlank @Size(max=120) String frequencyInstruction,@NotBlank @Size(max=120) String durationInstruction,\n        @NotBlank @Size(max=4000) String instructions) {}
+        @NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
+        @NotBlank @Size(max=160) String doseInstruction,@NotBlank @Size(max=40) String routeCode,
+        @NotBlank @Size(max=120) String frequencyInstruction,@NotBlank @Size(max=120) String durationInstruction,
+        @NotBlank @Size(max=4000) String instructions) {}
     public record Review(boolean approve,@NotBlank @Size(max=4000) String note) {}
     public record Dispense(@NotNull UUID lotId,@DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record Cancellation(@NotBlank @Size(max=4000) String reason) {}
