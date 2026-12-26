@@ -52,7 +52,13 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
 
   const draft=Array.from(host.querySelectorAll('article form')).find(f=>f.querySelector('[name="result"]'))!;
   (draft.querySelector('[name="result"]') as HTMLTextAreaElement).value='Synthetic result';
+  (draft.querySelector('[name="criticalFlag"]') as HTMLInputElement).checked=true;
+  (draft.querySelector('[name="criticalReason"]') as HTMLInputElement).value='Synthetic critical threshold review';
   await act(async()=>draft.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const draftCall=calls.find(c=>c.path.endsWith('/draft'));
+  expect(JSON.parse(String(draftCall?.init?.body))).toMatchObject({
+   resultText:'Synthetic result',criticalFlag:true,criticalReason:'Synthetic critical threshold review'
+  });
   const verify=Array.from(host.querySelectorAll('article button')).find(b=>b.textContent==='Independently verify')!;
   await act(async()=>verify.dispatchEvent(new MouseEvent('click',{bubbles:true})));
   expect(row.status).toBe('FINAL');
@@ -87,4 +93,31 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   expect(row.status).toBe('COLLECTED');
   expect(references).toEqual(['SYNTHETIC-TUBE-FIRST','SYNTHETIC-TUBE-RECOLLECTED']);
  });
+
+ it('requires the ordering clinician to acknowledge a critical result',async()=>{
+  let notification:{id:string;status:string;order_number:string;patient_id:string;critical_reason:string;result_text:string}={
+   id:'critical-1',status:'PENDING',order_number:'LAB-SYN-CRITICAL',patient_id:'patient-syn',
+   critical_reason:'Synthetic critical threshold review',result_text:'Synthetic critical result'
+  };
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/worklist'))return [] as T;
+   if(path.endsWith('/metrics/turnaround'))return {} as T;
+   if(path.endsWith('/critical-notifications')&&init?.method!=='POST')return [notification] as T;
+   if(path.endsWith('/acknowledge')){notification={...notification,status:'ACKNOWLEDGED'};return undefined as T;}
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
+  expect(host.textContent).toContain('Synthetic critical threshold review');
+  const form=host.querySelector('form')!;
+  (form.querySelector('[name="acknowledgementNote"]') as HTMLInputElement).value='Reviewed with patient and action documented';
+  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const post=calls.find(x=>x.path.endsWith('/critical-1/acknowledge')&&x.init?.method==='POST');
+  expect(post).toBeTruthy();
+  expect(JSON.parse(String(post!.init!.body))).toEqual({note:'Reviewed with patient and action documented'});
+  expect(notification.status).toBe('ACKNOWLEDGED');
+ });
+
 });
