@@ -15,6 +15,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  const val=(d:FormData,k:string)=>String(d.get(k)??'');
  const medSelect=<select name="medicationId" required><option value="">Select medication</option>{catalog.map(m=><option key={m.id} value={m.id}>{String(m.name)} {String(m.strength)}</option>)}</select>;
  const lotSelect=<select name="lotId" required><option value="">Select lot</option>{lots.map(l=><option key={l.id} value={l.id}>{String(l.name)} · {String(l.lot_number)} · {String(l.expiry_date)} · {String(l.balance)}</option>)}</select>;
+ const dispenseLotSelect=<select name="lotId" required><option value="">Select available unexpired lot</option>{lots.filter(l=>!l.expired&&Number(l.balance)>0).map(l=><option key={l.id} value={l.id}>{String(l.name)} · {String(l.lot_number)} · expires {String(l.expiry_date)} · {String(l.balance)} available</option>)}</select>;
  return <section className="panel"><div className="split-heading"><h2>Pharmacy & inventory</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
  <p>Facility-scoped pharmacy. Use synthetic patient data only.</p>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -30,7 +31,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  <input name="patientId" placeholder="Patient UUID" required/><input name="encounterId" placeholder="Encounter UUID" required/>{medSelect}<input name="quantity" type="number" min="0.001" step="0.001" required/><input name="instructions" placeholder="Prescriber instructions" required/><button disabled={busy}>Prescribe</button></form>
  <h3>Prescription review & dispensing</h3>{rx.map(r=><article className="list-row" key={r.id}><strong>{String(r.name)} {String(r.strength)} · {r.status}</strong><small>Patient {String(r.patient_id)} · quantity {String(r.quantity)} · {String(r.instructions)}</small>
  {r.status==='PENDING'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/review',d=>({approve:val(d,'decision')==='APPROVE',note:val(d,'note')}))}><select name="decision"><option>APPROVE</option><option>REJECT</option></select><input name="note" placeholder="Review note" required/><button disabled={busy}>Review</button></form>}
- {r.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/dispense',d=>({lotId:val(d,'lotId'),idempotencyKey:val(d,'key')}))}>{lotSelect}<input name="key" placeholder="Unique request key" required/><button disabled={busy}>Dispense full quantity</button></form>}</article>)}
+ {r.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/dispense',d=>({lotId:val(d,'lotId'),idempotencyKey:val(d,'key')}))}>{dispenseLotSelect}<input name="key" placeholder="Unique request key" required/><button disabled={busy}>Dispense full quantity</button></form>}</article>)}
  <h3>Stock ledger</h3>{ledger.map(l=><p key={l.id}>{String(l.kind)} · {String(l.quantity)} · lot {String(l.lot_id)} · {String(l.reason)}</p>)}
  </section>;
 }
