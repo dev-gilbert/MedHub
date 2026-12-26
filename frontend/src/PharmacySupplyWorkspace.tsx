@@ -66,7 +66,7 @@ export default function PharmacySupplyWorkspace({facilityId,call}:{facilityId:st
    <button className="quiet" onClick={()=>setSelectedOrder(o.id)}><strong>{String(o.order_number)} · {String(o.supplier_name)}</strong><small>{String(o.status)} · {String(o.received_units)}/{String(o.ordered_units)} units received</small></button>
    {o.status==='DRAFT'&&<button className="quiet" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await call(supply+'/purchase-orders/'+o.id+'/approve',{method:'POST'});await load();setNotice('Purchase order approved.');}catch(e){setError(String(e));}finally{setBusy(false);}}}>Approve</button>}
   </div>)}</div>
-  {selectedOrder&&<><h3>Receive supplier delivery</h3><p>Selected PO: {orders.find(o=>o.id===selectedOrder)?.order_number??selectedOrder}</p>
+  {selectedOrder&&<><h3>Receive supplier delivery</h3><p>Selected PO: {String(orders.find(o=>o.id===selectedOrder)?.order_number??selectedOrder)}</p>
    <div className="list">{lines.map(line=><p className="list-row" key={line.id}><strong>{String(line.name)} · {String(line.strength)}</strong><small>{String(line.received_quantity)} / {String(line.ordered_quantity)} received · {String(line.outstanding_quantity)} outstanding</small></p>)}</div>
    <form className="inline-form" onSubmit={e=>submit(e,'/purchase-orders/'+selectedOrder+'/receipts',d=>({receiptNumber:val(d,'receiptNumber'),idempotencyKey:val(d,'key'),lines:[{purchaseOrderLineId:val(d,'lineId'),lotNumber:val(d,'lotNumber'),expiryDate:val(d,'expiryDate'),quantity:val(d,'quantity')}]}))}>
     <input name="receiptNumber" placeholder="Goods received note" required/>
