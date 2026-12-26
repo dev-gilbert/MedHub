@@ -1,0 +1,42 @@
+package rw.medhub.laboratory;
+
+import java.util.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/facilities/{facilityId}/laboratory")
+public class LaboratoryController {
+    private final LaboratoryService lab;
+    public LaboratoryController(LaboratoryService lab) { this.lab=lab; }
+
+    @GetMapping("/worklist")
+    public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) {
+        return lab.worklist(facilityId);
+    }
+    @PostMapping("/cases") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> register(@PathVariable UUID facilityId,@Valid @RequestBody OrderRequest r) {
+        return Map.of("id",lab.register(facilityId,r.orderId()));
+    }
+    @PostMapping("/cases/{id}/specimen") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void specimen(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody SpecimenRequest r) {
+        lab.specimen(facilityId,id,r.action(),r.detail());
+    }
+    @PutMapping("/cases/{id}/draft") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void draft(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody DraftRequest r) {
+        lab.draft(facilityId,id,r.resultText());
+    }
+    @PostMapping("/cases/{id}/verify") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> verify(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        return Map.of("id",lab.verify(facilityId,id));
+    }
+    @GetMapping("/cases/{id}/results")
+    public List<Map<String,Object>> results(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        return lab.results(facilityId,id);
+    }
+    public record OrderRequest(@NotNull UUID orderId) {}
+    public record SpecimenRequest(@NotBlank String action,@Size(max=500) String detail) {}
+    public record DraftRequest(@NotBlank @Size(max=20000) String resultText) {}
+}
