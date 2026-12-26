@@ -69,7 +69,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
-  const form=host.querySelector('article form');
+  const form=Array.from(host.querySelectorAll('article form')).find(f=>f.querySelector('input[name="reason"]'));
   expect(form).toBeTruthy();
   form!.querySelector<HTMLInputElement>('input[name="reason"]')!.value='Synthetic duplicate order';
   await act(async()=>{form!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
