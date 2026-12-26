@@ -39,4 +39,13 @@ public class LaboratoryController {
     public record OrderRequest(@NotNull UUID orderId) {}
     public record SpecimenRequest(@NotBlank String action,@Size(max=500) String detail) {}
     public record DraftRequest(@NotBlank @Size(max=20000) String resultText) {}
+    @PutMapping("/cases/{id}/amendment") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void amendment(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody AmendmentRequest r) {
+        lab.amendmentDraft(facilityId,id,r.resultText(),r.reason());
+    }
+    @PostMapping("/cases/{id}/amendment/verify") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> verifyAmendment(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        return Map.of("id",lab.verifyAmendment(facilityId,id));
+    }
+    public record AmendmentRequest(@NotBlank @Size(max=20000) String resultText,@NotBlank @Size(max=4000) String reason) {}
 }
