@@ -48,7 +48,7 @@ class AppointmentConcurrencyIntegrationTest {
                     """,patient,tenant,facility,"AC-"+patient.toString().substring(0,12),actor);
                 db.update("""
                     insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason)
-                    values(?,?,?,?,'Synthetic appointment concurrency fixture')
+                    values(?,?,?,?,'SYNTHETIC_RACE')
                     """,tenant,facility,patient,actor);
             }
             db.update("""
