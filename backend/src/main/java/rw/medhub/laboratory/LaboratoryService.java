@@ -242,6 +242,7 @@ public class LaboratoryService {
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
+            join patient_records p on p.tenant_id=o.tenant_id and p.id=o.patient_id and p.record_status='ACTIVE'
             where n.tenant_id=? and n.facility_id=? and n.recipient_user_id=?
             order by n.created_at desc,n.id
             """,t,f,user);
@@ -258,6 +259,7 @@ public class LaboratoryService {
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
+            join patient_records p on p.tenant_id=o.tenant_id and p.id=o.patient_id and p.record_status='ACTIVE'
             where n.tenant_id=? and n.facility_id=? and n.id=? for update of n
             """,t,f,notificationId);
         if(!user.equals(row.get("recipient_user_id")))
