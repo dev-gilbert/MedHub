@@ -14,9 +14,10 @@ This register separates engineering verification from clinical, privacy, securit
 |---|---|---|
 | Laboratory order to verified result | `LaboratoryWorkflowIntegrationTest` | Synthetic order registration, collection, receipt, draft, independent verification, amendment and immutable result history |
 | Specimen rejection and recollection | `LaboratoryWorkflowIntegrationTest` | Rejection reason and actor recorded; recollection uses a new specimen reference; custody events are append-only and sequenced |
+| Laboratory turnaround and queue aging | `LaboratoryWorkflowIntegrationTest` | Facility-scoped 30-day metrics for collection, receipt, verification, open queue and aged requests |
 | Laboratory concurrency and authorization | `LaboratoryWorkflowIntegrationTest`, `LaboratoryServiceTest` | Concurrent collection is serialized; permission checks fail closed; final records cannot be rewritten |
 | Laboratory browser interactions | `LaboratoryWorkspace.browser.test.tsx` | Registration, collection, receipt, result draft, verification and recollection interactions |
-| Pharmacy prescription lifecycle | `PharmacyWorkflowIntegrationTest` | Independent review, pending/approved cancellation, partial and final dispensing, idempotent retries and dispense returns |
+| Pharmacy prescription lifecycle | `PharmacyWorkflowIntegrationTest` | Independent review, pending/approved cancellation, partial and final dispensing, idempotent retries, cancellation and dispense returns requiring explicit unadministered attestation |
 | Pharmacy concurrency and expiry | `PharmacyWorkflowIntegrationTest` | Concurrent stock exhaustion and partial dispensing, expired-lot denial and expiry boundary checks |
 | Pharmacy browser interactions | `PharmacyWorkspace.browser.test.tsx`, Playwright `pharmacy-workflow.spec.ts` | Review, partial dispensing, cancellation and return interaction coverage |
 | Supplier procurement and receiving | `PharmacySupplyWorkflowIntegrationTest` | Supplier, purchase order, approval, receipt, lot creation and duplicate request protection |
@@ -25,9 +26,9 @@ This register separates engineering verification from clinical, privacy, securit
 | Low-stock and expiry alerts | `PharmacySupplyWorkflowIntegrationTest` | Configured reorder threshold, near-expiry and expired-stock alerts |
 | Authorization | Pharmacy authorization and service permission tests | Facility permission checks and tenant-scoped access paths |
 
-**Completed automated CI evidence:** commit `f5468fffb4b925c7fad51192c9f797332db3d5d5`, workflow run [#1663](https://github.com/dev-gilbert/MedHub/actions/runs/52021433929). Both backend and frontend jobs completed successfully, including PostgreSQL-backed tests, frontend lint/type-check/Vitest, Chromium Playwright browser interaction tests, and build/configuration checks.
+**Completed automated CI evidence:** code commit `5c298e2b4108e8069961a43a2ee0b4ee40326658`, workflow run [#1704](https://github.com/dev-gilbert/MedHub/actions/runs/52022109662). Both backend and frontend jobs completed successfully, including PostgreSQL-backed integration tests, frontend lint/type-check/Vitest, Chromium Playwright browser interaction tests, backend and frontend container builds, Compose validation and Keycloak/production configuration checks.
 
-The later commits on this branch update documentation only; no application code changed after the tested commit. Failed runs before #1663 are not acceptance evidence.
+The later commit on this branch updates project documentation only; no application code changed after the tested commit. Failed runs before #1704 are not acceptance evidence.
 
 ## 2. Human UAT register
 
@@ -78,7 +79,7 @@ The following requirements are not represented as complete:
 - Analyzer adapters, vendor mappings, message validation, retry/dead-letter and contract tests.
 - Full prescription dose, route, frequency, duration and signing/authorization governance.
 - Authorized medication substitution, patient medication history and medication-administration safety checks.
-- Full dispense reversal policy and integration with medication-administration records. Returned stock currently relies on a pharmacist's explicit unadministered attestation; the system cannot independently confirm administration until a medication-administration workflow exists.
+- Full dispense reversal policy and integration with medication-administration records. Returned stock requires a pharmacist's explicit unadministered attestation; the system cannot independently confirm administration until a medication-administration workflow exists.
 - Inventory valuation and supplier integration contracts.
 
 These require clinical policy, external interface specifications or additional engineering before Phase 3 can exit.
