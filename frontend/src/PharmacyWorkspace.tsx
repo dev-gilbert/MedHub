@@ -14,7 +14,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  }
  async function loadMedicationHistory(e:FormEvent<HTMLFormElement>) {
   e.preventDefault();const form=e.currentTarget;const patientId=String(new FormData(form).get('historyPatientId')??'');
-  setBusy(true);setError('');setHistory([]);
+  setBusy(true);setError('');setHistory([]);setAdministrationHistory([]);
   try{const [medications,events]=await Promise.all([call<Row[]>(base+'/patients/'+patientId+'/medication-history'),call<Row[]>(base+'/patients/'+patientId+'/administration-history')]);setHistory(medications);setAdministrationHistory(events);}
   catch(e){setError(String(e));}
   finally{setBusy(false);}
