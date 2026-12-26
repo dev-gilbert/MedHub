@@ -259,8 +259,6 @@ public class PharmacyService {
         Map<String,Object> p=lockPrescription(t,f,prescription);
         if(!Set.of("PARTIALLY_DISPENSED","DISPENSED").contains(p.get("status")))
             throw new IllegalArgumentException("Only a partially or fully dispensed prescription can be administered");
-        if(!p.get("patient_id").equals(original.get("patient_id")) && original.containsKey("patient_id"))
-            throw new IllegalArgumentException("Dispense patient does not match prescription");
         if("ADMINISTERED".equals(outcome)) {
             if(Boolean.TRUE.equals(lotRow.get("expired")))
                 throw new IllegalArgumentException("Expired medication cannot be administered");
@@ -443,4 +441,6 @@ public class PharmacyService {
         UUID t=scope(f,"pharmacy.read");
         return db.queryForList("select * from pharmacy_movements where tenant_id=? and facility_id=? order by created_at,id",t,f);
     }
+    public record AdministrationInput(String outcome,BigDecimal quantity,String routeCode,String reason,String idempotencyKey) {}
+
 }
