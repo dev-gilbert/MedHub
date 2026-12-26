@@ -253,8 +253,12 @@ public class LaboratoryService {
         if(!StringUtils.hasText(note)||note.trim().length()<5)
             throw new IllegalArgumentException("A clinical acknowledgement note is required");
         Map<String,Object> row=db.queryForMap("""
-            select recipient_user_id,status from lab_critical_notifications
-            where tenant_id=? and facility_id=? and id=? for update
+            select n.recipient_user_id,n.status from lab_critical_notifications n
+            join lab_cases c on c.tenant_id=n.tenant_id and c.facility_id=n.facility_id and c.id=n.case_id
+            join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
+            join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
+              and a.patient_id=o.patient_id and a.access_status='ACTIVE'
+            where n.tenant_id=? and n.facility_id=? and n.id=? for update of n
             """,t,f,notificationId);
         if(!user.equals(row.get("recipient_user_id")))
             throw new AccessDeniedException("Only the assigned ordering clinician may acknowledge this critical result");
