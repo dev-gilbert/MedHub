@@ -153,6 +153,8 @@ public class PharmacyService {
     @Transactional
     public UUID dispense(UUID f,UUID id,UUID lot,String key) {
         UUID t=scope(f,"pharmacy.dispense"),u=actor(t);
+        // Keep lock order consistent with the database ledger trigger: lot, then prescription.
+        var l=lockLot(t,f,lot);
         var r=lockPrescription(t,f,id);
         if("DISPENSED".equals(r.get("status"))) {
             var e=db.queryForMap("select id,lot_id,idempotency_key from pharmacy_movements where tenant_id=? and facility_id=? and prescription_id=? and kind='DISPENSE'",t,f,id);
@@ -160,7 +162,6 @@ public class PharmacyService {
             throw new IllegalArgumentException("Already dispensed");
         }
         if(!"APPROVED".equals(r.get("status"))) throw new IllegalArgumentException("Approved prescription required");
-        var l=lockLot(t,f,lot);
         if(!r.get("medication_id").equals(l.get("medication_id")) || Boolean.TRUE.equals(l.get("expired")))
             throw new IllegalArgumentException("Matching unexpired lot required");
         BigDecimal q=(BigDecimal)r.get("quantity");
