@@ -178,4 +178,49 @@ describe('PharmacyWorkspace browser interactions',()=>{
   });
  });
 
+
+ it('submits a substitution request and captures the prescriber decision',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  let substitutionStatus='PENDING';
+  const meds=[{id:'med-original',code:'SYN-A',name:'Original medicine',strength:'10 mg',unit:'tablet'},
+   {id:'med-substitute',code:'SYN-B',name:'Approved alternative',strength:'5 mg',unit:'tablet'}];
+  const rx={id:'rx-sub',status:'APPROVED',patient_id:'patient-1',medication_id:'med-original',
+   name:'Original medicine',strength:'10 mg',quantity:'2',dispensed_quantity:'0',
+   dose_instruction:'1 tablet',route_code:'ORAL',frequency_instruction:'once daily',duration_instruction:'2 days',
+   instructions:'Synthetic substitution directions'};
+  const sub={id:'sub-1',patient_id:'patient-1',prescription_id:'rx-sub',original_name:'Original medicine',
+   original_strength:'10 mg',substitute_name:'Approved alternative',substitute_strength:'5 mg',
+   reason:'Original unavailable',status:substitutionStatus};
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog'))return meds as T;
+   if(path.endsWith('/inventory'))return [] as T;
+   if(path.endsWith('/prescriptions'))return [rx] as T;
+   if(path.endsWith('/ledger'))return [] as T;
+   if(path.endsWith('/administrations/worklist'))return [] as T;
+   if(path.endsWith('/substitution-requests')&&init?.method!=='POST')return [{...sub,status:substitutionStatus}] as T;
+   if(path.endsWith('/prescriptions/rx-sub/substitution-requests'))return {id:'sub-1'} as T;
+   if(path.endsWith('/substitution-requests/sub-1/decision')){substitutionStatus='APPROVED';return undefined as T;}
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const requestForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="substituteMedicationId"]'))!;
+  (requestForm.querySelector('[name="substituteMedicationId"]') as HTMLSelectElement).value='med-substitute';
+  (requestForm.querySelector('[name="substitutionReason"]') as HTMLInputElement).value='Original unavailable';
+  (requestForm.querySelector('[name="substitutionKey"]') as HTMLInputElement).value='sub-browser-1';
+  await act(async()=>requestForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const requestPost=calls.find(x=>x.path.endsWith('/prescriptions/rx-sub/substitution-requests')&&x.init?.method==='POST');
+  expect(JSON.parse(String(requestPost?.init?.body))).toEqual({
+   substituteMedicationId:'med-substitute',reason:'Original unavailable',idempotencyKey:'sub-browser-1'
+  });
+  const decisionForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="decision"]'))!;
+  (decisionForm.querySelector('[name="decision"]') as HTMLSelectElement).value='APPROVE';
+  (decisionForm.querySelector('[name="decisionNote"]') as HTMLInputElement).value='Approved by original prescriber';
+  await act(async()=>decisionForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const decisionPost=calls.find(x=>x.path.endsWith('/substitution-requests/sub-1/decision')&&x.init?.method==='POST');
+  expect(JSON.parse(String(decisionPost?.init?.body))).toEqual({decision:'APPROVE',note:'Approved by original prescriber'});
+  expect(host.textContent).toContain('Approved by original prescriber. Dispense only the approved substitute.');
+ });
+
 });
