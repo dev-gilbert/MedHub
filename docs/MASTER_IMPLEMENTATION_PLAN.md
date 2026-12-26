@@ -210,6 +210,7 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 ## 6. Phase 3: diagnostics and medication
 
 **Entry status: ENGINEERING IN PROGRESS by explicit project-owner direction. Phase 2 release/governance gates remain open; no production release or Phase 4 transition is authorized.**
+**Latest automated Phase 3 evidence:** code commit `f5468fffb4b925c7fad51192c9f797332db3d5d5` passed both backend and frontend jobs in [CI run #1663](https://github.com/dev-gilbert/MedHub/actions/runs/52021433929). This covers the synthetic integration suite, frontend tests, Chromium Playwright workflow and build/configuration checks. This is not human UAT or external approval.
 
 ### Laboratory
 - [ ] P3-LAB-01 Laboratory department/service-point configuration.
@@ -218,7 +219,7 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [ ] P3-LAB-04 Specimen collection, patient/order matching, barcode and accessioning.
 - [x] P3-LAB-05 Specimen receipt, rejection, recollection and reason history.
 - [x] P3-LAB-06 Chain of custody and specimen lifecycle.
-- [ ] P3-LAB-07 Result entry, validation, verification and signed result provenance.
+- [ ] P3-LAB-07 Result entry, validation, verification and signed result provenance. (partial scope exists; full acceptance remains open)
 - [x] P3-LAB-08 Result amendment/correction without silent overwrite.
 - [ ] P3-LAB-09 Critical result escalation, recipient acknowledgement and clinician review.
 - [x] P3-LAB-10 Turnaround-time metrics and worklist aging.
@@ -231,7 +232,7 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [ ] P3-PHA-03 Pharmacist review and clarification workflow.
 - [x] P3-PHA-04 Dispensing worklists and full/partial dispensing.
 - [ ] P3-PHA-05 Substitution with authorization, reason and traceability.
-- [ ] P3-PHA-06 Dispensing cancellation, return and reversal.
+- [ ] P3-PHA-06 Dispensing cancellation, return and reversal. (partial scope exists; full acceptance remains open)
 - [ ] P3-PHA-07 Patient medication history.
 - [ ] P3-PHA-08 Medication administration foundations and safety checks.
 - [x] P3-PHA-09 Prescription/dispensing audit and access control.
@@ -244,14 +245,15 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [x] P3-INV-05 Immutable stock movement ledger.
 - [x] P3-INV-06 Transfers, adjustments, returns and stocktake with reason/actor.
 - [x] P3-INV-07 Low-stock, near-expiry and expired-stock alerts. (facility-configurable thresholds)
-- [ ] P3-INV-08 Inventory valuation and reconciliation.
+- [Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md)
+- [ ] P3-INV-08 Inventory valuation and reconciliation. (partial scope exists; full acceptance remains open)
 - [ ] P3-INV-09 Supplier integration adapters and contract tests.
 - [Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md)
 
 ### Phase 3 exit
 - [ ] Qualified laboratory and pharmacy stakeholders approve workflows and terminology.
-- [ ] Specimen/result traceability tests pass end to end.
-- [ ] Prescription/dispensing safety tests pass.
+- [x] Specimen/result traceability tests pass end to end. (automated synthetic integration tests; human UAT still pending)
+- [x] Prescription/dispensing safety tests pass. (automated workflow and concurrency tests; clinical approval still pending)
 - [ ] Stock movement and financial/inventory reconciliation pass.
 - [ ] Analyzer/supplier contract tests pass.
 - [ ] Synthetic role-based UAT passes.
