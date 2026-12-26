@@ -57,6 +57,10 @@ class PharmacyWorkflowIntegrationTest {
    .issuer("https://medhub.test").subject(user.toString()).build();
   SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
  }
+ private UUID prescribe(Fixture x,UUID medication,BigDecimal quantity,String instructions){
+  return pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medication,quantity,
+   "1 tablet","ORAL","once daily","5 days",instructions);
+ }
  @Test void prescriptionCanBeReviewedAndDispensedExactlyOnce(){
   Fixture x=fixture(); authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-001","Synthetic medication","10 mg","tablet");
@@ -89,7 +93,7 @@ class PharmacyWorkflowIntegrationTest {
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-002","Synthetic medication","5 mg","tablet");
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  UUID rx=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
   assertThrows(org.springframework.security.access.AccessDeniedException.class,
    ()->pharmacy.review(x.facility(),rx,true,"Self review"));
  }
@@ -101,8 +105,8 @@ class PharmacyWorkflowIntegrationTest {
   UUID today=pharmacy.lot(x.facility(),med,"EXPIRES-TODAY",databaseToday);
   pharmacy.stock(x.facility(),expired,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","expired-receipt");
   pharmacy.stock(x.facility(),today,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","today-receipt");
-  UUID rxExpired=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
-  UUID rxToday=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  UUID rxExpired=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
+  UUID rxToday=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rxExpired,true,"Review");
   pharmacy.review(x.facility(),rxToday,true,"Review");
@@ -153,7 +157,7 @@ class PharmacyWorkflowIntegrationTest {
  @Test void unfilledPrescriptionCanBeCancelledButPartiallyDispensedCannot() {
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-006","Synthetic medication","4 mg","tablet");
-  UUID pending=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic cancellation test");
+  UUID pending=prescribe(x,med,BigDecimal.ONE,"Synthetic cancellation test");
   pharmacy.cancelPrescription(x.facility(),pending,"Synthetic duplicate order");
   assertEquals("CANCELLED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),pending)));
   UUID lot=pharmacy.lot(x.facility(),med,"CANCEL-PARTIAL-LOT",LocalDate.now().plusDays(30));
