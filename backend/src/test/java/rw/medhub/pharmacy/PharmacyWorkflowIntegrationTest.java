@@ -75,12 +75,15 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
   UUID secondMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-2",new BigDecimal("2"));
   UUID finalMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3");
+  UUID returned=pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return","return-e2e-1");
+  assertEquals(returned,pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return","return-e2e-1"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.6"),"Excess return","return-e2e-2"));
   assertNotNull(secondMovement);assertNotNull(finalMovement);
   assertEquals(finalMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
   assertEquals("DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
   assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
-  assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals(new BigDecimal("1.500"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
@@ -145,5 +148,18 @@ class PharmacyWorkflowIntegrationTest {
    assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
    assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
   } finally {pool.shutdownNow();}
+ }
+ @Test void unfilledPrescriptionCanBeCancelledButPartiallyDispensedCannot() {
+  Fixture x=fixture();authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-006","Synthetic medication","4 mg","tablet");
+  UUID pending=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic cancellation test");
+  pharmacy.cancelPrescription(x.facility(),pending,"Synthetic duplicate order");
+  assertEquals("CANCELLED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),pending)));
+  UUID lot=pharmacy.lot(x.facility(),med,"CANCEL-PARTIAL-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("3"),"Synthetic opening stock","cancel-partial-receipt");
+  UUID partial=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic partial order");
+  authenticate(x.pharmacist());pharmacy.review(x.facility(),partial,true,"Independent review");
+  pharmacy.dispense(x.facility(),partial,lot,"cancel-partial-dispense",BigDecimal.ONE);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.cancelPrescription(x.facility(),partial,"Cannot cancel a partially dispensed prescription"));
  }
 }
