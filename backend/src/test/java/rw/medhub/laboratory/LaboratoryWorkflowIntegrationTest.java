@@ -273,10 +273,6 @@ class LaboratoryWorkflowIntegrationTest {
     void catalogueDraftRequiresIndependentApprovalAndRetirement() {
         Fixture x=fixture();
         UUID oldVersion=new TransactionTemplate(manager).execute(tx->db.queryForObject(
-            "select catalog_version_id from lab_cases where tenant_id=? and order_id is null",
-            UUID.class,x.tenant()));
-        // The fixture's approved version is read directly from its service mapping.
-        oldVersion=new TransactionTemplate(manager).execute(tx->db.queryForObject(
             "select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=? and status='APPROVED'",
             UUID.class,x.tenant(),x.facility(),x.service()));
         authenticate(x.verifier());
