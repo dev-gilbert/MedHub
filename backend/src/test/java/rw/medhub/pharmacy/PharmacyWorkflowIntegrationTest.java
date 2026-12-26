@@ -65,8 +65,8 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
   UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic test dose");
-  assertThrows(DataAccessException.class,()->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx));
-  assertThrows(DataAccessException.class,()->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx)));
+  assertThrows(DataAccessException.class,()->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx)));
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
   UUID movement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
@@ -117,8 +117,8 @@ class PharmacyWorkflowIntegrationTest {
    Future<Boolean> a=pool.submit(one),b=pool.submit(two);start.countDown();
    int successes=(a.get(15,TimeUnit.SECONDS)?1:0)+(b.get(15,TimeUnit.SECONDS)?1:0);
    assertEquals(1,successes);
-   assertEquals(new BigDecimal("3.000"),db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot));
-   assertEquals(1,db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot));
+   assertEquals(new BigDecimal("3.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+   assertEquals(1,new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and lot_id=? and kind='DISPENSE'",Integer.class,x.tenant(),lot)));
   }catch(Exception e){throw new AssertionError("Concurrent dispensing test failed",e);}
   finally{pool.shutdownNow();}
  }
