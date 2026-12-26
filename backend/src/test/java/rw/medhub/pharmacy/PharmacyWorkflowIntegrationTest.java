@@ -86,6 +86,15 @@ class PharmacyWorkflowIntegrationTest {
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
   UUID firstMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1"));
   assertEquals(firstMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1")));
+  UUID held=pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("HELD",BigDecimal.ZERO,null,"Synthetic clinical hold","mar-held-1"));
+  assertNotNull(held);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"INTRAVENOUS","Wrong route","mar-wrong-route")));
+  UUID administered=pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1"));
+  assertEquals(administered,pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1")));
   assertEquals("PARTIALLY_DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
   assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
   UUID secondMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-2",new BigDecimal("2"));
@@ -94,6 +103,9 @@ class PharmacyWorkflowIntegrationTest {
   UUID returned=pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return",true,"return-e2e-1");
   assertEquals(returned,pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return",true,"return-e2e-1"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.6"),"Excess return",true,"return-e2e-2"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.1"),"ORAL","Excess administration","mar-excess")));
+
   assertNotNull(secondMovement);assertNotNull(finalMovement);
   assertEquals(finalMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
@@ -103,6 +115,9 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals("ORAL",history.get(0).get("route_code"));
   assertEquals(new BigDecimal("4.000"),history.get(0).get("ledger_dispensed_quantity"));
   assertEquals(new BigDecimal("0.500"),history.get(0).get("returned_quantity"));
+  assertEquals(new BigDecimal("0.500"),history.get(0).get("administered_quantity"));
+  assertEquals(2,pharmacy.administrationHistory(x.facility(),x.patient()).size());
+  assertEquals(2,pharmacy.administrationWorklist(x.facility()).size());
   assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
   assertEquals(new BigDecimal("1.500"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
