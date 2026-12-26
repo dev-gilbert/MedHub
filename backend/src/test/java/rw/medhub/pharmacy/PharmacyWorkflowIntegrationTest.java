@@ -68,7 +68,7 @@ class PharmacyWorkflowIntegrationTest {
   UUID receipt=pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic test dose");
+  UUID rx=prescribe(x,med,new BigDecimal("4"),"Synthetic test dose");
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx)));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx)));
   authenticate(x.pharmacist());
@@ -119,8 +119,8 @@ class PharmacyWorkflowIntegrationTest {
   LocalDate databaseToday=db.queryForObject("select current_date",LocalDate.class);
   UUID lot=pharmacy.lot(x.facility(),med,"RACE-LOT",databaseToday.plusDays(10));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("10"),"Synthetic opening stock","race-receipt");
-  UUID first=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order one");
-  UUID second=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order two");
+  UUID first=prescribe(x,med,new BigDecimal("7"),"Synthetic order one");
+  UUID second=prescribe(x,med,new BigDecimal("7"),"Synthetic order two");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),first,true,"Independent review one");
   pharmacy.review(x.facility(),second,true,"Independent review two");
   ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
@@ -141,7 +141,7 @@ class PharmacyWorkflowIntegrationTest {
   LocalDate databaseToday=new TransactionTemplate(manager).execute(tx->db.queryForObject("select current_date",LocalDate.class));
   UUID lot=pharmacy.lot(x.facility(),med,"PARTIAL-RACE-LOT",databaseToday.plusDays(12));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("4"),"Synthetic opening stock","partial-race-receipt");
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic partial order");
+  UUID rx=prescribe(x,med,new BigDecimal("4"),"Synthetic partial order");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),rx,true,"Independent review");
   ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
   try {
@@ -162,7 +162,7 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals("CANCELLED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),pending)));
   UUID lot=pharmacy.lot(x.facility(),med,"CANCEL-PARTIAL-LOT",LocalDate.now().plusDays(30));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("3"),"Synthetic opening stock","cancel-partial-receipt");
-  UUID partial=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic partial order");
+  UUID partial=prescribe(x,med,new BigDecimal("2"),"Synthetic partial order");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),partial,true,"Independent review");
   pharmacy.dispense(x.facility(),partial,lot,"cancel-partial-dispense",BigDecimal.ONE);
   assertThrows(IllegalArgumentException.class,()->pharmacy.cancelPrescription(x.facility(),partial,"Cannot cancel a partially dispensed prescription"));
