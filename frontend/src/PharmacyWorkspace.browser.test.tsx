@@ -182,8 +182,8 @@ describe('PharmacyWorkspace browser interactions',()=>{
  it('submits a substitution request and captures the prescriber decision',async()=>{
   const calls:Array<{path:string;init?:RequestInit}>=[];
   let substitutionStatus='PENDING';
-  const meds=[{id:'med-original',code:'SYN-A',name:'Original medicine',strength:'10 mg',unit:'tablet'},
-   {id:'med-substitute',code:'SYN-B',name:'Approved alternative',strength:'5 mg',unit:'tablet'}];
+  const meds=[{id:'med-original',code:'SYN-A',name:'Original medicine',strength:'10 mg',unit:'tablet',active:true},
+   {id:'med-substitute',code:'SYN-B',name:'Approved alternative',strength:'5 mg',unit:'tablet',active:true}];
   const rx={id:'rx-sub',status:'APPROVED',patient_id:'patient-1',medication_id:'med-original',
    name:'Original medicine',strength:'10 mg',quantity:'2',dispensed_quantity:'0',
    dose_instruction:'1 tablet',route_code:'ORAL',frequency_instruction:'once daily',duration_instruction:'2 days',
