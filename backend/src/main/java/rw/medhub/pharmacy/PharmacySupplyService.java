@@ -289,9 +289,9 @@ public class PharmacySupplyService {
             values(?,?,?,'RECEIPT',?,?,?,?) returning id
             """,UUID.class,tenant,destinationFacility,destinationLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-IN",user);
         db.update("""
-            insert into pharmacy_stock_transfers(tenant_id,source_facility_id,destination_facility_id,source_lot_id,destination_lot_id,quantity,idempotency_key,created_by,source_movement_id,destination_movement_id)
-            values(?,?,?,?,?,?,?,?,?,?)
-            """,tenant,sourceFacility,destinationFacility,sourceLot,destinationLot,amount,idempotency,user,sourceMovement,destinationMovement);
+            insert into pharmacy_stock_transfers(id,tenant_id,source_facility_id,destination_facility_id,source_lot_id,destination_lot_id,quantity,idempotency_key,created_by,source_movement_id,destination_movement_id)
+            values(?,?,?,?,?,?,?,?,?,?,?)
+            """,transfer,tenant,sourceFacility,destinationFacility,sourceLot,destinationLot,amount,idempotency,user,sourceMovement,destinationMovement);
         event(sourceFacility,transfer,"stock_transfer.posted");
         return transfer;
     }
