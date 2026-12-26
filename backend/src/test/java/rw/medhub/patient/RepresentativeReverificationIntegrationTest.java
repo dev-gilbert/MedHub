@@ -46,7 +46,7 @@ class RepresentativeReverificationIntegrationTest {
 
     private Fixture fixture() {
         UUID tenant=UUID.randomUUID(), facility=UUID.randomUUID(), first=UUID.randomUUID(),
-            second=UUID.randomUUID(), patient=UUID.randomUUID(), relationship=UUID.randomUUID(),
+            second=UUID.randomUUID(), capture=UUID.randomUUID(), patient=UUID.randomUUID(), relationship=UUID.randomUUID(),
             authority=UUID.randomUUID();
         TenantContext.setTenantId(tenant);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
