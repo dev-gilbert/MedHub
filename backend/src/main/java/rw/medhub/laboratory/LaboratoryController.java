@@ -1,6 +1,7 @@
 package rw.medhub.laboratory;
 
 import java.util.*;
+import java.time.LocalDate;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,13 @@ public class LaboratoryController {
     private final LaboratoryService lab;
     public LaboratoryController(LaboratoryService lab) { this.lab=lab; }
 
+    @GetMapping("/metrics/turnaround")
+    public Map<String,Object> turnaround(@PathVariable UUID facilityId,
+        @RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate to) {
+        LocalDate end=to==null?LocalDate.now():to;
+        LocalDate start=from==null?end.minusDays(30):from;
+        return lab.turnaroundMetrics(facilityId,start,end);
+    }
     @GetMapping("/worklist")
     public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) {
         return lab.worklist(facilityId);
