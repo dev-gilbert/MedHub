@@ -139,6 +139,7 @@ public class PharmacyService {
               r.cancellation_reason,m.code,m.name,m.strength,m.unit,
               coalesce(d.dispense_count,0) as dispense_count,
               coalesce(d.dispensed_quantity,0) as ledger_dispensed_quantity,
+              coalesce(d.administered_quantity,0) as administered_quantity,
               coalesce(d.returned_quantity,0) as returned_quantity
             from pharmacy_prescriptions r
             join pharmacy_medications m on m.tenant_id=r.tenant_id and m.facility_id=r.facility_id and m.id=r.medication_id
@@ -147,6 +148,9 @@ public class PharmacyService {
             join patient_records p on p.tenant_id=r.tenant_id and p.id=r.patient_id and p.record_status='ACTIVE'
             left join lateral (
               select count(*) as dispense_count,coalesce(sum(pm.quantity),0) as dispensed_quantity,
+                coalesce((select sum(a.administered_quantity) from pharmacy_administration_events a
+                  where a.tenant_id=r.tenant_id and a.facility_id=r.facility_id
+                    and a.prescription_id=r.id and a.outcome='ADMINISTERED'),0) as administered_quantity,
                 coalesce((select sum(dr.quantity) from pharmacy_dispense_returns dr
                   join pharmacy_movements original on original.tenant_id=dr.tenant_id
                     and original.facility_id=dr.facility_id and original.id=dr.original_movement_id
@@ -159,6 +163,127 @@ public class PharmacyService {
             where r.tenant_id=? and r.facility_id=? and r.patient_id=?
             order by r.prescribed_at desc,r.id
             """,t,f,patientId);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> administrationWorklist(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select d.id as dispense_movement_id,d.quantity as dispensed_quantity,
+              p.id as prescription_id,p.patient_id,p.status as prescription_status,
+              p.dose_instruction,p.route_code,p.frequency_instruction,p.duration_instruction,
+              p.instructions,m.name,m.strength,m.unit,l.lot_number,l.expiry_date,
+              coalesce(a.administered_quantity,0) as administered_quantity,
+              coalesce(r.returned_quantity,0) as returned_quantity,
+              d.quantity-coalesce(a.administered_quantity,0)-coalesce(r.returned_quantity,0) as available_quantity
+            from pharmacy_movements d
+            join pharmacy_prescriptions p on p.tenant_id=d.tenant_id and p.facility_id=d.facility_id and p.id=d.prescription_id
+            join pharmacy_medications m on m.tenant_id=p.tenant_id and m.facility_id=p.facility_id and m.id=p.medication_id
+            join pharmacy_lots l on l.tenant_id=d.tenant_id and l.facility_id=d.facility_id and l.id=d.lot_id
+            join patient_facility_access x on x.tenant_id=p.tenant_id and x.facility_id=p.facility_id
+              and x.patient_id=p.patient_id and x.access_status='ACTIVE'
+            join patient_records pr on pr.tenant_id=p.tenant_id and pr.id=p.patient_id and pr.record_status='ACTIVE'
+            left join lateral (select coalesce(sum(administered_quantity),0) as administered_quantity
+              from pharmacy_administration_events a where a.tenant_id=d.tenant_id and a.facility_id=d.facility_id
+                and a.dispense_movement_id=d.id and a.outcome='ADMINISTERED') a on true
+            left join lateral (select coalesce(sum(quantity),0) as returned_quantity
+              from pharmacy_dispense_returns r where r.tenant_id=d.tenant_id and r.facility_id=d.facility_id
+                and r.original_movement_id=d.id) r on true
+            where d.tenant_id=? and d.facility_id=? and d.kind='DISPENSE'
+              and d.quantity>coalesce(a.administered_quantity,0)+coalesce(r.returned_quantity,0)
+            order by p.patient_id,p.prescribed_at,d.created_at,d.id
+            """,t,f);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> administrationHistory(UUID f,UUID patientId) {
+        UUID t=scope(f,"pharmacy.read");
+        Integer access=db.queryForObject("""
+            select count(*) from patient_facility_access a
+            join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+            where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+              and a.access_status='ACTIVE' and p.record_status='ACTIVE'
+            """,Integer.class,t,f,patientId);
+        if(access==null || access!=1) throw new AccessDeniedException("Active patient facility access is required");
+        return db.queryForList("""
+            select a.id,a.outcome,a.administered_quantity,a.route_code,a.reason,a.administered_at,a.administered_by,
+              p.id as prescription_id,p.dose_instruction,p.frequency_instruction,p.duration_instruction,
+              m.name,m.strength,m.unit,d.id as dispense_movement_id
+            from pharmacy_administration_events a
+            join pharmacy_prescriptions p on p.tenant_id=a.tenant_id and p.facility_id=a.facility_id and p.id=a.prescription_id
+            join pharmacy_medications m on m.tenant_id=p.tenant_id and m.facility_id=p.facility_id and m.id=p.medication_id
+            join pharmacy_movements d on d.tenant_id=a.tenant_id and d.facility_id=a.facility_id and d.id=a.dispense_movement_id
+            where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+            order by a.administered_at desc,a.id
+            """,t,f,patientId);
+    }
+
+    @Transactional
+    public UUID recordAdministration(UUID f,UUID dispenseMovementId,AdministrationInput input) {
+        UUID t=scope(f,"medication.administer"),u=actor(t);
+        String key=required(input.idempotencyKey());
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,t+":"+f+":"+key);
+        List<Map<String,Object>> prior=db.queryForList("""
+            select id,dispense_movement_id,outcome,administered_quantity,route_code,reason
+            from pharmacy_administration_events where tenant_id=? and facility_id=? and idempotency_key=?
+            """,t,f,key);
+        String outcome=required(input.outcome()).toUpperCase(Locale.ROOT);
+        if(!Set.of("ADMINISTERED","NOT_GIVEN","HELD").contains(outcome))
+            throw new IllegalArgumentException("Invalid medication administration outcome");
+        BigDecimal quantity="ADMINISTERED".equals(outcome)?positive(input.quantity()):BigDecimal.ZERO;
+        String route="ADMINISTERED".equals(outcome)?required(input.routeCode()).toUpperCase(Locale.ROOT):null;
+        String reason=StringUtils.hasText(input.reason())?input.reason().trim():null;
+        if(!"ADMINISTERED".equals(outcome) && !StringUtils.hasText(reason))
+            throw new IllegalArgumentException("A reason is required when a medication is not given or is held");
+        if(!"ADMINISTERED".equals(outcome) && input.quantity()!=null && input.quantity().signum()!=0)
+            throw new IllegalArgumentException("Not-given and held events must have zero administered quantity");
+
+        if(!prior.isEmpty()) {
+            Map<String,Object> old=prior.get(0);
+            if(!dispenseMovementId.equals(old.get("dispense_movement_id")) || !outcome.equals(old.get("outcome"))
+                || quantity.compareTo((BigDecimal)old.get("administered_quantity"))!=0
+                || !Objects.equals(route,old.get("route_code")) || !Objects.equals(reason,old.get("reason")))
+                throw new IllegalArgumentException("Administration idempotency key conflict");
+            return (UUID)old.get("id");
+        }
+
+        Map<String,Object> original=db.queryForMap("""
+            select lot_id,kind,prescription_id,quantity from pharmacy_movements
+            where tenant_id=? and facility_id=? and id=?
+            """,t,f,dispenseMovementId);
+        if(!"DISPENSE".equals(original.get("kind")) || original.get("prescription_id")==null)
+            throw new IllegalArgumentException("A posted dispense movement is required");
+        UUID lot=(UUID)original.get("lot_id"),prescription=(UUID)original.get("prescription_id");
+        Map<String,Object> lotRow=lockLot(t,f,lot);
+        db.queryForMap("select id from pharmacy_movements where tenant_id=? and facility_id=? and id=? for update",t,f,dispenseMovementId);
+        Map<String,Object> p=lockPrescription(t,f,prescription);
+        if(!Set.of("PARTIALLY_DISPENSED","DISPENSED").contains(p.get("status")))
+            throw new IllegalArgumentException("Only a partially or fully dispensed prescription can be administered");
+        if(!p.get("patient_id").equals(original.get("patient_id")) && original.containsKey("patient_id"))
+            throw new IllegalArgumentException("Dispense patient does not match prescription");
+        if("ADMINISTERED".equals(outcome)) {
+            if(Boolean.TRUE.equals(lotRow.get("expired")))
+                throw new IllegalArgumentException("Expired medication cannot be administered");
+            if(!route.equals(String.valueOf(p.get("route_code"))))
+                throw new IllegalArgumentException("Administration route must match the signed prescription");
+        }
+        BigDecimal alreadyAdministered=db.queryForObject("""
+            select coalesce(sum(administered_quantity),0) from pharmacy_administration_events
+            where tenant_id=? and facility_id=? and dispense_movement_id=? and outcome='ADMINISTERED'
+            """,BigDecimal.class,t,f,dispenseMovementId);
+        BigDecimal alreadyReturned=db.queryForObject("""
+            select coalesce(sum(quantity),0) from pharmacy_dispense_returns
+            where tenant_id=? and facility_id=? and original_movement_id=?
+            """,BigDecimal.class,t,f,dispenseMovementId);
+        if(alreadyAdministered.add(alreadyReturned).add(quantity).compareTo((BigDecimal)original.get("quantity"))>0)
+            throw new IllegalArgumentException("Administration exceeds the unreturned dispensed quantity");
+        UUID id=db.queryForObject("""
+            insert into pharmacy_administration_events(tenant_id,facility_id,patient_id,prescription_id,
+              dispense_movement_id,outcome,administered_quantity,route_code,reason,administered_by,idempotency_key)
+            values(?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,p.get("patient_id"),prescription,dispenseMovementId,outcome,quantity,route,reason,u,key);
+        event(f,id,"medication."+outcome.toLowerCase(Locale.ROOT));
+        return id;
     }
 
     @Transactional
@@ -286,8 +411,12 @@ public class PharmacyService {
             where tenant_id=? and facility_id=? and original_movement_id=?
             """,BigDecimal.class,t,f,originalMovement);
         BigDecimal originalQuantity=(BigDecimal)original.get("quantity");
-        if(alreadyReturned.add(amount).compareTo(originalQuantity)>0)
-            throw new IllegalArgumentException("Return exceeds the unreturned dispensed quantity");
+        BigDecimal alreadyAdministered=db.queryForObject("""
+            select coalesce(sum(administered_quantity),0) from pharmacy_administration_events
+            where tenant_id=? and facility_id=? and dispense_movement_id=? and outcome='ADMINISTERED'
+            """,BigDecimal.class,t,f,originalMovement);
+        if(alreadyReturned.add(alreadyAdministered).add(amount).compareTo(originalQuantity)>0)
+            throw new IllegalArgumentException("Return exceeds the quantity not administered or previously returned");
         UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,(BigDecimal)original.get("unit_cost"),
             (String)original.get("cost_currency"),null,
             "Return of dispense "+originalMovement+": "+returnReason,"DISPENSE-RETURN-"+idempotency,u);
