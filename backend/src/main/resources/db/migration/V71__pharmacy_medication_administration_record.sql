@@ -13,7 +13,7 @@ CREATE TABLE public.pharmacy_administration_events (
   reason TEXT,
   administered_by UUID NOT NULL REFERENCES public.app_users(id),
   administered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  idempotency_key TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK(length(trim(idempotency_key))>0),
   UNIQUE(tenant_id,facility_id,id),
   UNIQUE(tenant_id,facility_id,idempotency_key),
   FOREIGN KEY(tenant_id,facility_id,patient_id)
