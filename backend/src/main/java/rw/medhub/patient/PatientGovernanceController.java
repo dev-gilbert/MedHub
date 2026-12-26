@@ -73,6 +73,12 @@ public class PatientGovernanceController {
         return Map.of("id",id);
     }
 
+    @GetMapping("/consents/effective")
+    public Map<String,Object> effectiveConsent(@PathVariable UUID facilityId,@PathVariable UUID patientId,
+        @RequestParam String consentType,@RequestParam String purposeCode){
+        return governance.effectiveConsent(facilityId,patientId,consentType,purposeCode);
+    }
+
     @GetMapping("/consents")
     public List<Map<String,Object>> consentHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId){
         return governance.consentHistory(facilityId,patientId);
