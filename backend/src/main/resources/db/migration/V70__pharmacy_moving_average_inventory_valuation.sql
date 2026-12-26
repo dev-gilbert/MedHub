@@ -54,6 +54,9 @@ BEGIN
   IF delta<0 AND available<NEW.quantity THEN
     RAISE EXCEPTION 'Insufficient pharmacy stock' USING ERRCODE='23514';
   END IF;
+  IF delta<0 AND (NEW.unit_cost IS DISTINCT FROM lot_unit_cost OR NEW.cost_currency<>lot_cost_currency) THEN
+    RAISE EXCEPTION 'Stock outflow must use the current immutable lot cost basis' USING ERRCODE='23514';
+  END IF;
 
   IF NEW.kind='DISPENSE' THEN
     IF lot_expiry<current_date THEN
@@ -142,3 +145,45 @@ END $$;
 CREATE TRIGGER trg_pharmacy_transfer_cost
   BEFORE INSERT ON public.pharmacy_stock_transfers
   FOR EACH ROW EXECUTE FUNCTION public.medhub_validate_pharmacy_transfer_cost();
+
+
+-- A returned dispense must reverse the exact original issue cost.
+CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_return_cost()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE expected_cost numeric(14,2); actual_cost numeric(14,2); expected_currency char(3); actual_currency char(3);
+BEGIN
+  SELECT unit_cost,cost_currency INTO expected_cost,expected_currency
+  FROM public.pharmacy_movements
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.original_movement_id;
+  SELECT unit_cost,cost_currency INTO actual_cost,actual_currency
+  FROM public.pharmacy_movements
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.return_movement_id;
+  IF expected_cost IS DISTINCT FROM actual_cost OR expected_currency<>actual_currency THEN
+    RAISE EXCEPTION 'Dispense return must preserve the original issue cost basis' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_pharmacy_return_cost
+  AFTER INSERT ON public.pharmacy_dispense_returns
+  FOR EACH ROW EXECUTE FUNCTION public.medhub_validate_pharmacy_return_cost();
+
+-- Stocktake adjustments preserve the lot's current moving-average cost.
+CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_stocktake_cost()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE movement_cost numeric(14,2); lot_cost numeric(14,2); movement_currency char(3); lot_currency char(3);
+BEGIN
+  IF NEW.movement_id IS NULL THEN RETURN NEW; END IF;
+  SELECT unit_cost,cost_currency INTO movement_cost,movement_currency
+  FROM public.pharmacy_movements
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.movement_id;
+  SELECT unit_cost,cost_currency INTO lot_cost,lot_currency
+  FROM public.pharmacy_lots
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id;
+  IF movement_cost IS DISTINCT FROM lot_cost OR movement_currency<>lot_currency THEN
+    RAISE EXCEPTION 'Stocktake adjustment must preserve the lot cost basis' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_pharmacy_stocktake_cost
+  AFTER INSERT ON public.pharmacy_stocktake_lines
+  FOR EACH ROW EXECUTE FUNCTION public.medhub_validate_pharmacy_stocktake_cost();
