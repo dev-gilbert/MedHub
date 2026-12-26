@@ -42,10 +42,17 @@ class LaboratoryWorkflowIntegrationTest {
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
     }
 
-    private Fixture fixture() {
+    private Fixture fixture() { return fixture("TEXT"); }
+    private Fixture fixture(String resultType) {
         UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),prescriber=UUID.randomUUID(),
             verifier=UUID.randomUUID(),patient=UUID.randomUUID(),encounter=UUID.randomUUID(),
             service=UUID.randomUUID(),version=UUID.randomUUID(),catalogVersion=UUID.randomUUID(),order=UUID.randomUUID();
+        String unit="NUMERIC".equals(resultType)?"mmol/L":null;
+        String referenceRange="NUMERIC".equals(resultType)?"3.5 - 5.5 mmol/L":"Synthetic reference";
+        BigDecimal referenceLow="NUMERIC".equals(resultType)?new BigDecimal("3.5"):null;
+        BigDecimal referenceHigh="NUMERIC".equals(resultType)?new BigDecimal("5.5"):null;
+        BigDecimal criticalLow="NUMERIC".equals(resultType)?new BigDecimal("2.0"):null;
+        BigDecimal criticalHigh="NUMERIC".equals(resultType)?new BigDecimal("7.0"):null;
         TenantContext.setTenantId(tenant);
         new TransactionTemplate(manager).executeWithoutResult(status->{
             db.update("insert into organizations(id,legal_name,display_name,status) values(?,'Synthetic lab organization','Synthetic lab organization','ACTIVE')",tenant);
@@ -73,9 +80,11 @@ class LaboratoryWorkflowIntegrationTest {
                 """,version,tenant,facility,service,prescriber);
             db.update("""
                 insert into lab_test_catalog_versions(id,tenant_id,facility_id,service_id,service_version_id,
-                  version_number,test_code,display_name,specimen_type,result_type,reference_range_text,created_by)
-                values(?,?,?,?,?,1,'SYN-LAB-01','Synthetic laboratory test','SERUM','TEXT','Synthetic reference',?)
-                """,catalogVersion,tenant,facility,service,version,prescriber);
+                  version_number,test_code,display_name,specimen_type,result_type,unit,reference_range_text,
+                  reference_low,reference_high,critical_low,critical_high,created_by)
+                values(?,?,?,?,?,1,'SYN-LAB-01','Synthetic laboratory test','SERUM',?,?,?,?,?,?,?,?)
+                """,catalogVersion,tenant,facility,service,version,resultType,unit,referenceRange,
+                referenceLow,referenceHigh,criticalLow,criticalHigh,prescriber);
             db.update("""
                 update lab_test_catalog_versions set status='APPROVED',approved_by=?,approved_at=now(),
                   approval_note='Synthetic clinical approval' where tenant_id=? and facility_id=? and id=?
