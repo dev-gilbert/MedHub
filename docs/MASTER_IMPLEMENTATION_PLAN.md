@@ -245,7 +245,6 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [x] P3-INV-05 Immutable stock movement ledger.
 - [x] P3-INV-06 Transfers, adjustments, returns and stocktake with reason/actor.
 - [x] P3-INV-07 Low-stock, near-expiry and expired-stock alerts. (facility-configurable thresholds)
-- [Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md)
 - [ ] P3-INV-08 Inventory valuation and reconciliation. (partial scope exists; full acceptance remains open)
 - [ ] P3-INV-09 Supplier integration adapters and contract tests.
 - [Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md)
