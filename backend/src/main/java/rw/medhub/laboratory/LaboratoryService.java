@@ -141,4 +141,33 @@ public class LaboratoryService {
             where r.tenant_id=? and r.facility_id=? and r.case_id=? order by r.verified_at,r.id
             """,t,f,id);
     }
+    @Transactional
+    public void amendmentDraft(UUID f,UUID id,String result,String reason) {
+        UUID t=scope(f,"lab.enter"),user=actor(t);
+        if(!"FINAL".equals(lock(t,f,id).get("status"))) throw new IllegalArgumentException("Final result required");
+        UUID latest=db.queryForObject("""
+            select r.id from lab_results r where r.tenant_id=? and r.facility_id=? and r.case_id=?
+            and not exists(select 1 from lab_results n where n.amends_id=r.id)
+            """,UUID.class,t,f,id);
+        db.update("""
+            insert into lab_drafts(tenant_id,facility_id,case_id,result_text,entered_by,amends_id,amendment_reason)
+            values(?,?,?,?,?,?,?) on conflict(tenant_id,facility_id,case_id) do update
+            set result_text=excluded.result_text,entered_by=excluded.entered_by,entered_at=now(),
+                amends_id=excluded.amends_id,amendment_reason=excluded.amendment_reason
+            """,t,f,id,required(result),user,latest,required(reason));
+        event(f,id,"amendment.drafted");
+    }
+    @Transactional
+    public UUID verifyAmendment(UUID f,UUID id) {
+        UUID t=scope(f,"lab.verify"),user=actor(t);
+        if(!"FINAL".equals(lock(t,f,id).get("status"))) throw new IllegalArgumentException("Final result required");
+        var d=db.queryForMap("select result_text,entered_by,amends_id,amendment_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=? and amends_id is not null",t,f,id);
+        if(user.equals(d.get("entered_by"))) throw new AccessDeniedException("Independent verification required");
+        UUID result=db.queryForObject("""
+            insert into lab_results(tenant_id,facility_id,case_id,result_text,entered_by,verified_by,amends_id,amendment_reason)
+            values(?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,id,d.get("result_text"),d.get("entered_by"),user,d.get("amends_id"),d.get("amendment_reason"));
+        db.update("delete from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
+        event(f,id,"amendment.verified"); return result;
+    }
 }
