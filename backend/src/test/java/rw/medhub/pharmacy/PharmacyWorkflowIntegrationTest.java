@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -64,6 +65,8 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
   UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic test dose");
+  assertThrows(DataAccessException.class,()->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx));
+  assertThrows(DataAccessException.class,()->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx));
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
   UUID movement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e");
@@ -100,7 +103,8 @@ class PharmacyWorkflowIntegrationTest {
  @Test void concurrentDispensingCannotOversellOneLot(){
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-004","Synthetic medication","2 mg","tablet");
-  UUID lot=pharmacy.lot(x.facility(),med,"RACE-LOT",LocalDate.now().plusDays(10));
+  LocalDate databaseToday=db.queryForObject("select current_date",LocalDate.class);
+  UUID lot=pharmacy.lot(x.facility(),med,"RACE-LOT",databaseToday.plusDays(10));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("10"),"Synthetic opening stock","race-receipt");
   UUID first=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order one");
   UUID second=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order two");
