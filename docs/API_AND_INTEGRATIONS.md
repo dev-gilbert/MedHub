@@ -42,3 +42,8 @@ Use signed payloads, TLS, replay protection, timestamp tolerance, secret rotatio
 
 ## Governance
 Every API/integration has an owner, contract version, scopes, rate limits, data classification, deprecation schedule, support contact and compatibility tests.
+
+
+## Organization onboarding and administration (Phase 1.9)
+
+The authenticated `POST /api/v1/onboarding/organizations` route provisions an organization and its first facility for an OIDC identity whose `email_verified` claim is literally `true`. This single route is exempted from tenant membership selection; bearer-token authentication remains mandatory. Subsequent administration routes require the normal `X-Tenant-ID`, active membership, authorization and RLS path. Endpoints cover organization profile, facilities, departments, service points, role templates and administrator invitations. Full request contracts and permissions are documented in [`ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md`](ORGANIZATION_ONBOARDING_AND_ADMINISTRATION.md).

@@ -1,0 +1,37 @@
+import {useCallback,useEffect,useState} from 'react';
+import type {FormEvent} from 'react';
+type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
+type Row={id:string;status?:string;[key:string]:unknown};
+export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;call:Call}){
+ const base='/api/v1/facilities/'+facilityId+'/pharmacy';
+ const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const load=useCallback(async()=>{try{const [a,b,c,d]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);}catch(e){setError(String(e));}},[base,call]);
+ useEffect(()=>{void load();},[load]);
+ async function submit(e:FormEvent<HTMLFormElement>,path:string,build:(d:FormData)=>object){
+  e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
+  try{await call(base+path,{method:'POST',body:JSON.stringify(build(new FormData(form)))});form.reset();await load();setNotice('Saved successfully.');}catch(x){setError(String(x));}finally{setBusy(false);}
+ }
+ const val=(d:FormData,k:string)=>String(d.get(k)??'');
+ const medSelect=<select name="medicationId" required><option value="">Select medication</option>{catalog.map(m=><option key={m.id} value={m.id}>{String(m.name)} {String(m.strength)}</option>)}</select>;
+ const lotSelect=<select name="lotId" required><option value="">Select lot</option>{lots.map(l=><option key={l.id} value={l.id}>{String(l.name)} · {String(l.lot_number)} · {String(l.expiry_date)} · {String(l.balance)}</option>)}</select>;
+ const dispenseLotSelect=<select name="lotId" required><option value="">Select available unexpired lot</option>{lots.filter(l=>!l.expired&&Number(l.balance)>0).map(l=><option key={l.id} value={l.id}>{String(l.name)} · {String(l.lot_number)} · expires {String(l.expiry_date)} · {String(l.balance)} available</option>)}</select>;
+ return <section className="panel"><div className="split-heading"><h2>Pharmacy & inventory</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
+ <p>Facility-scoped pharmacy. Use synthetic patient data only.</p>
+ {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ <h3>Medication catalog</h3><form className="inline-form" onSubmit={e=>submit(e,'/catalog',d=>({code:val(d,'code'),name:val(d,'name'),strength:val(d,'strength'),unit:val(d,'unit')}))}>
+ {['code','name','strength','unit'].map(k=><input key={k} name={k} placeholder={k} required/>)}<button disabled={busy}>Add medication</button></form>
+ {catalog.map(m=><p key={m.id}>{String(m.code)} · {String(m.name)} · {String(m.strength)} · {String(m.unit)}</p>)}
+ <h3>Register lot</h3><form className="inline-form" onSubmit={e=>submit(e,'/lots',d=>({medicationId:val(d,'medicationId'),lotNumber:val(d,'lotNumber'),expiryDate:val(d,'expiryDate')}))}>
+ {medSelect}<input name="lotNumber" placeholder="Lot number" required/><input name="expiryDate" type="date" required/><button disabled={busy}>Register lot</button></form>
+ <h3>Stock movement</h3><form className="inline-form" onSubmit={e=>submit(e,'/movements',d=>({lotId:val(d,'lotId'),kind:val(d,'kind'),quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',idempotencyKey:val(d,'key')}))}>
+ {lotSelect}<select name="kind"><option>RECEIPT</option><option>ADJUST_IN</option><option>ADJUST_OUT</option></select><input name="quantity" type="number" min="0.001" step="0.001" required placeholder="Quantity"/><input name="reason" required placeholder="Reason"/><input name="key" required placeholder="Unique request key"/><button disabled={busy}>Record movement</button></form>
+ <h3>Lot balances</h3>{lots.map(l=><p key={l.id}>{String(l.name)} · {String(l.lot_number)} · expires {String(l.expiry_date)} · balance {String(l.balance)} {l.expired?'(expired)':''}</p>)}
+ <h3>New prescription</h3><form className="inline-form" onSubmit={e=>submit(e,'/prescriptions',d=>({patientId:val(d,'patientId'),encounterId:val(d,'encounterId'),medicationId:val(d,'medicationId'),quantity:val(d,'quantity'),instructions:val(d,'instructions')}))}>
+ <input name="patientId" placeholder="Patient UUID" required/><input name="encounterId" placeholder="Encounter UUID" required/>{medSelect}<input name="quantity" type="number" min="0.001" step="0.001" required/><input name="instructions" placeholder="Prescriber instructions" required/><button disabled={busy}>Prescribe</button></form>
+ <h3>Prescription review & dispensing</h3>{rx.map(r=><article className="list-row" key={r.id}><strong>{String(r.name)} {String(r.strength)} · {r.status}</strong><small>Patient {String(r.patient_id)} · dispensed {String(r.dispensed_quantity??0)} / {String(r.quantity)} · {String(r.instructions)}</small>
+ {r.status==='PENDING'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/review',d=>({approve:val(d,'decision')==='APPROVE',note:val(d,'note')}))}><select name="decision"><option>APPROVE</option><option>REJECT</option></select><input name="note" placeholder="Review note" required/><button disabled={busy}>Review</button></form>}
+ {(r.status==='PENDING'||r.status==='APPROVED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/cancel',d=>({reason:val(d,'reason')}))}> <input name="reason" placeholder="Cancellation reason" required/><button disabled={busy}>Cancel unfilled prescription</button></form>}{(r.status==='APPROVED'||r.status==='PARTIALLY_DISPENSED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/dispense',d=>({lotId:val(d,'lotId'),quantity:val(d,'quantity')||null,idempotencyKey:val(d,'key')}))}>{dispenseLotSelect}<input name="quantity" type="number" min="0.001" step="0.001" placeholder="Quantity (blank = remaining)"/><input name="key" placeholder="Unique request key" required/><button disabled={busy}>Record dispensing</button></form>}</article>)}
+ <h3>Stock ledger</h3>{ledger.map(l=><article className="list-row" key={l.id}><p>{String(l.kind)} · {String(l.quantity)} · lot {String(l.lot_id)} · {String(l.reason)}</p>{l.kind==='DISPENSE'&&<form className="inline-form" onSubmit={e=>submit(e,'/dispense-movements/'+l.id+'/returns',d=>({quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',idempotencyKey:val(d,'key')}))}><input name="quantity" type="number" min="0.001" step="0.001" placeholder="Return quantity" required/><input name="reason" placeholder="Return reason" required/><input name="key" placeholder="Unique return key" required/><label><input name="confirmedUnadministered" type="checkbox" required/> I confirm this quantity was not administered</label><button disabled={busy}>Record unadministered return</button></form>}</article>)}
+ </section>;
+}
