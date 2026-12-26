@@ -273,18 +273,19 @@ public class PharmacySupplyService {
             if(!source.get("expiry_date").equals(destLots.get(0).get("expiry_date")))
                 throw new IllegalArgumentException("Destination lot expiry mismatch");
         }
-        UUID transfer=db.queryForObject("""
-            insert into pharmacy_stock_transfers(tenant_id,source_facility_id,destination_facility_id,source_lot_id,destination_lot_id,quantity,idempotency_key,created_by)
-            values(?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,tenant,sourceFacility,destinationFacility,sourceLot,destinationLot,amount,idempotency,user);
-        db.update("""
+        UUID transfer=UUID.randomUUID();
+        UUID sourceMovement=db.queryForObject("""
             insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-            values(?,?,?,'ADJUST_OUT',?,?,?,?)
-            """,tenant,sourceFacility,sourceLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-OUT",user);
-        db.update("""
+            values(?,?,?,'ADJUST_OUT',?,?,?,?) returning id
+            """,UUID.class,tenant,sourceFacility,sourceLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-OUT",user);
+        UUID destinationMovement=db.queryForObject("""
             insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-            values(?,?,?,'RECEIPT',?,?,?,?)
-            """,tenant,destinationFacility,destinationLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-IN",user);
+            values(?,?,?,'RECEIPT',?,?,?,?) returning id
+            """,UUID.class,tenant,destinationFacility,destinationLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-IN",user);
+        db.update("""
+            insert into pharmacy_stock_transfers(tenant_id,source_facility_id,destination_facility_id,source_lot_id,destination_lot_id,quantity,idempotency_key,created_by,source_movement_id,destination_movement_id)
+            values(?,?,?,?,?,?,?,?,?,?)
+            """,tenant,sourceFacility,destinationFacility,sourceLot,destinationLot,amount,idempotency,user,sourceMovement,destinationMovement);
         event(sourceFacility,transfer,"stock_transfer.posted");
         return transfer;
     }
