@@ -202,4 +202,42 @@ class PharmacyWorkflowIntegrationTest {
   pharmacy.dispense(x.facility(),partial,lot,"cancel-partial-dispense",BigDecimal.ONE);
   assertThrows(IllegalArgumentException.class,()->pharmacy.cancelPrescription(x.facility(),partial,"Cannot cancel a partially dispensed prescription"));
  }
+
+ @Test void medicationSubstitutionRequiresOriginalPrescriberApprovalAndLocksDispensingToAlternative() {
+  Fixture x=fixture();
+  authenticate(x.prescriber());
+  UUID rx=prescribe(x,x.medication(),new BigDecimal("2"),"Synthetic substitution directions");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
+
+  UUID substitute=pharmacy.medication(x.facility(),"SYN-SUB-01","Synthetic approved substitute","250 mg","tablet");
+  UUID substituteLot=pharmacy.lot(x.facility(),substitute,"SYN-SUB-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),substituteLot,"RECEIPT",new BigDecimal("2"),"Synthetic substitute opening stock","sub-stock-001");
+  UUID request=pharmacy.requestSubstitution(x.facility(),rx,substitute,
+      "Original medicine unavailable; prescriber review required","sub-request-001");
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,substituteLot,"sub-before-approval",BigDecimal.ONE));
+  assertThrows(org.springframework.security.access.AccessDeniedException.class,
+      ()->pharmacy.decideSubstitution(x.facility(),request,"APPROVE","Pharmacist cannot approve own substitution"));
+
+  authenticate(x.prescriber());
+  pharmacy.decideSubstitution(x.facility(),request,"APPROVE","Prescriber approves this synthetic alternative");
+  authenticate(x.pharmacist());
+  UUID first=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-001",BigDecimal.ONE);
+  assertNotNull(first);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,x.lot(),"sub-original-after-approval",BigDecimal.ONE));
+  UUID second=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-002",BigDecimal.ONE);
+  assertNotNull(second);
+  Map<String,Object> decision=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+      "select status,requested_by,decided_by,dispensed_by from pharmacy_substitution_requests where tenant_id=? and id=?",
+      x.tenant(),request));
+  assertEquals("DISPENSED",decision.get("status"));
+  assertEquals(x.prescriber(),decision.get("decided_by"));
+  assertEquals(x.pharmacist(),decision.get("dispensed_by"));
+  assertEquals(x.medication(),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+      "select medication_id from pharmacy_prescriptions where tenant_id=? and id=?",UUID.class,x.tenant(),rx)));
+  assertEquals(0,new TransactionTemplate(manager).execute(tx->db.queryForObject(
+      "select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE' and lot_id=?",
+      Integer.class,x.tenant(),rx,x.lot())));
+ }
+
 }
