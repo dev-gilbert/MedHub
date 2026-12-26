@@ -56,6 +56,17 @@ public class PatientGovernanceController {
         return Map.of("id",id);
     }
 
+    @PostMapping("/representative-authorities/{authorityId}/reverify")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> reverifyAuthority(@PathVariable UUID facilityId,@PathVariable UUID patientId,
+        @PathVariable UUID authorityId,@Valid @RequestBody ReverificationRequest r){
+        AuthorityRequest a=r.authority();
+        UUID id=governance.reverifyAuthority(facilityId,patientId,authorityId,r.reason(),
+            new PatientGovernanceService.AuthorityInput(a.relationshipId(),a.authorityType(),a.scopes(),
+                a.evidenceReference(),a.verificationMethod(),a.validFrom(),a.validUntil()));
+        return Map.of("id",id);
+    }
+
     @PostMapping("/representative-authorities/{authorityId}/revoke")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revokeAuthority(@PathVariable UUID facilityId,@PathVariable UUID patientId,@PathVariable UUID authorityId,
@@ -90,6 +101,8 @@ public class PatientGovernanceController {
     public record AuthorityRequest(UUID relationshipId,@NotBlank String authorityType,
         @NotEmpty @Size(max=6) List<@NotBlank String> scopes,@Size(max=240) String evidenceReference,
         @NotBlank String verificationMethod,OffsetDateTime validFrom,OffsetDateTime validUntil){}
+    public record ReverificationRequest(@NotBlank @Size(min=5,max=2000) String reason,
+        @Valid @jakarta.validation.constraints.NotNull AuthorityRequest authority){}
     public record RevocationRequest(@NotBlank @Size(min=5,max=2000) String reason){}
     public record ConsentRequest(@NotBlank @Size(max=60) String consentType,@NotBlank @Size(max=80) String purposeCode,
         @Pattern(regexp="^(GRANTED|REFUSED|WITHDRAWN|EXPIRED)$") String status,@Size(max=10000) String scopeJson,
