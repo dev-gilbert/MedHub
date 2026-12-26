@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
- const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null);
+ const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [worklist,stats,critical]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications')]);setRows(worklist);setMetrics(stats);setCriticalNotifications(critical);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [worklist,stats,critical,versions]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog')]);setRows(worklist);setMetrics(stats);setCriticalNotifications(critical);setCatalog(versions);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
   setBusy(true);setError('');setNotice('');
@@ -35,13 +35,71 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
   <small>Order to collection avg {String(metrics.order_to_collection_avg_minutes??0)} min · collection to receipt {String(metrics.collection_to_receipt_avg_minutes??0)} min · receipt to verification {String(metrics.receipt_to_verification_avg_minutes??0)} min</small>
   <small>Requested over 2 hours {String(metrics.requested_over_two_hours??0)} · oldest request {String(metrics.oldest_requested_age_minutes??0)} min</small>
  </section>}
+ <section className="panel" aria-label="Versioned laboratory test catalogue">
+  <h3>Versioned test catalogue</h3>
+  <p>Catalogue values and critical thresholds require independent clinical approval. Enter facility-approved values only.</p>
+  <form className="stack" onSubmit={e=>form(e,d=>void action('/catalog','POST',{
+   serviceId:val(d,'serviceId'),serviceVersionId:val(d,'serviceVersionId'),testCode:val(d,'testCode'),
+   displayName:val(d,'displayName'),specimenType:val(d,'specimenType'),resultType:val(d,'resultType'),
+   unit:val(d,'unit')||null,referenceRangeText:val(d,'referenceRangeText')||null,
+   referenceLow:val(d,'referenceLow')||null,referenceHigh:val(d,'referenceHigh')||null,
+   criticalLow:val(d,'criticalLow')||null,criticalHigh:val(d,'criticalHigh')||null,
+   effectiveFrom:val(d,'effectiveFrom')||null,effectiveTo:val(d,'effectiveTo')||null
+  }))}>
+   <input name="serviceId" placeholder="Laboratory service UUID" required/>
+   <input name="serviceVersionId" placeholder="Service catalogue version UUID" required/>
+   <input name="testCode" placeholder="Test code" required/>
+   <input name="displayName" placeholder="Test display name" required/>
+   <input name="specimenType" placeholder="Specimen type" required/>
+   <select name="resultType"><option>NUMERIC</option><option>TEXT</option><option>QUALITATIVE</option></select>
+   <input name="unit" placeholder="Result unit (required for numeric)"/>
+   <input name="referenceRangeText" placeholder="Approved reference range text"/>
+   <input name="referenceLow" type="number" step="any" placeholder="Reference low"/>
+   <input name="referenceHigh" type="number" step="any" placeholder="Reference high"/>
+   <input name="criticalLow" type="number" step="any" placeholder="Critical low"/>
+   <input name="criticalHigh" type="number" step="any" placeholder="Critical high"/>
+   <input name="effectiveFrom" type="date"/>
+   <input name="effectiveTo" type="date"/>
+   <button disabled={busy}>Create catalogue draft</button>
+  </form>
+  {catalog.map(v=><article className="list-row" key={String(v.id)}>
+   <strong>{String(v.test_code)} · {String(v.display_name)} · v{String(v.version_number)} · {String(v.status)}</strong>
+   <small>{String(v.service_name)} · {String(v.specimen_type)} · {String(v.result_type)} · {String(v.unit??'no unit')} · {String(v.reference_range_text??'no reference range')}</small>
+   {v.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/catalog/'+String(v.id)+'/approve','POST',{note:val(d,'catalogNote')}))}>
+    <input name="catalogNote" placeholder="Independent clinical approval note" required/>
+    <button disabled={busy}>Approve version</button>
+   </form>}
+   {v.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/catalog/'+String(v.id)+'/retire','POST',{note:val(d,'catalogNote')}))}>
+    <input name="catalogNote" placeholder="Retirement reason" required/>
+    <button disabled={busy}>Retire version</button>
+   </form>}
+  </article>)}
+ </section>
  <form className="inline-form" onSubmit={e=>form(e,d=>void action('/cases','POST',{orderId:val(d,'order')}))}><input name="order" placeholder="Authorized laboratory order UUID" required/><button disabled={busy}>Register case</button></form>
- {rows.map(r=><article key={r.id} className="list-row"><strong>{String(r.order_number)} · {r.status}</strong><small>Patient {String(r.patient_id)} · {String(r.specimen_reference??'')}</small>
+ {rows.map(r=><article key={r.id} className="list-row"><strong>{String(r.order_number)} · {String(r.test_name??'Laboratory test')} · {r.status}</strong><small>Patient {String(r.patient_id)} · {String(r.specimen_type??'')} · {String(r.result_type??'')} · {String(r.unit??'')} · reference {String(r.reference_range_text??'')} · {String(r.specimen_reference??'')}</small>
  {['REQUESTED','COLLECTED','RECEIVED','REJECTED'].includes(r.status??'')&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/specimen','POST',{action:val(d,'action'),detail:val(d,'detail')}))}>
  <select name="action">{(r.status==='REQUESTED'||r.status==='REJECTED')?<option>COLLECT</option>:r.status==='COLLECTED'?<><option>RECEIVE</option><option>REJECT</option></>:<option>REJECT</option>}</select><input name="detail" placeholder="Specimen reference / recollection reference / rejection reason"/><button disabled={busy}>Update specimen</button></form>}
- {r.status==='RECEIVED'&&<><form className="stack" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/draft','PUT',{resultText:val(d,'result'),criticalFlag:val(d,'criticalFlag')==='on',criticalReason:val(d,'criticalFlag')==='on'?val(d,'criticalReason'):''}))}><textarea name="result" placeholder="Result draft" required/><label><input type="checkbox" name="criticalFlag"/> Mark as critical result</label><input name="criticalReason" placeholder="Reason required for a critical result"/><button disabled={busy}>Save draft</button></form><button disabled={busy} onClick={()=>void action('/cases/'+r.id+'/verify','POST',{})}>Independently verify</button></>}
- {r.status==='FINAL'&&<><button onClick={()=>void show(r.id)}>View results</button><form className="stack" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/amendment','PUT',{resultText:val(d,'result'),reason:val(d,'reason'),criticalFlag:val(d,'criticalFlag')==='on',criticalReason:val(d,'criticalFlag')==='on'?val(d,'criticalReason'):''}))}><textarea name="result" placeholder="Amended result" required/><input name="reason" placeholder="Amendment reason" required/><label><input type="checkbox" name="criticalFlag"/> Mark amended result as critical</label><input name="criticalReason" placeholder="Reason required for a critical result"/><button disabled={busy}>Save amendment draft</button></form><button disabled={busy} onClick={()=>void action('/cases/'+r.id+'/amendment/verify','POST',{})}>Verify amendment</button></>}
+ {r.status==='RECEIVED'&&<><form className="stack" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/draft','PUT',{
+  resultText:r.result_type==='NUMERIC'?'':val(d,'result'),
+  numericValue:r.result_type==='NUMERIC'?val(d,'numericValue'):null,
+  unit:r.result_type==='NUMERIC'?val(d,'unit'):null,
+  criticalFlag:val(d,'criticalFlag')==='on',criticalReason:val(d,'criticalFlag')==='on'?val(d,'criticalReason'):''
+ }))}>
+ {r.result_type==='NUMERIC'?<><input name="numericValue" type="number" step="any" placeholder="Numeric result" required/><input name="unit" defaultValue={String(r.unit??'')} required/></>:<textarea name="result" placeholder="Result draft" required/>}
+ <label><input type="checkbox" name="criticalFlag"/> Manually mark as critical</label>
+ <input name="criticalReason" placeholder="Reason required for a manual critical flag"/>
+ <button disabled={busy}>Save draft</button></form><button disabled={busy} onClick={()=>void action('/cases/'+r.id+'/verify','POST',{})}>Independently verify</button></>}
+ {r.status==='FINAL'&&<><button onClick={()=>void show(r.id)}>View results</button><form className="stack" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/amendment','PUT',{
+  resultText:r.result_type==='NUMERIC'?'':val(d,'result'),reason:val(d,'reason'),
+  numericValue:r.result_type==='NUMERIC'?val(d,'numericValue'):null,unit:r.result_type==='NUMERIC'?val(d,'unit'):null,
+  criticalFlag:val(d,'criticalFlag')==='on',criticalReason:val(d,'criticalFlag')==='on'?val(d,'criticalReason'):''
+ }))}>
+ {r.result_type==='NUMERIC'?<><input name="numericValue" type="number" step="any" placeholder="Amended numeric result" required/><input name="unit" defaultValue={String(r.unit??'')} required/></>:<textarea name="result" placeholder="Amended result" required/>}
+ <input name="reason" placeholder="Amendment reason" required/>
+ <label><input type="checkbox" name="criticalFlag"/> Manually mark amended result as critical</label>
+ <input name="criticalReason" placeholder="Reason required for a manual critical flag"/>
+ <button disabled={busy}>Save amendment draft</button></form><button disabled={busy} onClick={()=>void action('/cases/'+r.id+'/amendment/verify','POST',{})}>Verify amendment</button></>}
  </article>)}
- {selected&&<section><h3>Result history</h3>{results.map(r=><p key={r.id}>{String(r.result_text)} · {String(r.amendment_reason??'Original result')} · {String(r.verified_at)} · {r.critical_flag?'CRITICAL: '+String(r.critical_reason):'Routine'}</p>)}</section>}
+ {selected&&<section><h3>Result history</h3>{results.map(r=><p key={r.id}>{String(r.result_numeric??r.result_text)} {String(r.result_unit??'')} · {String(r.result_flag??'UNSPECIFIED')} · range {String(r.reference_range_snapshot??'')} · {String(r.amendment_reason??'Original result')} · {String(r.verified_at)} · {r.critical_flag?'CRITICAL: '+String(r.critical_reason):'Routine'}</p>)}</section>}
  </section>;
 }
