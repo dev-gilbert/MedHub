@@ -1,8 +1,8 @@
 -- A dispense return is only a stock return after the responsible pharmacist attests the item was not administered.
 ALTER TABLE public.pharmacy_dispense_returns
-  ADD COLUMN unadministered_confirmed boolean NOT NULL DEFAULT false,
+  ADD COLUMN unadministered_confirmed boolean,
   ADD CONSTRAINT pharmacy_dispense_return_unadministered_check
-    CHECK(unadministered_confirmed=true);
+    CHECK(unadministered_confirmed IS NULL OR unadministered_confirmed=true);
 
 CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_dispense_return()
 RETURNS trigger LANGUAGE plpgsql AS $$
