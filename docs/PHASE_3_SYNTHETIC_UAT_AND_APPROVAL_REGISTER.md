@@ -43,7 +43,7 @@ CI run evidence is recorded against the exact commit in the project delivery rep
 
 ## 3. Required clinical governance approval
 
-<badge color="warning">PENDING</badge>
+**Status: PENDING**
 
 - **Required approver:** designated clinical governance authority, with laboratory and pharmacy clinical leads.
 - **Required evidence:** approved laboratory terminology and specimen protocol; test catalogue, units and reference-range ownership; critical-result thresholds and escalation/acknowledgement policy; prescription dose/route/frequency/duration rules; formulary, allergy and interaction policy; substitution authority; medication administration and returned-medication policy.
@@ -56,7 +56,7 @@ No clinical threshold, medication rule, substitution authority or critical-resul
 
 ## 4. Required independent security and privacy approval
 
-<badge color="warning">PENDING</badge>
+**Status: PENDING**
 
 - **Required approver:** independent security/privacy assessor and the organization's designated privacy/security owner.
 - **Required evidence:** tenant and facility isolation assessment; authorization and privilege review; PostgreSQL RLS and audit review; application/API security testing; dependency and container vulnerability review; secrets and identity configuration; backup/restore and incident-response evidence; privacy/data-retention and Rwanda regulatory review.
