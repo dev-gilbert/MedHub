@@ -58,4 +58,33 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   expect(row.status).toBe('FINAL');
   expect(calls.some(c=>c.path.endsWith('/verify')&&c.init?.method==='POST')).toBe(true);
  });
+ it('allows recollection after rejection with a new specimen reference',async()=>{
+  let row:{[key:string]:unknown}={...caseRow};const references:string[]=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   if(path.endsWith('/worklist'))return [row] as T;
+   if(path.endsWith('/cases')&&init?.method==='POST'){row={...caseRow};return {id:'lab-case-1'} as T;}
+   if(path.endsWith('/specimen')){const payload=JSON.parse(String(init?.body));if(payload.action==='COLLECT'){references.push(payload.detail);row={...row,status:'COLLECTED',specimen_reference:payload.detail};}else if(payload.action==='REJECT'){row={...row,status:'REJECTED'};}return undefined as T;}
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
+  const register=host.querySelector('form')!;(register.querySelector('[name="order"]') as HTMLInputElement).value='order-1';
+  await act(async()=>register.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  let specimen=host.querySelector('article form')!;
+  (specimen.querySelector('[name="action"]') as HTMLSelectElement).value='COLLECT';
+  (specimen.querySelector('[name="detail"]') as HTMLInputElement).value='SYNTHETIC-TUBE-FIRST';
+  await act(async()=>specimen.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  specimen=host.querySelector('article form')!;
+  (specimen.querySelector('[name="action"]') as HTMLSelectElement).value='REJECT';
+  (specimen.querySelector('[name="detail"]') as HTMLInputElement).value='Synthetic specimen rejected';
+  await act(async()=>specimen.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(row.status).toBe('REJECTED');
+  specimen=host.querySelector('article form')!;
+  expect(Array.from(specimen.querySelectorAll('option')).some(o=>o.value==='COLLECT')).toBe(true);
+  (specimen.querySelector('[name="action"]') as HTMLSelectElement).value='COLLECT';
+  (specimen.querySelector('[name="detail"]') as HTMLInputElement).value='SYNTHETIC-TUBE-RECOLLECTED';
+  await act(async()=>specimen.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(row.status).toBe('COLLECTED');
+  expect(references).toEqual(['SYNTHETIC-TUBE-FIRST','SYNTHETIC-TUBE-RECOLLECTED']);
+ });
 });
