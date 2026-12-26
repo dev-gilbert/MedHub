@@ -94,6 +94,16 @@ class PharmacySupplyWorkflowIntegrationTest {
         @SuppressWarnings("unchecked") Map<String,Object> receiptSummary=(Map<String,Object>)receiptValuation.get("summary");
         assertEquals(new BigDecimal("12.50"),receiptSummary.get("valued_inventory_value"));
         assertEquals(new BigDecimal("5.000"),receiptSummary.get("valued_units"));
+        UUID secondOrder=supply.purchaseOrder(f.facility(),supplier,"SYN-PO-002",
+            List.of(new PharmacySupplyService.PurchaseLine(f.medication(),new BigDecimal("5"),new BigDecimal("3.50"))));
+        supply.approvePurchaseOrder(f.facility(),secondOrder);
+        UUID secondLineId=inTenant(f,()->db.queryForObject(
+            "select id from pharmacy_purchase_order_lines where tenant_id=? and purchase_order_id=?",UUID.class,f.tenant(),secondOrder));
+        supply.receive(f.facility(),secondOrder,"SYN-GRN-002","receipt-key-002",
+            List.of(new PharmacySupplyService.ReceiptLine(secondLineId,"SYN-LOT-001",LocalDate.now().plusDays(60),new BigDecimal("5"))));
+        assertEquals(new BigDecimal("3.00"),inTenant(f,()->db.queryForObject(
+            "select unit_cost from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,f.tenant(),lotId)));
+        assertEquals(new BigDecimal("30.00"),((Map<String,Object>)supply.valuation(f.facility()).get("summary")).get("valued_inventory_value"));
 
         UUID stocktake=supply.stocktake(f.facility(),"SYN-ST-001","stocktake-key-001",
             List.of(new PharmacySupplyService.StocktakeLine(lotId,new BigDecimal("4"))));
@@ -111,16 +121,16 @@ class PharmacySupplyWorkflowIntegrationTest {
             "select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,f.tenant(),lotId)));
         var postStocktake=supply.valuation(f.facility());
         @SuppressWarnings("unchecked") Map<String,Object> postStocktakeSummary=(Map<String,Object>)postStocktake.get("summary");
-        assertEquals(new BigDecimal("10.00"),postStocktakeSummary.get("valued_inventory_value"));
+        assertEquals(new BigDecimal("12.00"),postStocktakeSummary.get("valued_inventory_value"));
 
         supply.transfer(f.facility(),f.destinationFacility(),lotId,BigDecimal.ONE,"valued-transfer-001");
         UUID destinationLot=inTenant(f,()->db.queryForObject(
             "select id from pharmacy_lots where tenant_id=? and facility_id=? and lot_number='SYN-LOT-001'",
             UUID.class,f.tenant(),f.destinationFacility()));
-        assertEquals(new BigDecimal("2.50"),inTenant(f,()->db.queryForObject(
+        assertEquals(new BigDecimal("3.00"),inTenant(f,()->db.queryForObject(
             "select unit_cost from pharmacy_lots where tenant_id=? and facility_id=? and id=?",
             BigDecimal.class,f.tenant(),f.destinationFacility(),destinationLot)));
-        assertEquals(new BigDecimal("2.50"),((Map<String,Object>)supply.valuation(f.destinationFacility()).get("summary")).get("valued_inventory_value"));
+        assertEquals(new BigDecimal("3.00"),((Map<String,Object>)supply.valuation(f.destinationFacility()).get("summary")).get("valued_inventory_value"));
     }
     @Test void interFacilityTransferPostsBothLedgerSidesAndRetriesExactlyOnce() {
         Fixture f=fixture();
