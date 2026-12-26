@@ -198,11 +198,13 @@ class LaboratoryWorkflowIntegrationTest {
         UUID result=laboratory.verify(f.facility(),caseId);
         assertNotNull(result);
 
+        authenticate(f.prescriber());
         var notifications=laboratory.criticalNotifications(f.facility());
         assertEquals(1,notifications.size());
         UUID notificationId=(UUID)notifications.get(0).get("id");
         assertEquals("PENDING",notifications.get(0).get("status"));
         assertEquals("Synthetic critical threshold review",notifications.get(0).get("critical_reason"));
+        authenticate(f.verifier());
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
             ()->laboratory.acknowledgeCritical(f.facility(),notificationId,"Wrong clinician acknowledgement"));
 
