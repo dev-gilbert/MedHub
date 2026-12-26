@@ -38,6 +38,11 @@ public class PharmacySupplyController {
         return Map.of("id",service.purchaseOrder(facilityId,request.supplierId(),request.orderNumber(),lines));
     }
 
+    @GetMapping("/purchase-orders/{orderId}/lines")
+    public List<Map<String,Object>> purchaseOrderLines(@PathVariable UUID facilityId,@PathVariable UUID orderId) {
+        return service.purchaseOrderLines(facilityId,orderId);
+    }
+
     @PostMapping("/purchase-orders/{orderId}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void approve(@PathVariable UUID facilityId,@PathVariable UUID orderId) {
         service.approvePurchaseOrder(facilityId,orderId);
