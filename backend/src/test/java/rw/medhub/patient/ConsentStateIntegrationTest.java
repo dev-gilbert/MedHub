@@ -33,7 +33,7 @@ class ConsentStateIntegrationTest {
         TransactionTemplate tx=new TransactionTemplate(transactions);
         tx.executeWithoutResult(s->{
             jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",tenant,"Consent test","Consent test");
-            jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Consent test','CLINIC')",facility,tenant,"CT-"+tenant);
+            jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Consent test','CLINIC')",facility,tenant,"CT-"+tenant.toString().substring(0,8));
             jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://consent.test',?,'ACTIVE')",actor,actor.toString());
             jdbc.update("""
                 insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,created_by,country_code,preferred_language)
