@@ -129,4 +129,18 @@ class PharmacySupplyWorkflowIntegrationTest {
             Integer.class,f.tenant(),"Inter-facility transfer "+transfer)));
     }
 
+    @Test void lowStockExpiredAndNearExpiryAlertsUseFacilityThresholds() {
+        Fixture f=fixture();
+        LocalDate today=inTenant(f,()->db.queryForObject("select current_date",LocalDate.class));
+        UUID near=pharmacy.lot(f.facility(),f.medication(),"SYN-NEAR-EXPIRY",today.plusDays(10));
+        UUID expired=pharmacy.lot(f.facility(),f.medication(),"SYN-EXPIRED",today.minusDays(1));
+        pharmacy.stock(f.facility(),near,"RECEIPT",BigDecimal.ONE,"Synthetic near-expiry receipt","near-expiry-receipt");
+        pharmacy.stock(f.facility(),expired,"RECEIPT",BigDecimal.ONE,"Synthetic expired receipt","expired-lot-receipt");
+        supply.setReorderLevel(f.facility(),f.medication(),new BigDecimal("3"),30);
+        var alerts=supply.alerts(f.facility());
+        var types=alerts.stream().map(row->row.get("alert_type").toString()).collect(java.util.stream.Collectors.toSet());
+        assertTrue(types.contains("LOW_STOCK"));
+        assertTrue(types.contains("NEAR_EXPIRY"));
+        assertTrue(types.contains("EXPIRED_LOT"));
+    }
 }
