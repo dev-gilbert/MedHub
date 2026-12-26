@@ -390,6 +390,33 @@ public class PharmacySupplyService {
     }
 
     @Transactional(readOnly=true)
+    public Map<String,Object> valuation(UUID facility) {
+        UUID tenant=scope(facility,"pharmacy.read");
+        Map<String,Object> summary=db.queryForMap("""
+            select coalesce(sum(on_hand_quantity),0) as total_units,
+              coalesce(sum(on_hand_quantity) filter(where unit_cost is not null),0) as valued_units,
+              coalesce(sum(on_hand_quantity) filter(where unit_cost is null),0) as unvalued_units,
+              coalesce(round(sum(on_hand_quantity*unit_cost) filter(where unit_cost is not null),2),0) as valued_inventory_value,
+              count(*) filter(where on_hand_quantity>0 and unit_cost is not null) as valued_lots,
+              count(*) filter(where on_hand_quantity>0 and unit_cost is null) as unvalued_lots
+            from pharmacy_lots where tenant_id=? and facility_id=?
+            """,tenant,facility);
+        List<Map<String,Object>> lots=db.queryForList("""
+            select l.id,l.lot_number,l.expiry_date,l.on_hand_quantity,l.unit_cost,l.cost_currency,
+              case when l.unit_cost is null then null else round(l.on_hand_quantity*l.unit_cost,2) end as estimated_value,
+              case when l.on_hand_quantity=0 then 'NO_STOCK'
+                   when l.unit_cost is null then 'UNVALUED'
+                   else 'VALUED' end as valuation_status,
+              m.code,m.name,m.strength,m.unit
+            from pharmacy_lots l
+            join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.on_hand_quantity>0
+            order by m.name,l.expiry_date,l.lot_number,l.id
+            """,tenant,facility);
+        return Map.of("currency","RWF","summary",summary,"lots",lots);
+    }
+
+    @Transactional(readOnly=true)
     public List<Map<String,Object>> alerts(UUID facility) {
         UUID tenant=scope(facility,"pharmacy.alerts");
         return db.queryForList("""
