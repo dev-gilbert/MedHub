@@ -191,9 +191,12 @@ public class LaboratoryService {
     public List<Map<String,Object>> worklist(UUID f) {
         UUID t=scope(f,"lab.read");
         return db.queryForList("""
-            select c.id,c.order_id,c.status,c.specimen_reference,c.collected_at,c.received_at,
-              c.rejection_reason,c.collected_by,c.received_by,c.rejected_by,c.rejected_at,o.patient_id,o.order_number,o.priority_code
+            select c.id,c.order_id,c.status,c.catalog_version_id,c.specimen_reference,c.collected_at,c.received_at,
+              c.rejection_reason,c.collected_by,c.received_by,c.rejected_by,c.rejected_at,o.patient_id,o.order_number,o.priority_code,
+              v.test_code,v.display_name as test_name,v.specimen_type,v.result_type,v.unit,v.reference_range_text,
+              v.reference_low,v.reference_high,v.critical_low,v.critical_high,v.version_number as catalogue_version
             from lab_cases c join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
+            left join lab_test_catalog_versions v on v.tenant_id=c.tenant_id and v.facility_id=c.facility_id and v.id=c.catalog_version_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
             where c.tenant_id=? and c.facility_id=? order by c.created_at,c.id
