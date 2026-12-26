@@ -288,6 +288,86 @@ public class PharmacyService {
     }
 
     @Transactional
+    public UUID requestSubstitution(UUID f,UUID prescriptionId,UUID substituteMedicationId,String reason,String idempotencyKey) {
+        UUID t=scope(f,"pharmacy.substitute.request"),u=actor(t);
+        String note=required(reason),key=required(idempotencyKey);
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,t+":"+f+":"+key);
+        List<Map<String,Object>> prior=db.queryForList("""
+            select id,prescription_id,substitute_medication_id,reason from pharmacy_substitution_requests
+            where tenant_id=? and facility_id=? and idempotency_key=?
+            """,t,f,key);
+        if(!prior.isEmpty()) {
+            Map<String,Object> old=prior.get(0);
+            if(prescriptionId.equals(old.get("prescription_id"))
+                && substituteMedicationId.equals(old.get("substitute_medication_id"))
+                && note.equals(old.get("reason"))) return (UUID)old.get("id");
+            throw new IllegalArgumentException("Substitution idempotency key conflict");
+        }
+        Map<String,Object> prescription=lockPrescription(t,f,prescriptionId);
+        if(!"APPROVED".equals(prescription.get("status"))
+            || ((BigDecimal)prescription.get("dispensed_quantity")).signum()!=0)
+            throw new IllegalArgumentException("Substitution must be requested before any dispensing");
+        Map<String,Object> substitute=db.queryForMap("""
+            select id,active from pharmacy_medications where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,substituteMedicationId);
+        if(!Boolean.TRUE.equals(substitute.get("active")) || substituteMedicationId.equals(prescription.get("medication_id")))
+            throw new IllegalArgumentException("Select a different active medication from this facility");
+        UUID id=db.queryForObject("""
+            insert into pharmacy_substitution_requests(tenant_id,facility_id,patient_id,prescription_id,
+              original_medication_id,substitute_medication_id,requested_by,reason,idempotency_key)
+            select tenant_id,facility_id,patient_id,id,medication_id,?,?,?,?
+            from pharmacy_prescriptions where tenant_id=? and facility_id=? and id=? returning id
+            """,UUID.class,substituteMedicationId,u,note,key,t,f,prescriptionId);
+        event(f,prescriptionId,"substitution.requested"); return id;
+    }
+
+    @Transactional
+    public void decideSubstitution(UUID f,UUID requestId,String decision,String note) {
+        UUID t=scope(f,"pharmacy.substitute.approve"),u=actor(t);
+        String action=required(decision).toUpperCase(Locale.ROOT),decisionNote=required(note);
+        if(!Set.of("APPROVE","REJECT").contains(action))
+            throw new IllegalArgumentException("Decision must be APPROVE or REJECT");
+        Map<String,Object> request=db.queryForMap("""
+            select id,prescription_id,status from pharmacy_substitution_requests
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,requestId);
+        Map<String,Object> prescription=lockPrescription(t,f,(UUID)request.get("prescription_id"));
+        if(!u.equals(prescription.get("prescribed_by")))
+            throw new AccessDeniedException("Only the original prescriber may approve or reject this substitution");
+        if(!"PENDING".equals(request.get("status")))
+            throw new IllegalArgumentException("Substitution request is no longer pending");
+        if("APPROVE".equals(action) && (!"APPROVED".equals(prescription.get("status"))
+            || ((BigDecimal)prescription.get("dispensed_quantity")).signum()!=0))
+            throw new IllegalArgumentException("Substitution approval must precede dispensing");
+        db.update("""
+            update pharmacy_substitution_requests set status=?,decided_by=?,decided_at=now(),decision_note=?
+            where tenant_id=? and facility_id=? and id=?
+            ""","APPROVE".equals(action)?"APPROVED":"REJECTED",u,decisionNote,t,f,requestId);
+        event(f,(UUID)request.get("prescription_id"),"substitution."+action.toLowerCase(Locale.ROOT));
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> substitutionRequests(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select s.id,s.patient_id,s.prescription_id,s.original_medication_id,s.substitute_medication_id,
+              s.requested_by,s.reason,s.status,s.requested_at,s.decided_by,s.decided_at,s.decision_note,
+              s.dispensed_by,s.dispensed_at,p.prescribed_by,p.status as prescription_status,
+              original.name as original_name,original.strength as original_strength,
+              substitute.name as substitute_name,substitute.strength as substitute_strength
+            from pharmacy_substitution_requests s
+            join pharmacy_prescriptions p on p.tenant_id=s.tenant_id and p.facility_id=s.facility_id and p.id=s.prescription_id
+            join pharmacy_medications original on original.tenant_id=s.tenant_id and original.facility_id=s.facility_id and original.id=s.original_medication_id
+            join pharmacy_medications substitute on substitute.tenant_id=s.tenant_id and substitute.facility_id=s.facility_id and substitute.id=s.substitute_medication_id
+            join patient_facility_access a on a.tenant_id=s.tenant_id and a.facility_id=s.facility_id
+              and a.patient_id=s.patient_id and a.access_status='ACTIVE'
+            join patient_records pr on pr.tenant_id=s.tenant_id and pr.id=s.patient_id and pr.record_status='ACTIVE'
+            where s.tenant_id=? and s.facility_id=?
+            order by s.requested_at desc,s.id limit 100
+            """,t,f);
+    }
+
+    @Transactional
     public void review(UUID f,UUID id,boolean approve,String note) {
         UUID t=scope(f,"pharmacy.review"),u=actor(t);
         var r=lockPrescription(t,f,id);
@@ -365,8 +445,23 @@ public class PharmacyService {
         String state=(String)r.get("status");
         if(!Set.of("APPROVED","PARTIALLY_DISPENSED").contains(state))
             throw new IllegalArgumentException("Approved prescription with an outstanding quantity required");
-        if(!r.get("medication_id").equals(l.get("medication_id")) || Boolean.TRUE.equals(l.get("expired")))
+        if(Boolean.TRUE.equals(l.get("expired")))
             throw new IllegalArgumentException("Matching unexpired lot required");
+        List<Map<String,Object>> activeSubstitutions=db.queryForList("""
+            select id,substitute_medication_id,status from pharmacy_substitution_requests
+            where tenant_id=? and facility_id=? and prescription_id=? and status in ('APPROVED','DISPENSED')
+            for update
+            """,t,f,id);
+        UUID substitutionId=null;String substitutionStatus=null;
+        if(!activeSubstitutions.isEmpty()) {
+            Map<String,Object> substitution=activeSubstitutions.get(0);
+            if(!l.get("medication_id").equals(substitution.get("substitute_medication_id")))
+                throw new IllegalArgumentException("This prescription has a prescriber-approved substitute that must be dispensed");
+            substitutionId=(UUID)substitution.get("id");
+            substitutionStatus=(String)substitution.get("status");
+        } else if(!r.get("medication_id").equals(l.get("medication_id"))) {
+            throw new IllegalArgumentException("A different medication requires explicit original-prescriber approval");
+        }
         BigDecimal prescribed=(BigDecimal)r.get("quantity");
         BigDecimal already=(BigDecimal)r.get("dispensed_quantity");
         BigDecimal remaining=prescribed.subtract(already);
@@ -378,6 +473,12 @@ public class PharmacyService {
         String nextStatus=totalDispensed.compareTo(prescribed)>=0?"DISPENSED":"PARTIALLY_DISPENSED";
         db.update("update pharmacy_prescriptions set status=?,dispensed_quantity=?,dispensed_at=now(),dispensed_by=? where tenant_id=? and facility_id=? and id=?",
             nextStatus,totalDispensed,u,t,f,id);
+        if(substitutionId!=null && "APPROVED".equals(substitutionStatus)) {
+            db.update("""
+                update pharmacy_substitution_requests set status='DISPENSED',dispensed_by=?,dispensed_at=now()
+                where tenant_id=? and facility_id=? and id=? and status='APPROVED'
+                """,u,t,f,substitutionId);
+        }
         event(f,id,nextStatus.equals("DISPENSED")?"dispensed":"partially_dispensed");
         return movement;
     }
