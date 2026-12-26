@@ -184,7 +184,7 @@ public class PharmacyService {
         event(f,id,"prescription.cancelled");
     }
     private Map<String,Object> lockLot(UUID t,UUID f,UUID lot) {
-        return db.queryForMap("select medication_id,expiry_date,expiry_date<current_date as expired from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update",t,f,lot);
+        return db.queryForMap("select medication_id,expiry_date,expiry_date<current_date as expired,on_hand_quantity,unit_cost,cost_currency from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update",t,f,lot);
     }
     private BigDecimal balance(UUID t,UUID f,UUID lot) {
         return db.queryForObject("""
@@ -192,17 +192,19 @@ public class PharmacyService {
             from pharmacy_movements where tenant_id=? and facility_id=? and lot_id=?
             """,BigDecimal.class,t,f,lot);
     }
-    private UUID movement(UUID t,UUID f,UUID lot,String kind,BigDecimal q,UUID prescription,String reason,String key,UUID u) {
+    private UUID movement(UUID t,UUID f,UUID lot,String kind,BigDecimal q,BigDecimal unitCost,
+                          String costCurrency,UUID prescription,String reason,String key,UUID u) {
         return db.queryForObject("""
-            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,prescription_id,reason,idempotency_key,created_by)
-            values(?,?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,lot,kind,q,prescription,required(reason),required(key),u);
+            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,unit_cost,cost_currency,
+              prescription_id,reason,idempotency_key,created_by)
+            values(?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,lot,kind,q,unitCost,costCurrency,prescription,required(reason),required(key),u);
     }
     @Transactional
     public UUID stock(UUID f,UUID lot,String kind,BigDecimal quantity,String reason,String key) {
         UUID t=scope(f,"pharmacy.stock"),u=actor(t);
         if(!Set.of("RECEIPT","ADJUST_IN","ADJUST_OUT").contains(kind)) throw new IllegalArgumentException("Invalid stock movement");
-        lockLot(t,f,lot); positive(quantity);
+        Map<String,Object> lotRow=lockLot(t,f,lot); positive(quantity);
         var existing=db.queryForList("select id,lot_id,kind,quantity,reason from pharmacy_movements where tenant_id=? and facility_id=? and idempotency_key=?",t,f,required(key));
         if(!existing.isEmpty()) {
             var e=existing.get(0);
@@ -211,7 +213,8 @@ public class PharmacyService {
             return (UUID)e.get("id");
         }
         if(kind.equals("ADJUST_OUT") && balance(t,f,lot).compareTo(quantity)<0) throw new IllegalArgumentException("Insufficient stock");
-        UUID id=movement(t,f,lot,kind,quantity,null,reason,key,u);
+        BigDecimal unitCost="RECEIPT".equals(kind)?null:(BigDecimal)lotRow.get("unit_cost");
+        UUID id=movement(t,f,lot,kind,quantity,unitCost,(String)lotRow.get("cost_currency"),null,reason,key,u);
         event(f,id,"stock.recorded"); return id;
     }
     @Transactional
@@ -244,7 +247,7 @@ public class PharmacyService {
         BigDecimal q=requestedQuantity==null?remaining:positive(requestedQuantity);
         if(q.compareTo(remaining)>0) throw new IllegalArgumentException("Dispense exceeds outstanding prescription quantity");
         if(balance(t,f,lot).compareTo(q)<0) throw new IllegalArgumentException("Insufficient stock");
-        UUID movement=movement(t,f,lot,"DISPENSE",q,id,"Prescription dispensing",idempotency,u);
+        UUID movement=movement(t,f,lot,"DISPENSE",q,(BigDecimal)l.get("unit_cost"),(String)l.get("cost_currency"),id,"Prescription dispensing",idempotency,u);
         BigDecimal totalDispensed=already.add(q);
         String nextStatus=totalDispensed.compareTo(prescribed)>=0?"DISPENSED":"PARTIALLY_DISPENSED";
         db.update("update pharmacy_prescriptions set status=?,dispensed_quantity=?,dispensed_at=now(),dispensed_by=? where tenant_id=? and facility_id=? and id=?",
@@ -271,7 +274,7 @@ public class PharmacyService {
             throw new IllegalArgumentException("Dispense return idempotency key conflict");
         }
         Map<String,Object> original=db.queryForMap("""
-            select lot_id,kind,quantity from pharmacy_movements
+            select lot_id,kind,quantity,unit_cost,cost_currency from pharmacy_movements
             where tenant_id=? and facility_id=? and id=?
             """,t,f,originalMovement);
         if(!"DISPENSE".equals(original.get("kind"))) throw new IllegalArgumentException("Original dispense movement required");
@@ -285,7 +288,8 @@ public class PharmacyService {
         BigDecimal originalQuantity=(BigDecimal)original.get("quantity");
         if(alreadyReturned.add(amount).compareTo(originalQuantity)>0)
             throw new IllegalArgumentException("Return exceeds the unreturned dispensed quantity");
-        UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,null,
+        UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,(BigDecimal)original.get("unit_cost"),
+            (String)original.get("cost_currency"),null,
             "Return of dispense "+originalMovement+": "+returnReason,"DISPENSE-RETURN-"+idempotency,u);
         UUID returned=db.queryForObject("""
             insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,quantity,reason,idempotency_key,returned_by,unadministered_confirmed)
