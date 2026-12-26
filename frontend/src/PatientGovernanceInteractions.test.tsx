@@ -37,4 +37,44 @@ describe('patient governance interactions', () => {
     expect(JSON.parse(String(post!.init!.body))).toMatchObject({status:'REFUSED',purposeCode:'SMS_REMINDERS'});
     await act(async () => { root.unmount(); });
   });
+  it('requires a reason before approving and confirms before executing a merge', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const calls: {path:string; init?:RequestInit}[] = [];
+    const call = async <T,>(path:string, init?:RequestInit):Promise<T> => {
+      calls.push({path,init});
+      if (path.endsWith('/merge-requests') && !init?.method)
+        return [{id:'pending',status:'PENDING_APPROVAL'},{id:'approved',status:'APPROVED'}] as T;
+      return (init?.method === 'POST' ? {id:'ok'} : []) as T;
+    };
+    const host=document.createElement('div');
+    document.body.appendChild(host);
+    const root=createRoot(host);
+    await act(async()=>{root.render(createElement(PatientGovernanceWorkspace,{facilityId:'facility-1',call}));});
+    const button=(label:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===label)!;
+    expect(button('Approve').disabled).toBe(true);
+    expect(button('Reject').disabled).toBe(true);
+    const reason=Array.from(host.querySelectorAll('textarea')).find(t=>t.closest('label')?.textContent?.includes('Approval / rejection reason'))!;
+    await act(async()=>{
+      const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;
+      setter.call(reason,'Independent review completed');
+      reason.dispatchEvent(new Event('input',{bubbles:true}));
+      reason.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    expect(button('Approve').disabled).toBe(false);
+    await act(async()=>{button('Approve').click();});
+    expect(calls.some(c=>c.path.endsWith('/pending/approve')&&c.init?.method==='POST')).toBe(true);
+    const original=window.confirm;
+    try {
+      window.confirm=()=>false;
+      await act(async()=>{button('Execute approved merge').click();});
+      expect(calls.some(c=>c.path.endsWith('/approved/execute'))).toBe(false);
+      window.confirm=()=>true;
+      await act(async()=>{button('Execute approved merge').click();});
+      expect(calls.some(c=>c.path.endsWith('/approved/execute')&&c.init?.method==='POST')).toBe(true);
+    } finally {
+      window.confirm=original;
+      await act(async()=>{root.unmount();});
+    }
+  });
+
 });
