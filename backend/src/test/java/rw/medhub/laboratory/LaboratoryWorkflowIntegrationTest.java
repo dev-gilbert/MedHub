@@ -214,6 +214,11 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals(f.prescriber(),acknowledged.get(0).get("acknowledged_by"));
         assertThrows(IllegalArgumentException.class,
             ()->laboratory.acknowledgeCritical(f.facility(),notificationId,"Duplicate acknowledgement"));
+        assertThrows(org.springframework.dao.DataAccessException.class,()->new TransactionTemplate(manager).execute(status->
+            db.update("update lab_critical_notifications set acknowledgement_note='tampered' where tenant_id=? and id=?",
+                f.tenant(),notificationId)));
+        assertThrows(org.springframework.dao.DataAccessException.class,()->new TransactionTemplate(manager).execute(status->
+            db.update("delete from lab_critical_notifications where tenant_id=? and id=?",f.tenant(),notificationId)));
     }
 
 }
