@@ -210,6 +210,7 @@ public class PharmacyService {
     public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,String key) {
         UUID t=scope(f,"pharmacy.return"),u=actor(t);
         String idempotency=required(key),returnReason=required(reason);
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,t+":"+f+":"+idempotency);
         BigDecimal amount=positive(quantity);
         var existing=db.queryForList("""
             select id,original_movement_id,quantity,reason from pharmacy_dispense_returns
