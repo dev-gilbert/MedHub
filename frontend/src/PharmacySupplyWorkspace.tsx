@@ -11,16 +11,16 @@ export default function PharmacySupplyWorkspace({facilityId,call}:{facilityId:st
  const [orders,setOrders]=useState<Row[]>([]);
  const [catalog,setCatalog]=useState<Row[]>([]);
  const [lots,setLots]=useState<Row[]>([]);
- const [lines,setLines]=useState<Row[]>([]);
+ const [lines,setLines]=useState<Row[]>([]),[alerts,setAlerts]=useState<Row[]>([]);
  const [selectedOrder,setSelectedOrder]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const load=useCallback(async()=>{
   try {
-   const [s,o,c,l]=await Promise.all([
+   const [s,o,c,l,a]=await Promise.all([
     call<Row[]>(supply+'/suppliers'),call<Row[]>(supply+'/purchase-orders'),
-    call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory')
+    call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(supply+'/alerts')
    ]);
-   setSuppliers(s);setOrders(o);setCatalog(c);setLots(l);
+   setSuppliers(s);setOrders(o);setCatalog(c);setLots(l);setAlerts(a);
    setSelectedOrder(current=>current||o[0]?.id||'');
   } catch(e) {setError(String(e));}
  },[base,call,supply]);
@@ -45,6 +45,14 @@ export default function PharmacySupplyWorkspace({facilityId,call}:{facilityId:st
   <div className="split-heading"><h2>Pharmacy supply & stock control</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
   <p>Supplier receipts, inter-facility transfers, physical stocktakes and ledger reconciliation. All movements are traceable.</p>
   {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  <h3>Stock alerts</h3>
+  {alerts.length===0?<p>No current low-stock or expiry alerts.</p>:<div className="list">{alerts.map(a=><p className="list-row" key={String(a.alert_type)+String(a.reference_id)}><strong>{String(a.alert_type).replaceAll("_"," ")}</strong><small>{String(a.name)} · {a.lot_number?String(a.lot_number):"Medication total"} · current {String(a.current_quantity)} · threshold {String(a.threshold_quantity)} {a.expiry_date?("· expires "+String(a.expiry_date)):""}</small></p>)}</div>}
+  <form className="inline-form" onSubmit={e=>submit(e,"/reorder-levels",d=>({medicationId:val(d,"medicationId"),minimumOnHandQuantity:val(d,"minimum"),nearExpiryDays:val(d,"nearExpiryDays")}))}>
+   <select name="medicationId" required defaultValue=""><option value="" disabled>Medication alert threshold</option>{catalog.map(m=><option key={m.id} value={m.id}>{String(m.name)} · {String(m.strength)}</option>)}</select>
+   <input name="minimum" type="number" min="0" step="0.001" placeholder="Minimum on-hand quantity" required/>
+   <input name="nearExpiryDays" type="number" min="0" max="365" step="1" defaultValue="30" required/>
+   <button disabled={busy||!catalog.length}>Save alert thresholds</button>
+  </form>
   <h3>Supplier register</h3>
   <form className="inline-form" onSubmit={e=>submit(e,'/suppliers',d=>({code:val(d,'code'),name:val(d,'name'),phone:val(d,'phone'),email:val(d,'email')}))}>
    <input name="code" placeholder="Supplier code" required/><input name="name" placeholder="Supplier name" required/>
