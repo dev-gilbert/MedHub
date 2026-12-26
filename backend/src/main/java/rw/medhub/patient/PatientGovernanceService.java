@@ -183,9 +183,20 @@ public class PatientGovernanceService {
             throw new IllegalArgumentException("Consent type and purpose are required");
         List<Map<String,Object>> rows=jdbc.queryForList("""
             select id, status, policy_version, scope, effective_at, expires_at,
+                   (representative_authority_id is null or exists (
+                       select 1 from patient_representative_authorities a
+                       join patient_relationships r on r.tenant_id=a.tenant_id and r.facility_id=a.facility_id
+                         and r.patient_id=a.patient_id and r.id=a.relationship_id
+                       where a.tenant_id=e.tenant_id and a.facility_id=e.facility_id and a.patient_id=e.patient_id
+                         and a.id=e.representative_authority_id and a.revoked_at is null
+                         and a.valid_from<=now() and (a.valid_until is null or a.valid_until>now())
+                         and a.scopes @> ARRAY['CONSENT_DECISION']::text[]
+                         and r.revoked_at is null and r.valid_from<=now()
+                         and (r.valid_until is null or r.valid_until>now()) and r.relationship_type<>'EMERGENCY_CONTACT'
+                   )) as authority_valid,
                    count(*) over (partition by effective_at) as same_time_count,
                    (expires_at is not null and expires_at<=now()) as expired
-              from patient_consent_events
+              from patient_consent_events e
              where tenant_id=? and facility_id=? and patient_id=?
                and consent_type=? and purpose_code=? and effective_at<=now()
              order by effective_at desc,created_at desc,id desc
@@ -197,6 +208,7 @@ public class PatientGovernanceService {
             return Map.of("state","AMBIGUOUS");
         String state=(String)row.get("status");
         if("GRANTED".equals(state) && Boolean.TRUE.equals(row.get("expired"))) state="EXPIRED";
+        else if("GRANTED".equals(state) && !Boolean.TRUE.equals(row.get("authority_valid"))) state="AUTHORITY_INVALID";
         row.put("state",state);
         return row;
     }
