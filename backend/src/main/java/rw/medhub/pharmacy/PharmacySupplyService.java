@@ -235,6 +235,8 @@ public class PharmacySupplyService {
         if(!auth.hasPermission(destinationFacility,"pharmacy.transfer")) throw new AccessDeniedException("Destination facility permission denied");
         UUID user=actor(tenant);
         BigDecimal amount=positive(quantity);
+        String facilityPair=sourceFacility.compareTo(destinationFacility)<0?sourceFacility+":"+destinationFacility:destinationFacility+":"+sourceFacility;
+        db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,tenant+":"+facilityPair);
         Map<String,Object> source=db.queryForMap("""
             select l.medication_id,l.lot_number,l.expiry_date,l.on_hand_quantity,m.code,m.strength,m.unit
             from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
@@ -306,7 +308,8 @@ public class PharmacySupplyService {
             insert into pharmacy_stocktakes(tenant_id,facility_id,reference,idempotency_key,payload_fingerprint,created_by)
             values(?,?,?,?,?,?) returning id
             """,UUID.class,tenant,facility,required(reference),idempotency,hash,user);
-        for(StocktakeLine line:lines) {
+        List<StocktakeLine> orderedLines=lines.stream().sorted(Comparator.comparing(x->x.lotId().toString())).toList();
+        for(StocktakeLine line:orderedLines) {
             Map<String,Object> lot=db.queryForMap("""
                 select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update
                 """,tenant,facility,line.lotId());
@@ -355,6 +358,20 @@ public class PharmacySupplyService {
         }
         event(facility,run,"inventory.reconciled");
         return run;
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> purchaseOrderLines(UUID facility, UUID orderId) {
+        UUID tenant=scope(facility,"pharmacy.read");
+        return db.queryForList("""
+            select l.id,l.medication_id,m.code,m.name,m.strength,l.ordered_quantity,l.received_quantity,
+              (l.ordered_quantity-l.received_quantity) as outstanding_quantity,l.unit_cost,p.status
+            from pharmacy_purchase_order_lines l
+            join pharmacy_purchase_orders p on p.tenant_id=l.tenant_id and p.facility_id=l.facility_id and p.id=l.purchase_order_id
+            join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.purchase_order_id=?
+            order by m.name,l.id
+            """,tenant,facility,orderId);
     }
 
     @Transactional(readOnly=true)
