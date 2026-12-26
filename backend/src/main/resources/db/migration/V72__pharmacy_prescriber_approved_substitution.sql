@@ -73,10 +73,20 @@ BEGIN
     RAISE EXCEPTION 'Prescription not found for substitution' USING ERRCODE='23503';
   END IF;
 
+  IF NOT EXISTS(
+    SELECT 1 FROM public.patient_facility_access a
+    JOIN public.patient_records p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id
+    WHERE a.tenant_id=NEW.tenant_id AND a.facility_id=NEW.facility_id
+      AND a.patient_id=NEW.patient_id AND a.access_status='ACTIVE' AND p.record_status='ACTIVE'
+  ) THEN
+    RAISE EXCEPTION 'Active patient facility access is required for substitution' USING ERRCODE='23514';
+  END IF;
+
   IF TG_OP='INSERT' THEN
     SELECT active INTO substitute_active
     FROM public.pharmacy_medications
-    WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.substitute_medication_id;
+    WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.substitute_medication_id
+    FOR UPDATE;
     IF NEW.patient_id<>patient OR NEW.original_medication_id<>original_med
        OR NEW.substitute_medication_id=original_med OR substitute_active IS DISTINCT FROM TRUE
        OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
@@ -142,6 +152,7 @@ DECLARE
   lot_cost_currency char(3);
   next_unit_cost numeric(14,2);
   next_cost_currency char(3);
+  prescription_patient uuid;
   prescription_medication uuid;
   prescription_quantity numeric(12,3);
   prescription_dispensed_quantity numeric(12,3);
@@ -175,8 +186,8 @@ BEGIN
     IF lot_expiry<current_date THEN
       RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514';
     END IF;
-    SELECT medication_id,quantity,status,dispensed_quantity
-      INTO prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
+    SELECT patient_id,medication_id,quantity,status,dispensed_quantity
+      INTO prescription_patient,prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
     FROM public.pharmacy_prescriptions
     WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id
     FOR UPDATE;
@@ -189,7 +200,13 @@ BEGIN
     IF NOT prescription_found OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
        OR (approved_substitute IS NOT NULL AND approved_substitute<>lot_medication)
        OR (approved_substitute IS NULL AND prescription_medication<>lot_medication)
-       OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity THEN
+       OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity
+       OR NOT EXISTS(
+         SELECT 1 FROM public.patient_facility_access a
+         JOIN public.patient_records p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id
+         WHERE a.tenant_id=NEW.tenant_id AND a.facility_id=NEW.facility_id
+           AND a.patient_id=prescription_patient AND a.access_status='ACTIVE' AND p.record_status='ACTIVE'
+       ) THEN
       RAISE EXCEPTION 'Dispense must match an approved prescription or prescriber-approved substitution and outstanding quantity' USING ERRCODE='23514';
     END IF;
   END IF;
