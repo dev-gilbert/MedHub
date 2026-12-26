@@ -210,7 +210,7 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 ## 6. Phase 3: diagnostics and medication
 
 **Entry status: ENGINEERING IN PROGRESS by explicit project-owner direction. Phase 2 release/governance gates remain open; no production release or Phase 4 transition is authorized.**
-**Latest automated Phase 3 evidence:** code commit `f5468fffb4b925c7fad51192c9f797332db3d5d5` passed both backend and frontend jobs in [CI run #1663](https://github.com/dev-gilbert/MedHub/actions/runs/52021433929). This covers the synthetic integration suite, frontend tests, Chromium Playwright workflow and build/configuration checks. This is not human UAT or external approval.
+**Latest automated Phase 3 evidence:** code commit `5c298e2b4108e8069961a43a2ee0b4ee40326658` passed both backend and frontend jobs in [CI run #1704](https://github.com/dev-gilbert/MedHub/actions/runs/52022109662). This covers PostgreSQL-backed synthetic integration tests, frontend lint/type-check/Vitest, Chromium Playwright workflow, backend/frontend container builds, Compose validation and Keycloak/production configuration checks. This is not human UAT or external approval.
 
 ### Laboratory
 - [ ] P3-LAB-01 Laboratory department/service-point configuration.
@@ -232,7 +232,7 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [ ] P3-PHA-03 Pharmacist review and clarification workflow.
 - [x] P3-PHA-04 Dispensing worklists and full/partial dispensing.
 - [ ] P3-PHA-05 Substitution with authorization, reason and traceability.
-- [ ] P3-PHA-06 Dispensing cancellation, return and reversal. (partial scope exists; full acceptance remains open)
+- [ ] P3-PHA-06 Dispensing cancellation, return and reversal. (cancellation and attested return implemented; full reversal remains open)
 - [ ] P3-PHA-07 Patient medication history.
 - [ ] P3-PHA-08 Medication administration foundations and safety checks.
 - [x] P3-PHA-09 Prescription/dispensing audit and access control.
