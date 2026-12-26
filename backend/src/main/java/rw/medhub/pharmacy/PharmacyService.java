@@ -213,6 +213,9 @@ public class PharmacyService {
             join pharmacy_prescriptions p on p.tenant_id=a.tenant_id and p.facility_id=a.facility_id and p.id=a.prescription_id
             join pharmacy_medications m on m.tenant_id=p.tenant_id and m.facility_id=p.facility_id and m.id=p.medication_id
             join pharmacy_movements d on d.tenant_id=a.tenant_id and d.facility_id=a.facility_id and d.id=a.dispense_movement_id
+            join patient_facility_access x on x.tenant_id=a.tenant_id and x.facility_id=a.facility_id
+              and x.patient_id=a.patient_id and x.access_status='ACTIVE'
+            join patient_records pr on pr.tenant_id=a.tenant_id and pr.id=a.patient_id and pr.record_status='ACTIVE'
             where a.tenant_id=? and a.facility_id=? and a.patient_id=?
             order by a.administered_at desc,a.id
             """,t,f,patientId);
