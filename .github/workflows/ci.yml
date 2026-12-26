@@ -80,6 +80,12 @@ jobs:
       - name: Test
         working-directory: frontend
         run: npm test
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Browser interaction tests
+        working-directory: frontend
+        run: npm run test:browser
       - name: Build
         working-directory: frontend
         run: npm run build
