@@ -33,9 +33,9 @@ Every feature must have an owner, acceptance criteria, dependencies and evidence
 
 ## 2. Current phase decision
 
-**Current delivery phase: Phase 2, Outpatient MVP.**  
-**Current workstream: Phase 2 closure and hardening.**  
-**Phase 3 entry: BLOCKED.**
+**Current delivery phase: Phase 3 engineering in progress; Phase 2 release/governance gates remain open.**  
+**Current workstream: Phase 3 laboratory, pharmacy and inventory engineering, with Phase 2 closure retained as a release dependency.**  
+**Phase 3 entry: ENGINEERING AUTHORIZED BY PROJECT OWNER; RELEASE GATE REMAINS BLOCKED.**
 
 Phase 1 platform capabilities are substantially implemented and CI-backed, but production/manual gates remain. Phase 2 has substantial schema, API and UI implementation. Its own checklist explicitly says implementation slices are present while functional UAT and release gates remain open.
 
@@ -53,7 +53,7 @@ CI run #1305 passed both frontend and backend jobs on commit `565405ade872935f46
 9. Production identity, secrets, backups/restore, alerting, incident response and facility approval.
 10. Documentation drift and release evidence reconciliation.
 
-No Phase 3 feature should be started until the Phase 2 software exit criteria and governance gates are accepted. If a Phase 2 defect is discovered later, stop the dependent Phase 3 work and fix Phase 2 first.
+The project owner has explicitly authorized Phase 3 engineering in parallel with Phase 2 closure. This is an engineering-only sequencing exception, not a waiver of Phase 2 software, UAT, governance or production gates. Do not release Phase 3 or start Phase 4 until the applicable Phase 2 gates are accepted. If a Phase 2 defect affects a Phase 3 dependency, pause that dependent work and close the defect first.
 
 ## 3. Phase 0: discovery and governance
 
@@ -209,19 +209,19 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 
 ## 6. Phase 3: diagnostics and medication
 
-**Entry status: BLOCKED until Phase 2 exit.** Do not represent any of the following as implemented merely because domain contracts or future module references exist.
+**Entry status: ENGINEERING IN PROGRESS by explicit project-owner direction. Phase 2 release/governance gates remain open; no production release or Phase 4 transition is authorized.**
 
 ### Laboratory
 - [ ] P3-LAB-01 Laboratory department/service-point configuration.
 - [ ] P3-LAB-02 Versioned test catalogue, panels, specimen types, units and reference-range governance.
-- [ ] P3-LAB-03 Encounter/order-linked laboratory worklists.
+- [x] P3-LAB-03 Encounter/order-linked laboratory worklists.
 - [ ] P3-LAB-04 Specimen collection, patient/order matching, barcode and accessioning.
-- [ ] P3-LAB-05 Specimen receipt, rejection, recollection and reason history.
-- [ ] P3-LAB-06 Chain of custody and specimen lifecycle.
+- [x] P3-LAB-05 Specimen receipt, rejection, recollection and reason history.
+- [x] P3-LAB-06 Chain of custody and specimen lifecycle.
 - [ ] P3-LAB-07 Result entry, validation, verification and signed result provenance.
-- [ ] P3-LAB-08 Result amendment/correction without silent overwrite.
+- [x] P3-LAB-08 Result amendment/correction without silent overwrite.
 - [ ] P3-LAB-09 Critical result escalation, recipient acknowledgement and clinician review.
-- [ ] P3-LAB-10 Turnaround-time metrics and worklist aging.
+- [x] P3-LAB-10 Turnaround-time metrics and worklist aging.
 - [ ] P3-LAB-11 Analyzer integration adapters, mapping, message validation and monitoring.
 - [ ] P3-LAB-12 Integration retry, idempotency, dead-letter and reconciliation tests.
 
@@ -229,23 +229,24 @@ Use exact NUMERIC/integer minor units. For each invoice and currency reconcile i
 - [ ] P3-PHA-01 Medication product catalogue and facility formulary.
 - [ ] P3-PHA-02 Prescription creation, validation, authorization and signing.
 - [ ] P3-PHA-03 Pharmacist review and clarification workflow.
-- [ ] P3-PHA-04 Dispensing worklists and full/partial dispensing.
+- [x] P3-PHA-04 Dispensing worklists and full/partial dispensing.
 - [ ] P3-PHA-05 Substitution with authorization, reason and traceability.
 - [ ] P3-PHA-06 Dispensing cancellation, return and reversal.
 - [ ] P3-PHA-07 Patient medication history.
 - [ ] P3-PHA-08 Medication administration foundations and safety checks.
-- [ ] P3-PHA-09 Prescription/dispensing audit and access control.
+- [x] P3-PHA-09 Prescription/dispensing audit and access control.
 
 ### Inventory and suppliers
 - [ ] P3-INV-01 Inventory item catalogue and unit-of-measure governance.
-- [ ] P3-INV-02 Supplier records and procurement references.
-- [ ] P3-INV-03 Purchase request/order and receiving workflow.
-- [ ] P3-INV-04 Stock lots, batches and expiry dates.
-- [ ] P3-INV-05 Immutable stock movement ledger.
-- [ ] P3-INV-06 Transfers, adjustments, returns and stocktake with reason/actor.
-- [ ] P3-INV-07 Low-stock, near-expiry and expired-stock alerts.
+- [x] P3-INV-02 Supplier records and procurement references.
+- [x] P3-INV-03 Purchase request/order and receiving workflow.
+- [x] P3-INV-04 Stock lots, batches and expiry dates.
+- [x] P3-INV-05 Immutable stock movement ledger.
+- [x] P3-INV-06 Transfers, adjustments, returns and stocktake with reason/actor.
+- [x] P3-INV-07 Low-stock, near-expiry and expired-stock alerts. (facility-configurable thresholds)
 - [ ] P3-INV-08 Inventory valuation and reconciliation.
 - [ ] P3-INV-09 Supplier integration adapters and contract tests.
+- [Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md)
 
 ### Phase 3 exit
 - [ ] Qualified laboratory and pharmacy stakeholders approve workflows and terminology.
@@ -345,7 +346,7 @@ A feature is complete only when:
 
 A phase is complete only when all required feature rows are implemented, required automated verification is passed, UAT is passed, all external approvals are recorded, and the phase exit decision identifies the exact tested commit SHA.
 
-**Phase transition rule:** Phase 3 cannot start while any mandatory Phase 2 item or exit gate remains open. If a Phase 2 gap is discovered during later work, pause dependent work and close the Phase 2 gap first.
+**Phase transition rule:** Phase 3 engineering may continue under the explicit owner-directed exception, but Phase 2 release/governance gates remain mandatory. Phase 4 cannot start until every Phase 3 requirement, automated test, human UAT and external approval is complete and recorded against one exact tested commit. If a Phase 2 gap affects a Phase 3 dependency, pause that dependent work and close the Phase 2 gap first.
 
 ## 12. Source documents
 
@@ -372,4 +373,4 @@ A phase is complete only when all required feature rows are implemented, require
 - [Observability baseline](../infra/observability/README.md)
 
 ---
-**Current decision: continue Phase 2 closure on `phase-1/platform-foundation`. Phase 3 remains blocked.**
+**Current decision: continue Phase 3 engineering on `phase-1/platform-foundation` under the owner-directed exception. Phase 2 release/governance gates remain open. Phase 3 exit is not accepted, production is not approved, and Phase 4 remains blocked.
