@@ -1,0 +1,53 @@
+package rw.medhub.pharmacy;
+
+import java.util.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/facilities/{facilityId}/pharmacy")
+public class PharmacyController {
+    private final PharmacyService service;
+    public PharmacyController(PharmacyService service) { this.service=service; }
+    @GetMapping("/catalog") public List<Map<String,Object>> catalog(@PathVariable UUID facilityId) { return service.catalog(facilityId); }
+    @PostMapping("/catalog") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> medication(@PathVariable UUID facilityId,@Valid @RequestBody Medication r) {
+        return Map.of("id",service.medication(facilityId,r.code(),r.name(),r.strength(),r.unit()));
+    }
+    @PostMapping("/lots") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> lot(@PathVariable UUID facilityId,@Valid @RequestBody Lot r) {
+        return Map.of("id",service.lot(facilityId,r.medicationId(),r.lotNumber(),r.expiryDate()));
+    }
+    @PostMapping("/prescriptions") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> prescribe(@PathVariable UUID facilityId,@Valid @RequestBody Prescription r) {
+        return Map.of("id",service.prescribe(facilityId,r.encounterId(),r.patientId(),r.medicationId(),r.quantity(),r.instructions()));
+    }
+    @GetMapping("/prescriptions") public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) { return service.worklist(facilityId); }
+    @PostMapping("/prescriptions/{id}/review") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void review(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Review r) {
+        service.review(facilityId,id,r.approve(),r.note());
+    }
+    @PostMapping("/prescriptions/{id}/dispense")
+    public Map<String,UUID> dispense(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Dispense r) {
+        return Map.of("movementId",service.dispense(facilityId,id,r.lotId(),r.idempotencyKey()));
+    }
+    @GetMapping("/inventory") public List<Map<String,Object>> inventory(@PathVariable UUID facilityId) { return service.inventory(facilityId); }
+    @GetMapping("/ledger") public List<Map<String,Object>> ledger(@PathVariable UUID facilityId) { return service.ledger(facilityId); }
+    @PostMapping("/movements")
+    public Map<String,UUID> stock(@PathVariable UUID facilityId,@Valid @RequestBody Stock r) {
+        return Map.of("id",service.stock(facilityId,r.lotId(),r.kind(),r.quantity(),r.reason(),r.idempotencyKey()));
+    }
+    public record Medication(@NotBlank @Size(max=80) String code,@NotBlank @Size(max=180) String name,
+        @NotBlank @Size(max=80) String strength,@NotBlank @Size(max=40) String unit) {}
+    public record Lot(@NotNull UUID medicationId,@NotBlank @Size(max=100) String lotNumber,@NotNull LocalDate expiryDate) {}
+    public record Prescription(@NotNull UUID encounterId,@NotNull UUID patientId,@NotNull UUID medicationId,
+        @NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=4000) String instructions) {}
+    public record Review(boolean approve,@NotBlank @Size(max=4000) String note) {}
+    public record Dispense(@NotNull UUID lotId,@NotBlank @Size(max=120) String idempotencyKey) {}
+    public record Stock(@NotNull UUID lotId,@NotBlank String kind,@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
+        @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
+}
