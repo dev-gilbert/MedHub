@@ -122,11 +122,11 @@ class RepresentativeReverificationIntegrationTest {
 
         authenticate(f.captureActor());
         var freshProxyConsent=new PatientGovernanceService.ConsentInput(
-            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\\"channel\\":\\"email\\"}","v1",null,
+            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\"channel\":\"email\"}","v1",null,
             "AUTHORIZED_PROXY",replacement,"SYNTHETIC-NEW-CONSENT",OffsetDateTime.now(),null);
         assertNotNull(governance.recordConsent(f.facility(),f.patient(),freshProxyConsent));
         var revokedProxyConsent=new PatientGovernanceService.ConsentInput(
-            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\\"channel\\":\\"email\\"}","v1",null,
+            "RESEARCH","OPTIONAL_CONTACT","GRANTED","{\"channel\":\"email\"}","v1",null,
             "AUTHORIZED_PROXY",f.oldAuthority(),"SYNTHETIC-OLD-CONSENT",OffsetDateTime.now(),null);
         assertThrows(AccessDeniedException.class,
             () -> governance.recordConsent(f.facility(),f.patient(),revokedProxyConsent));
