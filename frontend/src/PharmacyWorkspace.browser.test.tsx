@@ -36,7 +36,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   const reviewCall=calls.find(c=>c.path.endsWith('/review'));
   expect(reviewCall).toBeTruthy();
   expect(JSON.parse(String(reviewCall!.init?.body))).toMatchObject({approve:true,note:'Synthetic independent check'});
-  const dispense=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('input[name="key"]')&&f.querySelector('select[name="lotId"]'));
+  const dispense=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('button')?.textContent?.includes('Dispense full quantity'));
   expect(dispense).toBeTruthy();
   dispense!.querySelector<HTMLInputElement>('input[name="key"]')!.value='browser-dispense-1';
   await act(async()=>{dispense!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
