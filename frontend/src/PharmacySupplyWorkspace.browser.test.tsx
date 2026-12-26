@@ -75,4 +75,28 @@ describe('PharmacySupplyWorkspace interactions',()=>{
   expect(calls).toBe(1);
   expect(host.textContent).toContain('recon-synthetic-1');
  });
+
+ it('shows valued inventory and explicitly identifies unvalued stock',async()=>{
+  const call=(async <T,>(path:string):Promise<T>=>{
+   if(path.endsWith('/suppliers'))return [] as T;
+   if(path.endsWith('/purchase-orders'))return [] as T;
+   if(path.endsWith('/catalog'))return [medication] as T;
+   if(path.endsWith('/inventory'))return [] as T;
+   if(path.endsWith('/alerts'))return [] as T;
+   if(path.endsWith('/valuation'))return {currency:'RWF',summary:{
+    total_units:'8.000',valued_units:'5.000',unvalued_units:'3.000',
+    valued_inventory_value:'12.50',valued_lots:1,unvalued_lots:1
+   },lots:[{id:'lot-valued',name:'Synthetic medicine',strength:'10 mg',lot_number:'LOT-V',
+    on_hand_quantity:'5.000',unit_cost:'2.50',estimated_value:'12.50'},
+    {id:'lot-unvalued',name:'Synthetic medicine',strength:'10 mg',lot_number:'LOT-U',
+    on_hand_quantity:'3.000',unit_cost:null,estimated_value:null}]} as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacySupplyWorkspace,{facilityId:facility,call}));});
+  expect(host.textContent).toContain('Inventory valuation');
+  expect(host.textContent).toContain('12.50 RWF');
+  expect(host.textContent).toContain('Unvalued');
+ });
+
 });
