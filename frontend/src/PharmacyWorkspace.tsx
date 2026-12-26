@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/pharmacy';
- const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]);
+ const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]),[substitutionRequests,setSubstitutionRequests]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [a,b,c,d,e]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [a,b,c,d,e,f]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist'),call<Row[]>(base+'/substitution-requests')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);setSubstitutionRequests(f);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function submit(e:FormEvent<HTMLFormElement>,path:string,build:(d:FormData)=>object){
   e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
@@ -58,8 +58,25 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
   {administrationHistory.map(a=><small key={String(a.id)}>{String(a.name)} · {String(a.outcome)} · quantity {String(a.administered_quantity)} · route {String(a.route_code??'not given')} · {String(a.administered_at)} · {String(a.reason??'')}</small>)}
  </section>}
  <h3>Prescription review & dispensing</h3>{rx.map(r=><article className="list-row" key={r.id}><strong>{String(r.name)} {String(r.strength)} · {r.status}</strong><small>Patient {String(r.patient_id)} · dispensed {String(r.dispensed_quantity??0)} / {String(r.quantity)} · dose {String(r.dose_instruction??'legacy')}, route {String(r.route_code??'legacy')}, frequency {String(r.frequency_instruction??'legacy')}, duration {String(r.duration_instruction??'legacy')} · {String(r.instructions)}</small>
+ {r.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+String(r.id)+'/substitution-requests',d=>({substituteMedicationId:val(d,'substituteMedicationId'),reason:val(d,'substitutionReason'),idempotencyKey:val(d,'substitutionKey')}))}>
+  <select name="substituteMedicationId" required><option value="">Choose substitute medication</option>{catalog.filter(m=>m.id!==r.medication_id).map(m=><option key={String(m.id)} value={String(m.id)}>{String(m.name)} {String(m.strength)}</option>)}</select>
+  <input name="substitutionReason" placeholder="Reason for substitution" required/>
+  <input name="substitutionKey" placeholder="Unique request key" required/>
+  <button disabled={busy}>Request prescriber approval</button>
+ </form>}
  {r.status==='PENDING'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/review',d=>({approve:val(d,'decision')==='APPROVE',note:val(d,'note')}))}><select name="decision"><option>APPROVE</option><option>REJECT</option></select><input name="note" placeholder="Review note" required/><button disabled={busy}>Review</button></form>}
  {(r.status==='PENDING'||r.status==='APPROVED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/cancel',d=>({reason:val(d,'reason')}))}> <input name="reason" placeholder="Cancellation reason" required/><button disabled={busy}>Cancel unfilled prescription</button></form>}{(r.status==='APPROVED'||r.status==='PARTIALLY_DISPENSED')&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+r.id+'/dispense',d=>({lotId:val(d,'lotId'),quantity:val(d,'quantity')||null,idempotencyKey:val(d,'key')}))}>{dispenseLotSelect}<input name="quantity" type="number" min="0.001" step="0.001" placeholder="Quantity (blank = remaining)"/><input name="key" placeholder="Unique request key" required/><button disabled={busy}>Record dispensing</button></form>}</article>)}
+ <h3>Substitution approval queue</h3>
+ {substitutionRequests.map(s=><article className="list-row" key={String(s.id)}>
+  <strong>{String(s.original_name)} {String(s.original_strength)} → {String(s.substitute_name)} {String(s.substitute_strength)} · {String(s.status)}</strong>
+  <small>Patient {String(s.patient_id)} · prescription {String(s.prescription_id)} · requested: {String(s.reason)}</small>
+  {s.status==='PENDING'&&<form className="inline-form" onSubmit={e=>submit(e,'/substitution-requests/'+String(s.id)+'/decision',d=>({decision:val(d,'decision'),note:val(d,'decisionNote')}))}>
+   <select name="decision"><option value="APPROVE">Approve</option><option value="REJECT">Reject</option></select>
+   <input name="decisionNote" placeholder="Prescriber decision and clinical rationale" required/>
+   <button disabled={busy}>Record prescriber decision</button>
+  </form>}
+  {s.status==='APPROVED'&&<small>Approved by original prescriber. Dispense only the approved substitute.</small>}
+ </article>)}
  <h3>Medication administration record</h3>
  {administrations.map(a=><article className="list-row" key={String(a.dispense_movement_id)}>
   <strong>{String(a.name)} {String(a.strength)} · patient {String(a.patient_id)}</strong>
