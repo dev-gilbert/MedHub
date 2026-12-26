@@ -131,6 +131,7 @@ CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_movement()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   lot_medication uuid;
+  lot_medication_active boolean;
   lot_expiry date;
   available numeric(12,3);
   lot_unit_cost numeric(14,2);
@@ -145,11 +146,12 @@ DECLARE
   approved_substitute uuid;
   prescription_found boolean;
 BEGIN
-  SELECT medication_id,expiry_date,on_hand_quantity,unit_cost,cost_currency
-    INTO lot_medication,lot_expiry,available,lot_unit_cost,lot_cost_currency
-  FROM public.pharmacy_lots
-  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id
-  FOR UPDATE;
+  SELECT l.medication_id,l.expiry_date,l.on_hand_quantity,l.unit_cost,l.cost_currency,m.active
+    INTO lot_medication,lot_expiry,available,lot_unit_cost,lot_cost_currency,lot_medication_active
+  FROM public.pharmacy_lots l
+  JOIN public.pharmacy_medications m ON m.tenant_id=l.tenant_id AND m.facility_id=l.facility_id AND m.id=l.medication_id
+  WHERE l.tenant_id=NEW.tenant_id AND l.facility_id=NEW.facility_id AND l.id=NEW.lot_id
+  FOR UPDATE OF l;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pharmacy lot not found' USING ERRCODE='23503';
   END IF;
@@ -163,6 +165,9 @@ BEGIN
   END IF;
 
   IF NEW.kind='DISPENSE' THEN
+    IF lot_medication_active IS DISTINCT FROM TRUE THEN
+      RAISE EXCEPTION 'Inactive medication cannot be dispensed' USING ERRCODE='23514';
+    END IF;
     IF lot_expiry<current_date THEN
       RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514';
     END IF;
