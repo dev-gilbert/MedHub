@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
- const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]);
+ const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{setRows(await call<Row[]>(base+'/worklist'));}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [worklist,stats]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround')]);setRows(worklist);setMetrics(stats);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
   setBusy(true);setError('');setNotice('');
@@ -18,6 +18,11 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
  const val=(d:FormData,k:string)=>String(d.get(k)??'');
  return <section className="panel"><div className="split-heading"><h2>Laboratory workspace</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ {metrics&&<section className="list-row"><strong>Turnaround and worklist aging · last 30 days</strong>
+  <small>Total {String(metrics.total_cases??0)} · completed {String(metrics.completed_cases??0)} · rejected {String(metrics.rejected_cases??0)} · open {String(metrics.open_cases??0)}</small>
+  <small>Order to collection avg {String(metrics.order_to_collection_avg_minutes??0)} min · collection to receipt {String(metrics.collection_to_receipt_avg_minutes??0)} min · receipt to verification {String(metrics.receipt_to_verification_avg_minutes??0)} min</small>
+  <small>Requested over 2 hours {String(metrics.requested_over_two_hours??0)} · oldest request {String(metrics.oldest_requested_age_minutes??0)} min</small>
+ </section>}
  <form className="inline-form" onSubmit={e=>form(e,d=>void action('/cases','POST',{orderId:val(d,'order')}))}><input name="order" placeholder="Authorized laboratory order UUID" required/><button disabled={busy}>Register case</button></form>
  {rows.map(r=><article key={r.id} className="list-row"><strong>{String(r.order_number)} · {r.status}</strong><small>Patient {String(r.patient_id)} · {String(r.specimen_reference??'')}</small>
  {['REQUESTED','COLLECTED','RECEIVED','REJECTED'].includes(r.status??'')&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/cases/'+r.id+'/specimen','POST',{action:val(d,'action'),detail:val(d,'detail')}))}>
