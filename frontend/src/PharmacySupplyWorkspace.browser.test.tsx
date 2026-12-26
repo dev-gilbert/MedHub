@@ -36,14 +36,13 @@ describe('PharmacySupplyWorkspace interactions',()=>{
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(PharmacySupplyWorkspace,{facilityId:facility,call}));});
-  const forms=host.querySelectorAll('form');
-  const supplierForm=forms[0];
+  const supplierForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="code"]'))!;
   (supplierForm.querySelector('[name="code"]') as HTMLInputElement).value='SUP-1';
   (supplierForm.querySelector('[name="name"]') as HTMLInputElement).value='Synthetic supplier';
   await act(async()=>supplierForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(calls.some(c=>c.path.endsWith('/suppliers')&&c.init?.method==='POST')).toBe(true);
 
-  const poForm=host.querySelectorAll('form')[1];
+  const poForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="orderNumber"]'))!;
   (poForm.querySelector('[name="supplierId"]') as HTMLSelectElement).value='supplier-1';
   (poForm.querySelector('[name="orderNumber"]') as HTMLInputElement).value='PO-SYN-1';
   (poForm.querySelector('[name="medicationId"]') as HTMLSelectElement).value='med-1';
