@@ -140,6 +140,35 @@ public class PatientGovernanceService {
         return id;
     }
 
+    /** Read-only purpose-specific state. This is not itself a processing authorization:
+     * callers must also enforce scope, policy version, access and applicable legal basis. */
+    @Transactional(readOnly=true)
+    public Map<String,Object> effectiveConsent(UUID facilityId, UUID patientId, String consentType, String purposeCode) {
+        require(facilityId,"patient.consent.read");
+        UUID tenant=tenant();
+        requirePatientAccess(tenant,facilityId,patientId);
+        if(!StringUtils.hasText(consentType) || !StringUtils.hasText(purposeCode))
+            throw new IllegalArgumentException("Consent type and purpose are required");
+        List<Map<String,Object>> rows=jdbc.queryForList("""
+            select id, status, policy_version, scope, effective_at, expires_at,
+                   count(*) over (partition by effective_at) as same_time_count,
+                   (expires_at is not null and expires_at<=now()) as expired
+              from patient_consent_events
+             where tenant_id=? and facility_id=? and patient_id=?
+               and consent_type=? and purpose_code=? and effective_at<=now()
+             order by effective_at desc,created_at desc,id desc
+             limit 1
+            """,tenant,facilityId,patientId,consentType,purposeCode);
+        if(rows.isEmpty()) return Map.of("state","NO_DECISION");
+        Map<String,Object> row=rows.get(0);
+        if(((Number)row.get("same_time_count")).longValue()>1)
+            return Map.of("state","AMBIGUOUS");
+        String state=(String)row.get("status");
+        if("GRANTED".equals(state) && Boolean.TRUE.equals(row.get("expired"))) state="EXPIRED";
+        row.put("state",state);
+        return row;
+    }
+
     @Transactional(readOnly=true)
     public List<Map<String,Object>> consentHistory(UUID facilityId, UUID patientId) {
         require(facilityId,"patient.consent.read");
