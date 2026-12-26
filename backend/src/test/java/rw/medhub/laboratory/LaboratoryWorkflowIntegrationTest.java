@@ -173,5 +173,12 @@ class LaboratoryWorkflowIntegrationTest {
             "select count(*) from lab_specimen_events where tenant_id=? and case_id=? and event_type='REJECTED' and actor_id=? and reason=?",
             Integer.class,f.tenant(),caseId,f.prescriber(),"Synthetic hemolysis rejection"));
         assertEquals(1,rejectionEvent.intValue());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-RECOLLECTED");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        Integer custodyCount=new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_specimen_events where tenant_id=? and case_id=?",Integer.class,f.tenant(),caseId));
+        assertEquals(4,custodyCount.intValue());
+        Integer recollectionCount=new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_specimen_events where tenant_id=? and case_id=? and event_type='RECOLLECTED'",Integer.class,f.tenant(),caseId));
+        assertEquals(1,recollectionCount.intValue());
+        assertEquals("RECEIVED",new TransactionTemplate(manager).execute(status->db.queryForObject("select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
     }
 }
