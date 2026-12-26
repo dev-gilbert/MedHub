@@ -374,4 +374,4 @@ A phase is complete only when all required feature rows are implemented, require
 - [Observability baseline](../infra/observability/README.md)
 
 ---
-**Current decision: continue Phase 3 engineering on `phase-1/platform-foundation` under the owner-directed exception. Phase 2 release/governance gates remain open. Phase 3 exit is not accepted, production is not approved, and Phase 4 remains blocked.
+**Current decision: continue Phase 3 engineering on `phase-1/platform-foundation` under the owner-directed exception. Phase 2 release/governance gates remain open. Phase 3 exit is not accepted, production is not approved, and Phase 4 remains blocked.**
