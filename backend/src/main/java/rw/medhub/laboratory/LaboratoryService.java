@@ -1,6 +1,7 @@
 package rw.medhub.laboratory;
 
 import java.util.*;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import rw.medhub.platform.audit.AuditEventService;
 import rw.medhub.platform.security.MedHubAuthorization;
@@ -54,22 +55,110 @@ public class LaboratoryService {
             where c.tenant_id=? and c.facility_id=? and c.id=? for update of c
             """,t,f,id);
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> catalog(UUID f) {
+        UUID t=scope(f,"lab.read");
+        return db.queryForList("""
+            select v.id,v.service_id,v.service_version_id,v.version_number,v.test_code,v.display_name,
+              v.specimen_type,v.result_type,v.unit,v.reference_range_text,v.reference_low,v.reference_high,
+              v.critical_low,v.critical_high,v.effective_from,v.effective_to,v.status,
+              v.created_by,v.approved_by,v.approved_at,v.approval_note,s.display_name as service_name
+            from lab_test_catalog_versions v
+            join service_catalog s on s.tenant_id=v.tenant_id and s.facility_id=v.facility_id and s.id=v.service_id
+            where v.tenant_id=? and v.facility_id=? order by s.display_name,v.version_number desc
+            """,t,f);
+    }
+
+    @Transactional
+    public UUID createCatalogVersion(UUID f,CatalogVersionInput input) {
+        UUID t=scope(f,"lab.catalog.manage"),user=actor(t);
+        String type=required(input.resultType()).toUpperCase(Locale.ROOT);
+        if(!Set.of("NUMERIC","TEXT","QUALITATIVE").contains(type))
+            throw new IllegalArgumentException("Unsupported laboratory result type");
+        String unit=StringUtils.hasText(input.unit())?input.unit().trim():null;
+        if("NUMERIC".equals(type) && unit==null)
+            throw new IllegalArgumentException("Numeric tests require an approved result unit");
+        if(input.referenceLow()!=null && input.referenceHigh()!=null && input.referenceLow().compareTo(input.referenceHigh())>0)
+            throw new IllegalArgumentException("Reference lower bound must not exceed upper bound");
+        if(input.criticalLow()!=null && input.criticalHigh()!=null && input.criticalLow().compareTo(input.criticalHigh())>0)
+            throw new IllegalArgumentException("Critical lower bound must not exceed upper bound");
+        db.queryForMap("""
+            select id from service_catalog where tenant_id=? and facility_id=? and id=? and category='LABORATORY' for update
+            """,t,f,input.serviceId());
+        db.queryForObject("""
+            select id from service_catalog_versions where tenant_id=? and facility_id=? and id=? and service_id=?
+            """,UUID.class,t,f,input.serviceVersionId(),input.serviceId());
+        Integer version=db.queryForObject("""
+            select coalesce(max(version_number),0)+1 from lab_test_catalog_versions
+            where tenant_id=? and facility_id=? and service_id=?
+            """,Integer.class,t,f,input.serviceId());
+        UUID id=db.queryForObject("""
+            insert into lab_test_catalog_versions(tenant_id,facility_id,service_id,service_version_id,version_number,
+              test_code,display_name,specimen_type,result_type,unit,reference_range_text,reference_low,reference_high,
+              critical_low,critical_high,effective_from,effective_to,created_by)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,input.serviceId(),input.serviceVersionId(),version,required(input.testCode()),
+            required(input.displayName()),required(input.specimenType()),type,unit,
+            StringUtils.hasText(input.referenceRangeText())?input.referenceRangeText().trim():null,
+            input.referenceLow(),input.referenceHigh(),input.criticalLow(),input.criticalHigh(),
+            input.effectiveFrom()==null?LocalDate.now():input.effectiveFrom(),input.effectiveTo(),user);
+        event(f,id,"catalog.drafted"); return id;
+    }
+
+    @Transactional
+    public void approveCatalogVersion(UUID f,UUID id,String note) {
+        UUID t=scope(f,"lab.catalog.approve"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status,created_by from lab_test_catalog_versions
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,id);
+        if(!"DRAFT".equals(row.get("status"))) throw new IllegalArgumentException("Only a draft catalogue version can be approved");
+        if(user.equals(row.get("created_by"))) throw new AccessDeniedException("Independent clinical catalogue approval required");
+        db.update("""
+            update lab_test_catalog_versions set status='APPROVED',approved_by=?,approved_at=now(),approval_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,user,required(note),t,f,id);
+        event(f,id,"catalog.approved");
+    }
+
+    @Transactional
+    public void retireCatalogVersion(UUID f,UUID id,String note) {
+        UUID t=scope(f,"lab.catalog.approve"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status from lab_test_catalog_versions
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,id);
+        if(!"APPROVED".equals(row.get("status"))) throw new IllegalArgumentException("Only an approved catalogue version can be retired");
+        db.update("""
+            update lab_test_catalog_versions set status='RETIRED',retired_by=?,retired_at=now(),retirement_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,user,required(note),t,f,id);
+        event(f,id,"catalog.retired");
+    }
+
     @Transactional
     public UUID register(UUID f,UUID order) {
         UUID t=scope(f,"lab.specimen"), user=actor(t);
-        Integer n=db.queryForObject("""
-            select count(*) from clinical_orders o
+        Map<String,Object> orderRow=db.queryForMap("""
+            select o.service_id,o.service_version_id
+            from clinical_orders o
             join service_catalog s on s.tenant_id=o.tenant_id and s.id=o.service_id and s.facility_id=o.facility_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
             join patient_records p on p.tenant_id=o.tenant_id and p.id=o.patient_id and p.record_status='ACTIVE'
             where o.tenant_id=? and o.facility_id=? and o.id=? and s.category='LABORATORY'
               and o.status in ('AUTHORIZED','SCHEDULED','IN_PROGRESS')
-            """,Integer.class,t,f,order);
-        if(n==null || n!=1) throw new IllegalArgumentException("An accessible authorized laboratory order is required");
+            """,t,f,order);
+        UUID catalogVersion=db.queryForObject("""
+            select id from lab_test_catalog_versions
+            where tenant_id=? and facility_id=? and service_id=? and service_version_id=?
+              and status='APPROVED' and effective_from<=current_date
+              and (effective_to is null or effective_to>=current_date)
+            """,UUID.class,t,f,orderRow.get("service_id"),orderRow.get("service_version_id"));
         UUID id=db.queryForObject("""
-            insert into lab_cases(tenant_id,facility_id,order_id,created_by) values(?,?,?,?) returning id
-            """,UUID.class,t,f,order,user);
+            insert into lab_cases(tenant_id,facility_id,order_id,catalog_version_id,created_by)
+            values(?,?,?,?,?) returning id
+            """,UUID.class,t,f,order,catalogVersion,user);
         event(f,id,"registered"); return id;
     }
     @Transactional(readOnly=true)
