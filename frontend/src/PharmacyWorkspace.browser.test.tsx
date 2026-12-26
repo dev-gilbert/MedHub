@@ -36,14 +36,15 @@ describe('PharmacyWorkspace browser interactions',()=>{
   const reviewCall=calls.find(c=>c.path.endsWith('/review'));
   expect(reviewCall).toBeTruthy();
   expect(JSON.parse(String(reviewCall!.init?.body))).toMatchObject({approve:true,note:'Synthetic independent check'});
-  const dispense=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('button')?.textContent?.includes('Dispense full quantity'));
+  const dispense=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('button')?.textContent?.includes('Record dispensing'));
   expect(dispense).toBeTruthy();
   dispense!.querySelector<HTMLSelectElement>('select[name="lotId"]')!.value='lot-1';
+  dispense!.querySelector<HTMLInputElement>('input[name="quantity"]')!.value='1';
   dispense!.querySelector<HTMLInputElement>('input[name="key"]')!.value='browser-dispense-1';
   await act(async()=>{dispense!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
   const dispenseCall=calls.find(c=>c.path.endsWith('/dispense'));
   expect(dispenseCall).toBeTruthy();
-  expect(JSON.parse(String(dispenseCall!.init?.body))).toEqual({lotId:'lot-1',idempotencyKey:'browser-dispense-1'});
+  expect(JSON.parse(String(dispenseCall!.init?.body))).toEqual({lotId:'lot-1',quantity:'1',idempotencyKey:'browser-dispense-1'});
  });
  it('surfaces server failures without showing a success message',async()=>{
   const call=(async <T,>(path:string):Promise<T>=>{
