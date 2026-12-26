@@ -64,9 +64,15 @@ class PaymentConcurrencyIntegrationTest {
                 """,tenant,facility,patient,actor);
             db.update("""
                 insert into invoices(id,tenant_id,facility_id,patient_id,invoice_number,status,billing_policy,
-                    currency,subtotal,tax_total,total,amount_paid,issued_at,created_by)
-                values(?,?,?,?,?,'ISSUED','PREPAID','RWF',100,0,100,0,now(),?)
+                    currency,subtotal,tax_total,total,amount_paid,created_by)
+                values(?,?,?,?,?,'DRAFT','PREPAID','RWF',100,0,100,0,?)
                 """,invoice,tenant,facility,patient,"PC-"+invoice.toString().substring(0,12),actor);
+            db.update("""
+                insert into invoice_lines(tenant_id,invoice_id,description,quantity,unit_price,line_total)
+                values(?,?,'Synthetic concurrency test line',1,100,100)
+                """,tenant,invoice);
+            db.update("update invoices set status='ISSUED',issued_at=now() where tenant_id=? and facility_id=? and id=?",
+                tenant,facility,invoice);
         });
         when(authorization.hasPermission(eq(facility),anyString())).thenReturn(true);
         return new Fixture(tenant,facility,actor,patient,invoice);
