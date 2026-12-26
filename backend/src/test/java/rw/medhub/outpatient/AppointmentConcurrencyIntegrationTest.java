@@ -101,8 +101,10 @@ class AppointmentConcurrencyIntegrationTest {
         assertEquals(1,race(f));
         TenantContext.setTenantId(f.tenant());
         try {
-            assertEquals(1,db.queryForObject("select count(*) from appointments where tenant_id=? and facility_id=? and schedule_id=?",
+            Integer count=new TransactionTemplate(manager).execute(tx -> db.queryForObject(
+                "select count(*) from appointments where tenant_id=? and facility_id=? and schedule_id=?",
                 Integer.class,f.tenant(),f.facility(),f.schedule()));
+            assertEquals(1,count);
         } finally { TenantContext.clear(); }
     }
 
@@ -111,8 +113,10 @@ class AppointmentConcurrencyIntegrationTest {
         assertEquals(2,race(f));
         TenantContext.setTenantId(f.tenant());
         try {
-            assertEquals(2,db.queryForObject("select count(*) from appointments where tenant_id=? and facility_id=? and schedule_id=?",
+            Integer count=new TransactionTemplate(manager).execute(tx -> db.queryForObject(
+                "select count(*) from appointments where tenant_id=? and facility_id=? and schedule_id=?",
                 Integer.class,f.tenant(),f.facility(),f.schedule()));
+            assertEquals(2,count);
         } finally { TenantContext.clear(); }
     }
 }
