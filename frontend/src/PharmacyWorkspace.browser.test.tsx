@@ -2,7 +2,7 @@
 import {act} from 'react';
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,describe,expect,it} from 'vitest';
 import PharmacyWorkspace from './PharmacyWorkspace';
 
 type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
