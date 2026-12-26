@@ -34,7 +34,7 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
 
-  const register=host.querySelector('form')!;
+  const register=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="order"]'))!;
   (register.querySelector('[name="order"]') as HTMLInputElement).value='order-1';
   await act(async()=>register.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(calls.some(c=>c.path.endsWith('/cases')&&c.init?.method==='POST')).toBe(true);
