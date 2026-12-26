@@ -220,37 +220,99 @@ public class LaboratoryService {
         }
         event(f,id,"specimen."+action.toLowerCase(Locale.ROOT));
     }
+    private ResultData prepareResult(UUID tenant,UUID facility,UUID caseId,String result,BigDecimal numericValue,
+        String suppliedUnit,boolean manualCritical,String manualCriticalReason) {
+        Map<String,Object> catalog=db.queryForMap("""
+            select v.result_type,v.unit,v.reference_range_text,v.reference_low,v.reference_high,v.critical_low,v.critical_high
+            from lab_cases c join lab_test_catalog_versions v on v.tenant_id=c.tenant_id
+              and v.facility_id=c.facility_id and v.id=c.catalog_version_id
+            where c.tenant_id=? and c.facility_id=? and c.id=?
+            """,tenant,facility,caseId);
+        String type=(String)catalog.get("result_type");
+        String text;
+        BigDecimal numeric=null;
+        String unit=null;
+        String flag="UNSPECIFIED";
+        boolean autoCritical=false;
+        String autoReason=null;
+        String reference=(String)catalog.get("reference_range_text");
+        if("NUMERIC".equals(type)) {
+            if(numericValue==null) throw new IllegalArgumentException("A numeric result is required for this test");
+            String expectedUnit=(String)catalog.get("unit");
+            unit=required(suppliedUnit);
+            if(!expectedUnit.equals(unit)) throw new IllegalArgumentException("Result unit must match the approved test catalogue unit");
+            numeric=numericValue;
+            text=numericValue.stripTrailingZeros().toPlainString();
+            BigDecimal criticalLow=(BigDecimal)catalog.get("critical_low");
+            BigDecimal criticalHigh=(BigDecimal)catalog.get("critical_high");
+            BigDecimal low=(BigDecimal)catalog.get("reference_low");
+            BigDecimal high=(BigDecimal)catalog.get("reference_high");
+            if(criticalLow!=null && numeric.compareTo(criticalLow)<0) {
+                flag="CRITICAL_LOW";autoCritical=true;
+                autoReason="Result "+text+" "+unit+" is below approved critical lower limit "+criticalLow;
+            } else if(criticalHigh!=null && numeric.compareTo(criticalHigh)>0) {
+                flag="CRITICAL_HIGH";autoCritical=true;
+                autoReason="Result "+text+" "+unit+" is above approved critical upper limit "+criticalHigh;
+            } else if(low!=null && numeric.compareTo(low)<0) flag="LOW";
+            else if(high!=null && numeric.compareTo(high)>0) flag="HIGH";
+            else if(low!=null || high!=null) flag="NORMAL";
+            if(!StringUtils.hasText(reference)) {
+                reference=(low==null?"":low.toPlainString())+" - "+(high==null?"":high.toPlainString())+" "+unit;
+            }
+        } else {
+            if(numericValue!=null || StringUtils.hasText(suppliedUnit))
+                throw new IllegalArgumentException("Text and qualitative tests do not accept numeric values or units");
+            text=required(result);
+        }
+        boolean critical=manualCritical||autoCritical;
+        String reason=null;
+        if(manualCritical) {
+            reason=required(manualCriticalReason);
+            if(!autoCritical) flag="CRITICAL";
+        } else if(autoCritical) reason=autoReason;
+        else if(StringUtils.hasText(manualCriticalReason))
+            throw new IllegalArgumentException("A critical-result reason requires a critical flag");
+        return new ResultData(text,numeric,unit,reference,flag,critical,reason);
+    }
+
     @Transactional
     public void draft(UUID f,UUID id,String result) {
-        draft(f,id,result,false,null);
+        draft(f,id,result,null,null,false,null);
     }
     @Transactional
     public void draft(UUID f,UUID id,String result,boolean criticalFlag,String criticalReason) {
+        draft(f,id,result,null,null,criticalFlag,criticalReason);
+    }
+    @Transactional
+    public void draft(UUID f,UUID id,String result,BigDecimal numericValue,String unit,boolean criticalFlag,String criticalReason) {
         UUID t=scope(f,"lab.enter"), user=actor(t);
         if(!"RECEIVED".equals(lock(t,f,id).get("status"))) throw new IllegalArgumentException("Received specimen required");
-        String reason=criticalFlag?required(criticalReason):null;
-        if(!criticalFlag && StringUtils.hasText(criticalReason))
-            throw new IllegalArgumentException("A critical-result reason requires the critical flag");
+        ResultData data=prepareResult(t,f,id,result,numericValue,unit,criticalFlag,criticalReason);
         db.update("""
-            insert into lab_drafts(tenant_id,facility_id,case_id,result_text,entered_by,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?)
+            insert into lab_drafts(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
+              reference_range_snapshot,result_flag,entered_by,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?)
             on conflict(tenant_id,facility_id,case_id) do update set result_text=excluded.result_text,
+              result_numeric=excluded.result_numeric,result_unit=excluded.result_unit,
+              reference_range_snapshot=excluded.reference_range_snapshot,result_flag=excluded.result_flag,
               entered_by=excluded.entered_by,entered_at=now(),critical_flag=excluded.critical_flag,
               critical_reason=excluded.critical_reason
-            """,t,f,id,required(result),user,criticalFlag,reason);
-        event(f,id,criticalFlag?"drafted.critical":"drafted");
+            """,t,f,id,data.text(),data.numeric(),data.unit(),data.referenceRange(),data.flag(),user,data.critical(),data.criticalReason());
+        event(f,id,data.critical()?"drafted.critical":"drafted");
     }
     @Transactional
     public UUID verify(UUID f,UUID id) {
         UUID t=scope(f,"lab.verify"), user=actor(t);
         Map<String,Object> specimen=lock(t,f,id);
         if(!"RECEIVED".equals(specimen.get("status"))) throw new IllegalArgumentException("Received specimen required");
-        Map<String,Object> d=db.queryForMap("select result_text,entered_by,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
+        Map<String,Object> d=db.queryForMap("select result_text,result_numeric,result_unit,reference_range_snapshot,result_flag,entered_by,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
         if(user.equals(d.get("entered_by"))) throw new AccessDeniedException("Independent verification required");
         UUID result=db.queryForObject("""
-            insert into lab_results(tenant_id,facility_id,case_id,result_text,entered_by,verified_by,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,id,d.get("result_text"),d.get("entered_by"),user,d.get("critical_flag"),d.get("critical_reason"));
+            insert into lab_results(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
+              reference_range_snapshot,result_flag,entered_by,verified_by,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,id,d.get("result_text"),d.get("result_numeric"),d.get("result_unit"),
+            d.get("reference_range_snapshot"),d.get("result_flag"),d.get("entered_by"),user,d.get("critical_flag"),d.get("critical_reason"));
         if(Boolean.TRUE.equals(d.get("critical_flag"))) createCriticalNotification(t,f,id,result);
         db.update("update lab_cases set status='FINAL' where tenant_id=? and facility_id=? and id=?",t,f,id);
         db.update("delete from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
@@ -260,7 +322,8 @@ public class LaboratoryService {
     public List<Map<String,Object>> results(UUID f,UUID id) {
         UUID t=scope(f,"lab.read");
         return db.queryForList("""
-            select r.id,r.result_text,r.entered_by,r.entered_at,r.verified_by,r.verified_at,r.amends_id,r.amendment_reason,r.critical_flag,r.critical_reason
+            select r.id,r.result_text,r.result_numeric,r.result_unit,r.reference_range_snapshot,r.result_flag,
+              r.entered_by,r.entered_at,r.verified_by,r.verified_at,r.amends_id,r.amendment_reason,r.critical_flag,r.critical_reason
             from lab_results r join lab_cases c on c.tenant_id=r.tenant_id and c.facility_id=r.facility_id and c.id=r.case_id
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
