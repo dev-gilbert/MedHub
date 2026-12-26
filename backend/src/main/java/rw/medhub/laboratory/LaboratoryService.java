@@ -333,38 +333,48 @@ public class LaboratoryService {
     }
     @Transactional
     public void amendmentDraft(UUID f,UUID id,String result,String reason) {
-        amendmentDraft(f,id,result,reason,false,null);
+        amendmentDraft(f,id,result,reason,null,null,false,null);
     }
     @Transactional
     public void amendmentDraft(UUID f,UUID id,String result,String reason,boolean criticalFlag,String criticalReason) {
+        amendmentDraft(f,id,result,reason,null,null,criticalFlag,criticalReason);
+    }
+    @Transactional
+    public void amendmentDraft(UUID f,UUID id,String result,String reason,BigDecimal numericValue,String unit,
+        boolean criticalFlag,String criticalReason) {
         UUID t=scope(f,"lab.enter"),user=actor(t);
         if(!"FINAL".equals(lock(t,f,id).get("status"))) throw new IllegalArgumentException("Final result required");
-        String criticalNote=criticalFlag?required(criticalReason):null;
-        if(!criticalFlag && StringUtils.hasText(criticalReason))
-            throw new IllegalArgumentException("A critical-result reason requires the critical flag");
+        ResultData data=prepareResult(t,f,id,result,numericValue,unit,criticalFlag,criticalReason);
         UUID latest=db.queryForObject("""
             select r.id from lab_results r where r.tenant_id=? and r.facility_id=? and r.case_id=?
             and not exists(select 1 from lab_results n where n.amends_id=r.id)
             """,UUID.class,t,f,id);
         db.update("""
-            insert into lab_drafts(tenant_id,facility_id,case_id,result_text,entered_by,amends_id,amendment_reason,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?,?,?) on conflict(tenant_id,facility_id,case_id) do update
-            set result_text=excluded.result_text,entered_by=excluded.entered_by,entered_at=now(),
-                amends_id=excluded.amends_id,amendment_reason=excluded.amendment_reason,
-                critical_flag=excluded.critical_flag,critical_reason=excluded.critical_reason
-            """,t,f,id,required(result),user,latest,required(reason),criticalFlag,criticalNote);
-        event(f,id,criticalFlag?"amendment.drafted.critical":"amendment.drafted");
+            insert into lab_drafts(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
+              reference_range_snapshot,result_flag,entered_by,amends_id,amendment_reason,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(tenant_id,facility_id,case_id) do update
+            set result_text=excluded.result_text,result_numeric=excluded.result_numeric,result_unit=excluded.result_unit,
+                reference_range_snapshot=excluded.reference_range_snapshot,result_flag=excluded.result_flag,
+                entered_by=excluded.entered_by,entered_at=now(),amends_id=excluded.amends_id,
+                amendment_reason=excluded.amendment_reason,critical_flag=excluded.critical_flag,
+                critical_reason=excluded.critical_reason
+            """,t,f,id,data.text(),data.numeric(),data.unit(),data.referenceRange(),data.flag(),user,latest,
+            required(reason),data.critical(),data.criticalReason());
+        event(f,id,data.critical()?"amendment.drafted.critical":"amendment.drafted");
     }
     @Transactional
     public UUID verifyAmendment(UUID f,UUID id) {
         UUID t=scope(f,"lab.verify"),user=actor(t);
         if(!"FINAL".equals(lock(t,f,id).get("status"))) throw new IllegalArgumentException("Final result required");
-        var d=db.queryForMap("select result_text,entered_by,amends_id,amendment_reason,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=? and amends_id is not null",t,f,id);
+        var d=db.queryForMap("select result_text,result_numeric,result_unit,reference_range_snapshot,result_flag,entered_by,amends_id,amendment_reason,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=? and amends_id is not null",t,f,id);
         if(user.equals(d.get("entered_by"))) throw new AccessDeniedException("Independent verification required");
         UUID result=db.queryForObject("""
-            insert into lab_results(tenant_id,facility_id,case_id,result_text,entered_by,verified_by,amends_id,amendment_reason,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,id,d.get("result_text"),d.get("entered_by"),user,d.get("amends_id"),d.get("amendment_reason"),d.get("critical_flag"),d.get("critical_reason"));
+            insert into lab_results(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
+              reference_range_snapshot,result_flag,entered_by,verified_by,amends_id,amendment_reason,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,id,d.get("result_text"),d.get("result_numeric"),d.get("result_unit"),
+            d.get("reference_range_snapshot"),d.get("result_flag"),d.get("entered_by"),user,d.get("amends_id"),
+            d.get("amendment_reason"),d.get("critical_flag"),d.get("critical_reason"));
         if(Boolean.TRUE.equals(d.get("critical_flag"))) createCriticalNotification(t,f,id,result);
         db.update("delete from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
         event(f,id,Boolean.TRUE.equals(d.get("critical_flag"))?"amendment.verified.critical":"amendment.verified"); return result;
@@ -430,5 +440,8 @@ public class LaboratoryService {
         String specimenType,String resultType,String unit,String referenceRangeText,
         BigDecimal referenceLow,BigDecimal referenceHigh,BigDecimal criticalLow,BigDecimal criticalHigh,
         LocalDate effectiveFrom,LocalDate effectiveTo) {}
+
+    private record ResultData(String text,BigDecimal numeric,String unit,String referenceRange,String flag,
+        boolean critical,String criticalReason) {}
 
 }
