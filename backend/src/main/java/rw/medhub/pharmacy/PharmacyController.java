@@ -33,7 +33,7 @@ public class PharmacyController {
     }
     @PostMapping("/prescriptions/{id}/dispense")
     public Map<String,UUID> dispense(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Dispense r) {
-        return Map.of("movementId",service.dispense(facilityId,id,r.lotId(),r.idempotencyKey()));
+        return Map.of("movementId",service.dispense(facilityId,id,r.lotId(),r.idempotencyKey(),r.quantity()));
     }
     @GetMapping("/inventory") public List<Map<String,Object>> inventory(@PathVariable UUID facilityId) { return service.inventory(facilityId); }
     @GetMapping("/ledger") public List<Map<String,Object>> ledger(@PathVariable UUID facilityId) { return service.ledger(facilityId); }
@@ -47,7 +47,7 @@ public class PharmacyController {
     public record Prescription(@NotNull UUID encounterId,@NotNull UUID patientId,@NotNull UUID medicationId,
         @NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=4000) String instructions) {}
     public record Review(boolean approve,@NotBlank @Size(max=4000) String note) {}
-    public record Dispense(@NotNull UUID lotId,@NotBlank @Size(max=120) String idempotencyKey) {}
+    public record Dispense(@NotNull UUID lotId,@DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record Stock(@NotNull UUID lotId,@NotBlank String kind,@NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=4000) String reason,@NotBlank @Size(max=120) String idempotencyKey) {}
 }
