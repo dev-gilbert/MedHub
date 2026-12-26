@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
-import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -101,14 +101,14 @@ class RepresentativeReverificationIntegrationTest {
             "Synthetic periodic authority review",input);
 
         TenantContext.setTenantId(f.tenant());
-        Map<String,Object> old=db.queryForMap("""
+        Map<String,Object> old=new TransactionTemplate(transactions).execute(tx -> db.queryForMap("""
             select revoked_at,revocation_reason from patient_representative_authorities
              where tenant_id=? and facility_id=? and patient_id=? and id=?
-            """,f.tenant(),f.facility(),f.patient(),f.oldAuthority());
-        Map<String,Object> current=db.queryForMap("""
+            """,f.tenant(),f.facility(),f.patient(),f.oldAuthority()));
+        Map<String,Object> current=new TransactionTemplate(transactions).execute(tx -> db.queryForMap("""
             select relationship_id,verified_by,revoked_at from patient_representative_authorities
              where tenant_id=? and facility_id=? and patient_id=? and id=?
-            """,f.tenant(),f.facility(),f.patient(),replacement);
+            """,f.tenant(),f.facility(),f.patient(),replacement));
 
         assertNotNull(old.get("revoked_at"));
         assertTrue(String.valueOf(old.get("revocation_reason")).contains("Synthetic periodic authority review"));
