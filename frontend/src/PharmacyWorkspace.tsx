@@ -59,7 +59,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  </section>}
  <h3>Prescription review & dispensing</h3>{rx.map(r=><article className="list-row" key={r.id}><strong>{String(r.name)} {String(r.strength)} · {r.status}</strong><small>Patient {String(r.patient_id)} · dispensed {String(r.dispensed_quantity??0)} / {String(r.quantity)} · dose {String(r.dose_instruction??'legacy')}, route {String(r.route_code??'legacy')}, frequency {String(r.frequency_instruction??'legacy')}, duration {String(r.duration_instruction??'legacy')} · {String(r.instructions)}</small>
  {r.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>submit(e,'/prescriptions/'+String(r.id)+'/substitution-requests',d=>({substituteMedicationId:val(d,'substituteMedicationId'),reason:val(d,'substitutionReason'),idempotencyKey:val(d,'substitutionKey')}))}>
-  <select name="substituteMedicationId" required><option value="">Choose substitute medication</option>{catalog.filter(m=>m.id!==r.medication_id).map(m=><option key={String(m.id)} value={String(m.id)}>{String(m.name)} {String(m.strength)}</option>)}</select>
+  <select name="substituteMedicationId" required><option value="">Choose substitute medication</option>{catalog.filter(m=>m.id!==r.medication_id&&Boolean(m.active)).map(m=><option key={String(m.id)} value={String(m.id)}>{String(m.name)} {String(m.strength)}</option>)}</select>
   <input name="substitutionReason" placeholder="Reason for substitution" required/>
   <input name="substitutionKey" placeholder="Unique request key" required/>
   <button disabled={busy}>Request prescriber approval</button>
