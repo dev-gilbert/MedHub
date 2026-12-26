@@ -25,9 +25,9 @@ The automated suite covers:
 - Immutable prescription content and prohibited lifecycle transitions.
 - Concurrent dispensing against a finite lot balance.
 - Append-only stock ledger and tenant isolation.
-- Pharmacy workspace DOM interaction for review and dispense, including server-error feedback.
+- Pharmacy workspace DOM interaction and a real Chromium browser workflow for review and dispense.
 
-## Clinical sign-off required
+## Verification status\n\n- Backend build and integration suite: passed in GitHub Actions.\n- Frontend lint, type check, Vitest suite and Chromium Playwright workflow: passed in GitHub Actions.\n- CI run: https://github.com/dev-gilbert/MedHub/actions/runs/52017594749\n\n## Clinical sign-off required
 
 A licensed pharmacist and the facility's clinical governance lead must review and approve:
 - Medication dictionary, coding, strength/form/route/unit conventions and formulary ownership.
