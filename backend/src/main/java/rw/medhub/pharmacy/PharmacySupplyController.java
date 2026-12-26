@@ -16,6 +16,15 @@ public class PharmacySupplyController {
     private final PharmacySupplyService service;
     public PharmacySupplyController(PharmacySupplyService service) { this.service=service; }
 
+    @GetMapping("/alerts")
+    public List<Map<String,Object>> alerts(@PathVariable UUID facilityId) {
+        return service.alerts(facilityId);
+    }
+
+    @PostMapping("/reorder-levels") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reorderLevel(@PathVariable UUID facilityId,@Valid @RequestBody ReorderLevelRequest request) {
+        service.setReorderLevel(facilityId,request.medicationId(),request.minimumOnHandQuantity(),request.nearExpiryDays());
+    }
     @GetMapping("/suppliers")
     public List<Map<String,Object>> suppliers(@PathVariable UUID facilityId) {
         return service.suppliers(facilityId);
@@ -72,6 +81,7 @@ public class PharmacySupplyController {
         return Map.of("id",service.reconcile(facilityId));
     }
 
+    public record ReorderLevelRequest(@NotNull UUID medicationId,@NotNull @DecimalMin("0.00") @Digits(integer=9,fraction=3) BigDecimal minimumOnHandQuantity,@Min(0) @Max(365) int nearExpiryDays) {}
     public record SupplierRequest(@NotBlank @Size(max=80) String code,@NotBlank @Size(max=180) String name,
         @Size(max=40) String phone,@Email @Size(max=254) String email) {}
     public record PurchaseLineRequest(@NotNull UUID medicationId,
