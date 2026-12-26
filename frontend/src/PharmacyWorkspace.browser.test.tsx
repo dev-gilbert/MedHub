@@ -14,7 +14,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
  let root:ReturnType<typeof createRoot>,host:HTMLDivElement;
  afterEach(async()=>{if(root)await act(async()=>root.unmount());host?.remove();});
  it('submits independent review and dispensing actions from the worklist',async()=>{
-  let currentRx={...prescription};let ledgerRows:Array<{id:string;kind:string;quantity:string;lot_id:string;reason:string}>=[];const calls:Array<{path:string;init?:RequestInit}>=[];
+  let currentRx:{id:string;status:string;name:string;strength:string;patient_id:string;quantity:string;instructions:string;dispensed_quantity?:string}={...prescription};let ledgerRows:Array<{id:string;kind:string;quantity:string;lot_id:string;reason:string}>=[];const calls:Array<{path:string;init?:RequestInit}>=[];
   const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
    calls.push({path,init});
    if(path.endsWith('/catalog')&&init?.method!=='POST')return [] as T;
