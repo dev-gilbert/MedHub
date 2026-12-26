@@ -5,8 +5,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -93,7 +93,7 @@ class RepresentativeReverificationIntegrationTest {
         Fixture f=fixture();
         authenticate(f.secondVerifier());
         var input=new PatientGovernanceService.AuthorityInput(
-            f.relationship(),"LEGAL_GUARDIAN",Set.of("CONSENT_DECISION"),
+            f.relationship(),"LEGAL_GUARDIAN",List.of("CONSENT_DECISION"),
             "SYNTHETIC-EVIDENCE-RECHECK","DOCUMENT_REVIEW",
             OffsetDateTime.now().minusMinutes(1),OffsetDateTime.now().plusDays(30));
 
