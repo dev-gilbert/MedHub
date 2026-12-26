@@ -22,6 +22,13 @@ import org.springframework.util.StringUtils;
  */
 @Service
 public class OutpatientWorkflowService {
+    // Serialize retries before checking the ledger. Hash collisions only cause extra waiting.
+    // The transaction-scoped lock is released on commit or rollback.
+    private void lockIdempotency(UUID tenant,String operation,String key) {
+        jdbc.queryForObject("select 1 from pg_advisory_xact_lock(hashtextextended(?,0))",
+            Integer.class,tenant+":"+operation+":"+key);
+    }
+
     private final JdbcTemplate jdbc;
     private final MedHubAuthorization authorization;
     private final AuditEventService audit;
@@ -1184,6 +1191,7 @@ public class OutpatientWorkflowService {
             throw new IllegalArgumentException("A positive amount with at most two decimals and an idempotency key is required");
         String method=oneOf(in.method(),"CASH","BANK_TRANSFER","CARD","MOBILE_MONEY","OTHER");
         UUID tenant=tenant();
+        lockIdempotency(tenant,"payment",in.idempotencyKey().trim());
         List<Map<String,Object>> existing=jdbc.queryForList("""
           select p.id,p.invoice_id,p.amount,p.method,p.currency,p.external_reference,p.payment_number,r.receipt_number
             from payments p join invoices i on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.id=p.invoice_id
@@ -1259,6 +1267,7 @@ public class OutpatientWorkflowService {
           !StringUtils.hasText(in.idempotencyKey())||in.idempotencyKey().length()>120)
             throw new IllegalArgumentException("Refund requires a positive amount, reason and idempotency key");
         UUID tenant=tenant();
+        lockIdempotency(tenant,"refund",in.idempotencyKey().trim());
         List<Map<String,Object>> existing=jdbc.queryForList("""
           select r.id,r.invoice_id,r.payment_id,r.amount,r.currency,r.reason,r.external_reference,r.refund_number,rr.receipt_number
             from payment_refunds r join patient_facility_access pfa
