@@ -45,7 +45,7 @@ public class LaboratoryService {
     }
     private Map<String,Object> lock(UUID t,UUID f,UUID id) {
         return db.queryForMap("""
-            select c.status,c.order_id from lab_cases c
+            select c.status,c.order_id,c.specimen_reference from lab_cases c
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
@@ -76,7 +76,7 @@ public class LaboratoryService {
         UUID t=scope(f,"lab.read");
         return db.queryForList("""
             select c.id,c.order_id,c.status,c.specimen_reference,c.collected_at,c.received_at,
-              c.rejection_reason,o.patient_id,o.order_number,o.priority_code
+              c.rejection_reason,c.collected_by,c.received_by,c.rejected_by,c.rejected_at,o.patient_id,o.order_number,o.priority_code
             from lab_cases c join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
@@ -85,20 +85,20 @@ public class LaboratoryService {
     }
     @Transactional
     public void specimen(UUID f,UUID id,String action,String detail) {
-        UUID t=scope(f,"lab.specimen"); Map<String,Object> row=lock(t,f,id);
+        UUID t=scope(f,"lab.specimen"), user=actor(t); Map<String,Object> row=lock(t,f,id);
         String state=(String)row.get("status");
         switch(action) {
             case "COLLECT" -> {
                 if(!state.equals("REQUESTED")) throw new IllegalArgumentException("Specimen cannot be collected");
-                db.update("update lab_cases set status='COLLECTED',specimen_reference=?,collected_at=now() where tenant_id=? and facility_id=? and id=?",required(detail),t,f,id);
+                db.update("update lab_cases set status='COLLECTED',specimen_reference=?,collected_at=now(),collected_by=? where tenant_id=? and facility_id=? and id=?",required(detail),user,t,f,id);
             }
             case "RECEIVE" -> {
                 if(!state.equals("COLLECTED")) throw new IllegalArgumentException("Specimen cannot be received");
-                db.update("update lab_cases set status='RECEIVED',received_at=now() where tenant_id=? and facility_id=? and id=?",t,f,id);
+                db.update("update lab_cases set status='RECEIVED',received_at=now(),received_by=? where tenant_id=? and facility_id=? and id=?",user,t,f,id);
             }
             case "REJECT" -> {
                 if(!Set.of("COLLECTED","RECEIVED").contains(state)) throw new IllegalArgumentException("Specimen cannot be rejected");
-                db.update("update lab_cases set status='REJECTED',rejection_reason=? where tenant_id=? and facility_id=? and id=?",required(detail),t,f,id);
+                db.update("update lab_cases set status='REJECTED',rejection_reason=?,rejected_by=?,rejected_at=now() where tenant_id=? and facility_id=? and id=?",required(detail),user,t,f,id);
             }
             default -> throw new IllegalArgumentException("Unsupported specimen action");
         }
