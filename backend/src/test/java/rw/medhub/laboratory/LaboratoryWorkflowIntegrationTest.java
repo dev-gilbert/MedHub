@@ -86,6 +86,12 @@ class LaboratoryWorkflowIntegrationTest {
         UUID caseId=laboratory.register(f.facility(),f.order());
         laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-001");
         laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        Integer custodyEvents=new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_specimen_events where tenant_id=? and case_id=?",Integer.class,f.tenant(),caseId));
+        assertEquals(2,custodyEvents.intValue());
+        Integer collectionActor=new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_specimen_events where tenant_id=? and case_id=? and event_type='COLLECTED' and actor_id=?",Integer.class,f.tenant(),caseId,f.prescriber()));
+        Integer receiptActor=new TransactionTemplate(manager).execute(status->db.queryForObject("select count(*) from lab_specimen_events where tenant_id=? and case_id=? and event_type='RECEIVED' and actor_id=?",Integer.class,f.tenant(),caseId,f.prescriber()));
+        assertEquals(1,collectionActor.intValue());
+        assertEquals(1,receiptActor.intValue());
         laboratory.draft(f.facility(),caseId,"Synthetic result: within reference interval");
 
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
@@ -119,6 +125,7 @@ class LaboratoryWorkflowIntegrationTest {
             Callable<Boolean> collect=()->{
                 TenantContext.setTenantId(f.tenant());
                 try {
+                    authenticate(f.prescriber());
                     start.await();
                     laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-RACE");
                     return true;
@@ -153,5 +160,18 @@ class LaboratoryWorkflowIntegrationTest {
             db.update("update lab_results set result_text='tampered' where tenant_id=? and id=?",f.tenant(),result)));
         assertThrows(org.springframework.dao.DataAccessException.class,()->new TransactionTemplate(manager).execute(status->
             db.update("update lab_cases set status='REQUESTED' where tenant_id=? and id=?",f.tenant(),caseId)));
+    }
+    @Test void rejectedSpecimenRequiresReasonAndRecordsRejectingActor() {
+        Fixture f=fixture();
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-TUBE-REJECT");
+        laboratory.specimen(f.facility(),caseId,"REJECT","Synthetic hemolysis rejection");
+        assertEquals("REJECTED",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select status from lab_cases where tenant_id=? and id=?",String.class,f.tenant(),caseId)));
+        Integer rejectionEvent=new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select count(*) from lab_specimen_events where tenant_id=? and case_id=? and event_type='REJECTED' and actor_id=? and reason=?",
+            Integer.class,f.tenant(),caseId,f.prescriber(),"Synthetic hemolysis rejection"));
+        assertEquals(1,rejectionEvent.intValue());
     }
 }
