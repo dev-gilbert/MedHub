@@ -94,3 +94,51 @@ END $$;
 
 COMMENT ON FUNCTION public.medhub_validate_pharmacy_movement() IS
  'Serializes movements on the lot row, protects on-hand quantity and maintains a moving weighted-average cost from immutable movement snapshots.';
+
+
+-- Supplier receipt cost must equal the immutable purchase-order line price.
+CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_receipt_cost()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE expected_cost numeric(14,2); actual_cost numeric(14,2); actual_currency char(3);
+BEGIN
+  SELECT pol.unit_cost,m.unit_cost,m.cost_currency
+    INTO expected_cost,actual_cost,actual_currency
+  FROM public.pharmacy_purchase_order_lines pol
+  JOIN public.pharmacy_movements m ON m.tenant_id=NEW.tenant_id
+    AND m.facility_id=NEW.facility_id AND m.id=NEW.movement_id
+  WHERE pol.tenant_id=NEW.tenant_id AND pol.facility_id=NEW.facility_id
+    AND pol.id=NEW.purchase_order_line_id;
+  IF expected_cost IS NULL OR actual_cost IS DISTINCT FROM expected_cost OR actual_currency<>'RWF' THEN
+    RAISE EXCEPTION 'Receipt movement cost must match the approved purchase-order line in RWF' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_pharmacy_receipt_cost
+  AFTER INSERT ON public.pharmacy_goods_receipt_lines
+  FOR EACH ROW EXECUTE FUNCTION public.medhub_validate_pharmacy_receipt_cost();
+
+-- A transfer carries the source lot's cost basis into the destination movement.
+CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_transfer_cost()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE source_cost numeric(14,2); source_currency char(3);
+        out_cost numeric(14,2); out_currency char(3);
+        in_cost numeric(14,2); in_currency char(3);
+BEGIN
+  SELECT unit_cost,cost_currency INTO source_cost,source_currency
+  FROM public.pharmacy_lots
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.source_facility_id AND id=NEW.source_lot_id;
+  SELECT unit_cost,cost_currency INTO out_cost,out_currency
+  FROM public.pharmacy_movements
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.source_facility_id AND id=NEW.source_movement_id;
+  SELECT unit_cost,cost_currency INTO in_cost,in_currency
+  FROM public.pharmacy_movements
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.destination_facility_id AND id=NEW.destination_movement_id;
+  IF out_cost IS DISTINCT FROM source_cost OR in_cost IS DISTINCT FROM source_cost
+     OR out_currency<>source_currency OR in_currency<>source_currency THEN
+    RAISE EXCEPTION 'Transfer movements must preserve the source lot cost basis' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER trg_pharmacy_transfer_cost
+  BEFORE INSERT ON public.pharmacy_stock_transfers
+  FOR EACH ROW EXECUTE FUNCTION public.medhub_validate_pharmacy_transfer_cost();
