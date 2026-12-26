@@ -37,6 +37,7 @@ DECLARE
   next_cost_currency char(3);
   prescription_medication uuid;
   prescription_quantity numeric(12,3);
+  prescription_dispensed_quantity numeric(12,3);
   prescription_status text;
   delta numeric(12,3);
 BEGIN
@@ -58,12 +59,12 @@ BEGIN
     IF lot_expiry<current_date THEN
       RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514';
     END IF;
-    SELECT medication_id,quantity,status INTO prescription_medication,prescription_quantity,prescription_status
+    SELECT medication_id,quantity,status,dispensed_quantity INTO prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
     FROM public.pharmacy_prescriptions
     WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id
     FOR UPDATE;
     IF NOT FOUND OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
-       OR prescription_medication<>lot_medication OR prescription_quantity<NEW.quantity THEN
+       OR prescription_medication<>lot_medication OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity THEN
       RAISE EXCEPTION 'Dispense must match an approved prescription and outstanding quantity' USING ERRCODE='23514';
     END IF;
   END IF;
