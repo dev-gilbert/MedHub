@@ -1,55 +1,52 @@
-# Phase 3 Pharmacy: Clinical Safety and Security Review
+# Phase 3 pharmacy clinical safety review
 
-Status: **Engineering controls implemented; independent clinical and security sign-off outstanding.**
-Scope: pharmacy catalog, prescription review, dispensing, lot traceability and inventory ledger.
-Test data: synthetic only. This review does not authorize production use.
+**Review status:** engineering controls implemented for the listed scope; independent clinical governance approval is still pending.  
+**Production decision:** NOT APPROVED.  
+**Data used in automated verification:** synthetic only.
 
-## Engineering controls now enforced
+## Implemented engineering controls
 
-- Prescription content is immutable after creation. Corrections require a new prescription record rather than rewriting the original.
-- A prescription can move only from PENDING to APPROVED or REJECTED, then APPROVED to DISPENSED.
-- Review provenance is mandatory and the prescriber cannot approve their own prescription.
-- Dispensing requires an approved prescription, the same medication, the complete prescribed quantity, an unexpired lot and sufficient on-hand stock.
-- Every stock movement is append-only. The lot balance is maintained by a database trigger and cannot be edited directly.
-- Lot identity, medication association and expiry date are immutable. Medication identity is immutable; entries can be deactivated.
-- PostgreSQL serializes movements on the lot row, preventing concurrent requests from overselling the same lot.
-- Prescription dispensing has a unique ledger constraint and an idempotency key. A matching retry returns the original movement; a conflicting retry is rejected.
-- Tenant RLS, facility authorization, active patient access checks and audit events are applied in the service workflow.
+- Prescription content, patient, encounter, medication, prescribed quantity and prescriber provenance are immutable after creation.
+- Prescriber self-review is denied; approval and rejection require an independent reviewer, review note and timestamp.
+- Prescription cancellation is limited to unfilled pending or approved prescriptions and records the cancelling actor, timestamp and reason.
+- Partial and final dispensing are supported. Every dispense movement is tied to an approved prescription, matching medication and unexpired lot.
+- Dispensed quantity is checked against the immutable movement ledger. Database constraints prevent dispensing beyond the outstanding prescribed quantity.
+- Duplicate dispensing requests are idempotent. Concurrent dispensing and stock exhaustion are covered by integration tests.
+- A dispense return references the original dispense movement, cannot exceed the unreturned quantity, requires a reason and a positive pharmacist attestation that the returned quantity was not administered. Return movements are linked to the original lot and append-only return evidence.
+- **Return limitation:** the application does not yet have a medication-administration record. The unadministered check is therefore a staff attestation, not an independently verified clinical fact. The organization must approve this policy before using the return workflow.
+- Stock lots carry expiry information; expired lots cannot be dispensed.
+- Stock balances are protected by database triggers and reconciled against the append-only movement ledger.
+- Supplier, purchase-order approval, goods receiving, inter-facility transfers, stocktakes, configurable low-stock/expiry alerts and reconciliation are implemented with provenance checks.
+- Tenant/facility authorization, role templates and audit events cover the implemented pharmacy endpoints.
 
-## Automated release evidence
+## Automated verification
 
-The automated suite covers:
-- Synthetic prescription creation, independent review, dispense, and retry.
-- Prescriber self-review denial.
-- Expiry boundary: yesterday is expired; the expiry date itself remains valid through that date.
-- Immutable prescription content and prohibited lifecycle transitions.
-- Concurrent dispensing against a finite lot balance.
-- Append-only stock ledger and tenant isolation.
-- Pharmacy workspace DOM interaction and a real Chromium browser workflow for review and dispense.
+Synthetic integration and browser tests cover prescription review, partial/full dispensing, cancellation, dispense returns, expiry, concurrent stock depletion, supplier receiving, stock transfers, stocktakes, reconciliation, stock alerts and facility authorization.
 
-## Verification status\n\n- Backend build and integration suite: passed in GitHub Actions.\n- Frontend lint, type check, Vitest suite and Chromium Playwright workflow: passed in GitHub Actions.\n- CI run: https://github.com/dev-gilbert/MedHub/actions/runs/52017594749\n\n## Clinical sign-off required
+The exact tested commit and successful CI run are recorded in [the Phase 3 synthetic UAT and approval register](PHASE_3_SYNTHETIC_UAT_AND_APPROVAL_REGISTER.md). Automated tests do not constitute clinical approval or an independent security assessment.
 
-A licensed pharmacist and the facility's clinical governance lead must review and approve:
-- Medication dictionary, coding, strength/form/route/unit conventions and formulary ownership.
-- Prescription completeness: dose, route, frequency, duration, quantity, indication and prescriber authority.
-- Allergy, contraindication, interaction, duplicate-therapy, renal/hepatic and age/weight checks appropriate to the facility's scope.
-- High-alert, look-alike/sound-alike, antimicrobial stewardship and controlled-medicine workflows.
-- Patient identity verification, counseling, partial fills, substitutions, returns, waste, recalls and adverse-event escalation.
-- Expiry interpretation for the actual package labeling and local regulatory practice.
-- Whether a second checker is required for selected medicines and high-risk stock adjustments.
+## Clinical safety gaps that remain open
 
-No clinical rules, drug interaction database or dose recommendation engine is claimed by this implementation. The system must not infer a clinically appropriate dose from the medication name or quantity.
+- Structured dose, route, frequency, duration and quantity validation.
+- Facility formulary governance and medication catalogue approval.
+- Allergy and drug-interaction checks.
+- High-alert and controlled-medicine workflows.
+- Authorized medication substitution and prescriber notification.
+- Medication administration records, withheld/refused doses and administration reconciliation.
+- A clinically approved policy and workflow for returned medicines, including verification that a returned item was not administered and is eligible for restocking.
+- Inventory valuation and supplier financial reconciliation.
 
-## Independent security/privacy sign-off required
+These are not marked complete. Clinical thresholds, medication rules and substitution authority must be supplied and approved by the organization's clinical governance authority. They must not be inferred by engineering.
 
-A reviewer independent of implementation must verify:
-- Role assignment and least privilege for prescribers, reviewers, dispensers and stock managers.
-- Tenant and facility isolation under positive and negative authorization tests.
-- Audit completeness, actor attribution, retention and privileged database access.
-- Backup/restore, incident response, monitoring, secrets and production database roles.
-- API abuse controls, rate limits, input limits and secure error handling.
-- Privacy and regulatory obligations for medication and patient data in each deployment jurisdiction.
+## Required human approvals
 
-## Release decision
+1. **Lead pharmacist / pharmacy governance:** approve prescription review, partial dispensing, cancellation, returns and inventory-control policy.
+2. **Medical director / clinical governance:** approve prescribing controls, medication safety rules, high-risk medication policy and medication administration scope.
+3. **Independent security/privacy assessor:** review tenant isolation, role permissions, RLS, audit evidence, APIs, secrets, dependency/container vulnerabilities, backup/restore and privacy/regulatory controls.
+4. **Facility UAT owners:** complete role-based UAT with synthetic data and record results for prescribers, pharmacists, stock managers and finance.
 
-**Not approved for production dispensing.** Release remains blocked until clinical governance and independent security/privacy reviews are signed, the CI suite is green on the final commit, and facility UAT is completed with synthetic records followed by formally approved production onboarding.
+Approver names, dates, decisions and evidence references are intentionally blank until the authorized reviewers provide them.
+
+## Release gate
+
+The pharmacy implementation is an engineering foundation, not a production-ready clinical service. Do not use real patient data or enable production dispensing until the clinical, security/privacy and facility UAT approvals are recorded and the remaining safety requirements are accepted.
