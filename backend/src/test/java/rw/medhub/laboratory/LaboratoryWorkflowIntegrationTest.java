@@ -241,4 +241,31 @@ class LaboratoryWorkflowIntegrationTest {
             db.update("delete from lab_critical_notifications where tenant_id=? and id=?",f.tenant(),notificationId)));
     }
 
+
+    @Test
+    void numericCataloguePinsVersionAndAutomaticallyFlagsCriticalResults() {
+        Fixture x=fixture("NUMERIC");
+        authenticate(x.prescriber());
+        UUID caseId=lab.register(x.facility(),x.order());
+        UUID pinned=new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select catalog_version_id from lab_cases where tenant_id=? and id=?",UUID.class,x.tenant(),caseId));
+        assertNotNull(pinned);
+        lab.specimen(x.facility(),caseId,"COLLECT","SYNTHETIC-NUMERIC-SPECIMEN");
+        lab.specimen(x.facility(),caseId,"RECEIVE",null);
+        assertThrows(IllegalArgumentException.class,()->lab.draft(x.facility(),caseId,null,
+            new BigDecimal("1.5"),"mg/dL",false,null));
+        lab.draft(x.facility(),caseId,null,new BigDecimal("1.5"),"mmol/L",false,null);
+        authenticate(x.verifier());
+        UUID result=lab.verify(x.facility(),caseId);
+        Map<String,Object> row=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+            "select result_numeric,result_unit,reference_range_snapshot,result_flag,critical_flag,critical_reason from lab_results where tenant_id=? and id=?",
+            x.tenant(),result));
+        assertEquals(new BigDecimal("1.5000"),row.get("result_numeric"));
+        assertEquals("mmol/L",row.get("result_unit"));
+        assertEquals("3.5 - 5.5 mmol/L",row.get("reference_range_snapshot"));
+        assertEquals("CRITICAL_LOW",row.get("result_flag"));
+        assertEquals(Boolean.TRUE,row.get("critical_flag"));
+        assertTrue(String.valueOf(row.get("critical_reason")).contains("critical lower limit"));
+    }
+
 }
