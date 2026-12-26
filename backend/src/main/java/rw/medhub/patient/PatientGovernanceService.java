@@ -136,11 +136,16 @@ public class PatientGovernanceService {
             throw new IllegalArgumentException("Consent expiry must follow its effective date");
         UUID tenant=tenant(), actor=actorUserId(tenant);
         requirePatientAccess(tenant,facilityId,patientId);
+        // Use the same lock order as downstream processing: consent key first, then
+        // representative relationship/authority rows. This serializes capture against
+        // consent-dependent processing and prevents a concurrent revocation from
+        // leaving a newly captured event attached to an authority that was already revoked.
+        lockConsent(tenant,facilityId,patientId,input.consentType(),input.purposeCode());
         UUID authorityId=input.representativeAuthorityId();
         if("AUTHORIZED_PROXY".equals(input.captureMethod())) {
             if(authorityId==null) throw new IllegalArgumentException("Proxy consent requires a verified representative authority");
-            Integer allowed=jdbc.queryForObject("""
-                select count(*) from patient_representative_authorities a
+            List<UUID> allowed=jdbc.queryForList("""
+                select a.id from patient_representative_authorities a
                   join patient_relationships r on r.tenant_id=a.tenant_id and r.id=a.relationship_id
                     and r.facility_id=a.facility_id and r.patient_id=a.patient_id
                  where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=?
@@ -151,12 +156,12 @@ public class PatientGovernanceService {
                    and r.relationship_type<>'EMERGENCY_CONTACT'
                    and a.scopes @> ARRAY['CONSENT_DECISION']::text[]
                    and a.verified_by<>?
-                """,Integer.class,tenant,facilityId,patientId,authorityId,actor);
-            if(allowed==null || allowed!=1) throw new AccessDeniedException("Representative is not authorized to make consent decisions");
+                 for share of r,a
+                """,UUID.class,tenant,facilityId,patientId,authorityId,actor);
+            if(allowed.size()!=1) throw new AccessDeniedException("Representative is not authorized to make consent decisions");
         } else if(authorityId!=null) {
             throw new IllegalArgumentException("Representative authority is only valid for proxy consent capture");
         }
-        lockConsent(tenant,facilityId,patientId,input.consentType(),input.purposeCode());
         UUID id=jdbc.queryForObject("""
             insert into patient_consent_events(
               tenant_id,facility_id,patient_id,consent_type,purpose_code,status,scope,policy_version,
