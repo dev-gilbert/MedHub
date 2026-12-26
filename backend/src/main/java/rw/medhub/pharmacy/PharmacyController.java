@@ -27,6 +27,10 @@ public class PharmacyController {
         return Map.of("id",service.prescribe(facilityId,r.encounterId(),r.patientId(),r.medicationId(),r.quantity(),
             r.doseInstruction(),r.routeCode(),r.frequencyInstruction(),r.durationInstruction(),r.instructions()));
     }
+    @GetMapping("/patients/{patientId}/medication-history")
+    public List<Map<String,Object>> medicationHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
+        return service.medicationHistory(facilityId,patientId);
+    }
     @GetMapping("/prescriptions") public List<Map<String,Object>> worklist(@PathVariable UUID facilityId) { return service.worklist(facilityId); }
     @PostMapping("/prescriptions/{id}/review") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void review(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Review r) {
