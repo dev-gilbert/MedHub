@@ -81,17 +81,24 @@ public class PharmacyService {
         event(f,id,"lot.created"); return id;
     }
     @Transactional
-    public UUID prescribe(UUID f,UUID encounter,UUID patient,UUID medication,BigDecimal quantity,String instructions) {
+    public UUID prescribe(UUID f,UUID encounter,UUID patient,UUID medication,BigDecimal quantity,
+                          String doseInstruction,String routeCode,String frequencyInstruction,
+                          String durationInstruction,String instructions) {
         UUID t=scope(f,"pharmacy.prescribe"),u=actor(t);
+        String dose=required(doseInstruction),route=required(routeCode).toUpperCase(Locale.ROOT),
+            frequency=required(frequencyInstruction),duration=required(durationInstruction);
         UUID id=db.queryForObject("""
-            insert into pharmacy_prescriptions(tenant_id,facility_id,patient_id,encounter_id,medication_id,quantity,instructions,prescribed_by)
-            select e.tenant_id,e.facility_id,e.patient_id,e.id,m.id,?,?,?
+            insert into pharmacy_prescriptions(tenant_id,facility_id,patient_id,encounter_id,medication_id,
+              quantity,instructions,dose_instruction,route_code,frequency_instruction,duration_instruction,
+              prescribed_by,signed_by,signed_at)
+            select e.tenant_id,e.facility_id,e.patient_id,e.id,m.id,?,?,?,?,?,?,?, ?,now()
             from encounters e join pharmacy_medications m on m.tenant_id=e.tenant_id and m.facility_id=e.facility_id and m.id=? and m.active
             join patient_facility_access a on a.tenant_id=e.tenant_id and a.facility_id=e.facility_id and a.patient_id=e.patient_id and a.access_status='ACTIVE'
             join patient_records p on p.tenant_id=e.tenant_id and p.id=e.patient_id and p.record_status='ACTIVE'
             where e.tenant_id=? and e.facility_id=? and e.id=? and e.patient_id=? and e.status='IN_PROGRESS'
             returning id
-            """,UUID.class,positive(quantity),required(instructions),u,medication,t,f,encounter,patient);
+            """,UUID.class,positive(quantity),required(instructions),dose,route,frequency,duration,u,u,
+            medication,t,f,encounter,patient);
         event(f,id,"prescribed"); return id;
     }
     private Map<String,Object> lockPrescription(UUID t,UUID f,UUID id) {
