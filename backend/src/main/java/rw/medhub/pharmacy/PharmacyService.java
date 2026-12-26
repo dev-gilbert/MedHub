@@ -137,6 +137,7 @@ public class PharmacyService {
               r.frequency_instruction,r.duration_instruction,r.instructions,r.prescribed_at,r.prescribed_by,
               r.signed_by,r.signed_at,r.reviewed_by,r.reviewed_at,r.review_note,r.cancelled_at,
               r.cancellation_reason,m.code,m.name,m.strength,m.unit,
+              coalesce(d.dispensed_medications,m.name) as dispensed_medications,
               coalesce(d.dispense_count,0) as dispense_count,
               coalesce(d.dispensed_quantity,0) as ledger_dispensed_quantity,
               coalesce(d.administered_quantity,0) as administered_quantity,
@@ -155,8 +156,11 @@ public class PharmacyService {
                   join pharmacy_movements original on original.tenant_id=dr.tenant_id
                     and original.facility_id=dr.facility_id and original.id=dr.original_movement_id
                   where original.tenant_id=r.tenant_id and original.facility_id=r.facility_id
-                    and original.prescription_id=r.id),0) as returned_quantity
+                    and original.prescription_id=r.id),0) as returned_quantity,
+              string_agg(distinct dm.name||' '||dm.strength,', ') as dispensed_medications
               from pharmacy_movements pm
+              join pharmacy_lots pl on pl.tenant_id=pm.tenant_id and pl.facility_id=pm.facility_id and pl.id=pm.lot_id
+              join pharmacy_medications dm on dm.tenant_id=pl.tenant_id and dm.facility_id=pl.facility_id and dm.id=pl.medication_id
               where pm.tenant_id=r.tenant_id and pm.facility_id=r.facility_id
                 and pm.prescription_id=r.id and pm.kind='DISPENSE'
             ) d on true
@@ -178,8 +182,8 @@ public class PharmacyService {
               d.quantity-coalesce(a.administered_quantity,0)-coalesce(r.returned_quantity,0) as available_quantity
             from pharmacy_movements d
             join pharmacy_prescriptions p on p.tenant_id=d.tenant_id and p.facility_id=d.facility_id and p.id=d.prescription_id
-            join pharmacy_medications m on m.tenant_id=p.tenant_id and m.facility_id=p.facility_id and m.id=p.medication_id
             join pharmacy_lots l on l.tenant_id=d.tenant_id and l.facility_id=d.facility_id and l.id=d.lot_id
+            join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
             join patient_facility_access x on x.tenant_id=p.tenant_id and x.facility_id=p.facility_id
               and x.patient_id=p.patient_id and x.access_status='ACTIVE'
             join patient_records pr on pr.tenant_id=p.tenant_id and pr.id=p.patient_id and pr.record_status='ACTIVE'
