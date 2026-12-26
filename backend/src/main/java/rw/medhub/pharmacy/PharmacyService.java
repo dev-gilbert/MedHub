@@ -403,7 +403,7 @@ public class PharmacyService {
               l.unit_cost,l.cost_currency,m.active as medication_active
             from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id
               and m.facility_id=l.facility_id and m.id=l.medication_id
-            where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
+            where l.tenant_id=? and l.facility_id=? and l.id=? for update of l,m
             """,t,f,lot);
     }
     private BigDecimal balance(UUID t,UUID f,UUID lot) {
