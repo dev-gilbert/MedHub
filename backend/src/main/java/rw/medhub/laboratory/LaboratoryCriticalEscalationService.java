@@ -69,6 +69,16 @@ public class LaboratoryCriticalEscalationService {
             where m.tenant_id=? and m.user_id=? and m.membership_status='ACTIVE'
               and fm.facility_id=?
             """,UUID.class,tenant,recipientUserId,facility);
+        Integer permissionCount=db.queryForObject("""
+            select count(*) from membership_role_assignments a
+            join tenant_roles r on r.tenant_id=a.tenant_id and r.id=a.role_id and r.is_active
+            join tenant_role_permissions rp on rp.tenant_id=r.tenant_id and rp.role_id=r.id
+            where a.tenant_id=? and a.membership_id=? and a.revoked_at is null
+              and (a.facility_id=? or (a.facility_id is null and r.scope='ORGANIZATION'))
+              and rp.permission_key='lab.critical.acknowledge'
+            """,Integer.class,tenant,membership,facility);
+        if(permissionCount==null || permissionCount<1)
+            throw new IllegalArgumentException("Escalation recipient must have the critical-result acknowledgement permission at this facility");
         return db.queryForObject("""
             insert into lab_critical_escalation_recipients(tenant_id,facility_id,policy_id,
               escalation_level,recipient_membership_id,recipient_user_id,created_by)
@@ -103,7 +113,7 @@ public class LaboratoryCriticalEscalationService {
 
     @Transactional(readOnly=true)
     public List<Map<String,Object>> inbox(UUID facility) {
-        UUID tenant=scope(facility,"lab.read"),user=actor(tenant);
+        UUID tenant=scope(facility,"lab.critical.acknowledge"),user=actor(tenant);
         return db.queryForList("""
             select e.id,e.notification_id,e.escalation_level,e.status,e.delivery_status,e.created_at,
               e.delivered_at,e.acknowledged_at,e.acknowledgement_note,r.result_text,r.critical_reason,
