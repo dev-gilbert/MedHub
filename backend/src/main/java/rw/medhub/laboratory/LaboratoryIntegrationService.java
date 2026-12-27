@@ -105,11 +105,16 @@ public class LaboratoryIntegrationService {
             insert into lab_analyzer_messages(tenant_id,facility_id,adapter_id,external_message_id,
               specimen_reference,external_test_code,result_value,result_unit,observed_at,case_id,catalog_version_id,status)
             values(?,?,?,?,?,?,?,?,?,?,?,?)
-            on conflict(tenant_id,facility_id,adapter_id,external_message_id) do update
-              set external_message_id=excluded.external_message_id
+            on conflict(tenant_id,facility_id,adapter_id,external_message_id) do nothing
             returning id
             """,UUID.class,tenant,facility,message.adapterId(),externalId,specimen,code,value,
             message.resultUnit(),message.observedAt(),caseId,catalogVersion,status);
+        if(id==null) {
+            id=db.queryForObject("""
+                select id from lab_analyzer_messages
+                where tenant_id=? and facility_id=? and adapter_id=? and external_message_id=?
+                """,UUID.class,tenant,facility,message.adapterId(),externalId);
+        }
         audit.record("lab.analyzer.message.received","lab_analyzer_message",id.toString(),
             AuditEventService.Outcome.SUCCESS,"LAB_ANALYZER_INTAKE",null,facility,
             Map.of("adapterId",message.adapterId().toString(),"status",status));
