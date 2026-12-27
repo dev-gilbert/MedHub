@@ -92,7 +92,7 @@ public class AuditedReportExportService {
             String projection=selected.stream().map(k->PATIENT_COLUMNS.get(k)+" as "+k).collect(java.util.stream.Collectors.joining(","));
             String recordStatus=status==null?"ACTIVE":status.toString();
             String lockClause=secondaryUse?" for share of p,a":"";
-            String sql="select p.id,"+projection+" from patient_records p join patient_facility_access a "+
+            String sql="select p.id as patient_id,"+projection+" from patient_records p join patient_facility_access a "+
                 "on a.tenant_id=p.tenant_id and a.patient_id=p.id and a.facility_id=? and a.access_status='ACTIVE' "+
                 "where p.tenant_id=? and p.record_status=? order by p.id limit 50001"+lockClause;
             String requiredScope=mapper.writeValueAsString(Map.of("dataset","PATIENT_DIRECTORY","columns",selected));
