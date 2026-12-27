@@ -179,7 +179,7 @@ BEGIN
     RAISE EXCEPTION 'Quarantine stock movements must be linked to an immutable dispense return record' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
-END $;
+END $$;
 CREATE CONSTRAINT TRIGGER trg_pharmacy_quarantine_return_record
   AFTER INSERT ON public.pharmacy_movements
   DEFERRABLE INITIALLY DEFERRED
