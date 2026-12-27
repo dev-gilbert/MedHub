@@ -326,6 +326,7 @@ class LaboratoryWorkflowIntegrationTest {
             assertEquals(Integer.valueOf(1),new TransactionTemplate(manager).execute(tx->db.queryForObject(
                 "select count(*) from lab_results where tenant_id=? and facility_id=? and case_id=?",
                 Integer.class,x.tenant(),x.facility(),caseId)));
+            TenantContext.setTenantId(x.tenant());
             assertEquals("FINAL",new TransactionTemplate(manager).execute(tx->db.queryForObject(
                 "select status from lab_cases where tenant_id=? and facility_id=? and id=?",
                 String.class,x.tenant(),x.facility(),caseId)));
