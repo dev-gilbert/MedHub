@@ -96,7 +96,6 @@ public class PharmacyService {
         UUID t=scope(f,"pharmacy.prescribe"),u=actor(t);
         String dose=required(doseInstruction),route=required(routeCode).toUpperCase(Locale.ROOT),
             frequency=required(frequencyInstruction),duration=required(durationInstruction);
-        validatePrescriptionSafety(t,f,patient,medication,doseAmount,doseUnit,frequencyPerDay,durationDays);
         UUID id=db.queryForObject("""
             insert into pharmacy_prescriptions(tenant_id,facility_id,patient_id,encounter_id,medication_id,
               quantity,instructions,dose_instruction,route_code,frequency_instruction,duration_instruction,
@@ -109,6 +108,7 @@ public class PharmacyService {
             returning id
             """,UUID.class,positive(quantity),required(instructions),dose,route,frequency,duration,
             doseAmount,doseUnit,frequencyPerDay,durationDays,u,u,medication,t,f,encounter,patient);
+        validatePrescriptionSafety(t,f,patient,medication,doseAmount,doseUnit,frequencyPerDay,durationDays);
         event(f,id,"prescribed"); return id;
     }
 
