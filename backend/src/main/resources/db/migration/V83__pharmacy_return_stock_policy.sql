@@ -76,23 +76,28 @@ CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_movement()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   lot_medication uuid;
+  lot_medication_active boolean;
   lot_expiry date;
   available numeric(12,3);
   lot_unit_cost numeric(14,2);
   lot_cost_currency char(3);
   next_unit_cost numeric(14,2);
   next_cost_currency char(3);
+  prescription_patient uuid;
   prescription_medication uuid;
   prescription_quantity numeric(12,3);
   prescription_dispensed_quantity numeric(12,3);
   prescription_status text;
   delta numeric(12,3);
+  approved_substitute uuid;
+  prescription_found boolean;
 BEGIN
-  SELECT medication_id,expiry_date,on_hand_quantity,unit_cost,cost_currency
-    INTO lot_medication,lot_expiry,available,lot_unit_cost,lot_cost_currency
-  FROM public.pharmacy_lots
-  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id
-  FOR UPDATE;
+  SELECT l.medication_id,l.expiry_date,l.on_hand_quantity,l.unit_cost,l.cost_currency,m.active
+    INTO lot_medication,lot_expiry,available,lot_unit_cost,lot_cost_currency,lot_medication_active
+  FROM public.pharmacy_lots l
+  JOIN public.pharmacy_medications m ON m.tenant_id=l.tenant_id AND m.facility_id=l.facility_id AND m.id=l.medication_id
+  WHERE l.tenant_id=NEW.tenant_id AND l.facility_id=NEW.facility_id AND l.id=NEW.lot_id
+  FOR UPDATE OF l,m;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pharmacy lot not found' USING ERRCODE='23503';
   END IF;
@@ -109,16 +114,34 @@ BEGIN
   END IF;
 
   IF NEW.kind='DISPENSE' THEN
+    IF lot_medication_active IS DISTINCT FROM TRUE THEN
+      RAISE EXCEPTION 'Inactive medication cannot be dispensed' USING ERRCODE='23514';
+    END IF;
     IF lot_expiry<current_date THEN
       RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514';
     END IF;
-    SELECT medication_id,quantity,status,dispensed_quantity INTO prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
+    SELECT patient_id,medication_id,quantity,status,dispensed_quantity
+      INTO prescription_patient,prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
     FROM public.pharmacy_prescriptions
     WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id
     FOR UPDATE;
-    IF NOT FOUND OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
-       OR prescription_medication<>lot_medication OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity THEN
-      RAISE EXCEPTION 'Dispense must match an approved prescription and outstanding quantity' USING ERRCODE='23514';
+    prescription_found:=FOUND;
+    SELECT substitute_medication_id INTO approved_substitute
+    FROM public.pharmacy_substitution_requests
+    WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id
+      AND prescription_id=NEW.prescription_id AND status IN ('APPROVED','DISPENSED')
+    ORDER BY requested_at DESC LIMIT 1;
+    IF NOT prescription_found OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
+       OR (approved_substitute IS NOT NULL AND approved_substitute<>lot_medication)
+       OR (approved_substitute IS NULL AND prescription_medication<>lot_medication)
+       OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity
+       OR NOT EXISTS(
+         SELECT 1 FROM public.patient_facility_access a
+         JOIN public.patient_records p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id
+         WHERE a.tenant_id=NEW.tenant_id AND a.facility_id=NEW.facility_id
+           AND a.patient_id=prescription_patient AND a.access_status='ACTIVE' AND p.record_status='ACTIVE'
+       ) THEN
+      RAISE EXCEPTION 'Dispense must match an approved prescription or prescriber-approved substitution and outstanding quantity' USING ERRCODE='23514';
     END IF;
   END IF;
 
@@ -145,7 +168,20 @@ BEGIN
   RETURN NEW;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.medhub_require_quarantine_return_record()
+INSERT INTO public.permission_catalog(permission_key,description)
+VALUES
+ ('pharmacy.substitute.request','Request a medication substitution for prescriber review'),
+ ('pharmacy.substitute.approve','Approve or reject a medication substitution as the original prescriber')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
+SELECT tenant_id,id,'pharmacy.substitute.request'
+FROM public.tenant_roles WHERE role_key='PHARMACIST'
+ON CONFLICT DO NOTHING;
+INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
+SELECT tenant_id,id,'pharmacy.substitute.approve'
+FROM public.tenant_roles WHERE role_key='CLINICIAN'
+ON CONFLICT DO NOTHING;CREATE OR REPLACE FUNCTION public.medhub_require_quarantine_return_record()
 RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
   IF NOT EXISTS (
