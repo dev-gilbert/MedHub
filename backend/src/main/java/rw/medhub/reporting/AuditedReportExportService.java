@@ -113,7 +113,7 @@ public class AuditedReportExportService {
                 }
                 List<String> cells=new ArrayList<>();
                 for(String column:selected) {
-                    Object value=row.get(column);
+                    Object value=row.get(column.toLowerCase(Locale.ROOT));
                     cells.add(csv(value==null?null:value.toString()));
                 }
                 lines.add(String.join(",",cells));
