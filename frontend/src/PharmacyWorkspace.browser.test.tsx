@@ -29,7 +29,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
-  const review=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('select[name="decision"]'));
+  const review=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('select[name="decision"]')&&f.querySelector('input[name="note"]'));
   expect(review).toBeTruthy();
   const note=review!.querySelector<HTMLInputElement>('input[name="note"]')!;
   note.value='Synthetic independent check';
@@ -217,7 +217,7 @@ describe('PharmacyWorkspace browser interactions',()=>{
   expect(JSON.parse(String(requestPost?.init?.body))).toEqual({
    substituteMedicationId:'med-substitute',reason:'Original unavailable',idempotencyKey:'sub-browser-1'
   });
-  const decisionForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="decision"]'))!;
+  const decisionForm=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="decision"]')&&f.querySelector('[name="decisionNote"]'))!;
   (decisionForm.querySelector('[name="decision"]') as HTMLSelectElement).value='APPROVE';
   (decisionForm.querySelector('[name="decisionNote"]') as HTMLInputElement).value='Approved by original prescriber';
   await act(async()=>decisionForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
