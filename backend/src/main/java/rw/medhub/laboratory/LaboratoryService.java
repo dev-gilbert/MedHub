@@ -447,6 +447,8 @@ public class LaboratoryService {
         UUID t=scope(f,"lab.read");
         return db.queryForList("""
             select r.id,r.result_text,r.result_numeric,r.result_unit,r.reference_range_snapshot,r.result_flag,
+              r.reference_interval_id,r.reference_low_snapshot,r.reference_high_snapshot,
+              r.critical_low_snapshot,r.critical_high_snapshot,
               r.entered_by,r.entered_at,r.verified_by,r.verified_at,r.amends_id,r.amendment_reason,r.critical_flag,r.critical_reason
             from lab_results r join lab_cases c on c.tenant_id=r.tenant_id and c.facility_id=r.facility_id and c.id=r.case_id
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
