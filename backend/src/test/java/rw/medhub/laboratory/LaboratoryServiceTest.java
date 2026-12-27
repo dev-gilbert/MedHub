@@ -26,6 +26,10 @@ class LaboratoryServiceTest {
         assertThrows(AccessDeniedException.class,()->lab.draft(f,id,"synthetic"));
         assertThrows(AccessDeniedException.class,()->lab.verify(f,id));
         assertThrows(AccessDeniedException.class,()->lab.results(f,id));
+        assertThrows(AccessDeniedException.class,()->lab.createPanel(f,"CBC","Complete blood count"));
+        assertThrows(AccessDeniedException.class,()->lab.createUnitConversion(f,id,
+            new LaboratoryService.UnitConversionInput("mg/dL","mmol/L",new java.math.BigDecimal("0.0555"),null)));
+        assertThrows(AccessDeniedException.class,()->lab.panels(f));
         verifyNoInteractions(db,audit);
     }
     @Test void missingTenantFailsClosed() {
