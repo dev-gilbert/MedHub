@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
- const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]);
+ const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [worklist,stats,critical,versions]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog')]);setRows(worklist);setMetrics(stats);setCriticalNotifications(critical);setCatalog(versions);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services')]);setRows(worklist);setMetrics(stats);setCriticalNotifications(critical);setCatalog(versions);setCatalogServices(services);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
   setBusy(true);setError('');setNotice('');
@@ -39,15 +39,14 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
   <h3>Versioned test catalogue</h3>
   <p>Catalogue values and critical thresholds require independent clinical approval. Enter facility-approved values only.</p>
   <form className="stack" onSubmit={e=>form(e,d=>void action('/catalog','POST',{
-   serviceId:val(d,'serviceId'),serviceVersionId:val(d,'serviceVersionId'),testCode:val(d,'testCode'),
+   serviceId:val(d,'serviceVersion').split('|')[0],serviceVersionId:val(d,'serviceVersion').split('|')[1],testCode:val(d,'testCode'),
    displayName:val(d,'displayName'),specimenType:val(d,'specimenType'),resultType:val(d,'resultType'),
    unit:val(d,'unit')||null,referenceRangeText:val(d,'referenceRangeText')||null,
    referenceLow:val(d,'referenceLow')||null,referenceHigh:val(d,'referenceHigh')||null,
    criticalLow:val(d,'criticalLow')||null,criticalHigh:val(d,'criticalHigh')||null,
    effectiveFrom:val(d,'effectiveFrom')||null,effectiveTo:val(d,'effectiveTo')||null
   }))}>
-   <input name="serviceId" placeholder="Laboratory service UUID" required/>
-   <input name="serviceVersionId" placeholder="Service catalogue version UUID" required/>
+   <select name="serviceVersion" required><option value="">Select laboratory service</option>{catalogServices.map(s=><option key={String(s.service_version_id)} value={String(s.service_id)+'|'+String(s.service_version_id)}>{String(s.service_code)} · {String(s.service_name)} · v{String(s.version_number)}</option>)}</select>
    <input name="testCode" placeholder="Test code" required/>
    <input name="displayName" placeholder="Test display name" required/>
    <input name="specimenType" placeholder="Specimen type" required/>
