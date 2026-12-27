@@ -123,7 +123,9 @@ class PharmacyWorkflowIntegrationTest {
   assertEquals(2,pharmacy.administrationHistory(x.facility(),x.patient()).size());
   assertEquals(2,pharmacy.administrationWorklist(x.facility()).size());
   assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
-  assertEquals(new BigDecimal("1.500"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals("QUARANTINED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+   "select disposition from pharmacy_dispense_returns where tenant_id=? and id=?",String.class,x.tenant(),returned)));
  }
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
@@ -286,6 +288,37 @@ class PharmacyWorkflowIntegrationTest {
   pharmacy.approveFormularyRule(x.facility(),formulary,"Independent synthetic formulary approval");
   authenticate(x.prescriber());
   assertThrows(IllegalArgumentException.class,()->prescribe(x,medC,BigDecimal.ONE,"Synthetic formulary block"));
+ }
+
+ @Test void returnedStockCanOnlyBeRestockedUnderApprovedFacilityPolicyAndIndependentAttestation() {
+  Fixture x=fixture(); authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-RETURN-001","Synthetic return medication","10 mg","tablet");
+  UUID lot=pharmacy.lot(x.facility(),med,"SYN-RETURN-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("2"),"Synthetic opening stock","return-policy-receipt");
+  UUID rx=prescribe(x,med,BigDecimal.ONE,"Synthetic returned stock test");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rx,true,"Synthetic independent prescription review");
+  UUID movement=pharmacy.dispense(x.facility(),rx,lot,"return-policy-dispense");
+
+  authenticate(x.prescriber());
+  UUID policy=pharmacy.createReturnPolicy(x.facility(),true,true);
+  authenticate(x.pharmacist());
+  pharmacy.approveReturnPolicy(x.facility(),policy,"Independent sealed return policy approval");
+
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic unopened return without integrity",true,"SEALED_UNOPENED",false,true,
+    "Synthetic pharmacist restock attestation","return-no-integrity"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic opened return",true,"OPENED",true,true,
+    "Synthetic pharmacist restock attestation","return-opened"));
+  UUID returned=pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic sealed return",true,"SEALED_UNOPENED",true,true,
+    "Synthetic independent pharmacist restock attestation","return-restocked");
+  assertEquals("RESTOCKED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+    "select disposition from pharmacy_dispense_returns where tenant_id=? and id=?",String.class,x.tenant(),returned)));
+  assertEquals(new BigDecimal("2.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+    "select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
  }
 
 }
