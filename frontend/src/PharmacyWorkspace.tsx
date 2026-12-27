@@ -132,6 +132,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
     <input name="returnPolicyApprovalNote" placeholder="Independent pharmacist approval note" required/>
     <button disabled={busy}>Approve return policy</button>
    </form>}
+   {policy.status==='APPROVED'&&<button type="button" disabled={busy} onClick={()=>void call(base+'/safety/return-policies/'+String(policy.id)+'/retire',{method:'POST'}).then(load).catch(e=>setError(String(e)))}>Retire policy</button>}
   </article>)}
  </section>
  <h3>Patient medication history</h3>
