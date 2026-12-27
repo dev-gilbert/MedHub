@@ -29,6 +29,14 @@ public class AuditedReportExportController {
             r.reportType(),r.purpose(),r.format(),r.columns(),r.filters()));
     }
 
+    @PostMapping("/secondary-use")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AuditedReportExportService.ExportReceipt requestSecondaryUse(@PathVariable UUID facilityId,
+        @Valid @RequestBody ExportRequest r){
+        return exports.requestSecondaryUse(facilityId,new AuditedReportExportService.ExportRequest(
+            r.reportType(),r.purpose(),r.format(),r.columns(),r.filters()));
+    }
+
     @GetMapping("/{exportId}/download")
     public ResponseEntity<Resource> download(@PathVariable UUID facilityId,@PathVariable UUID exportId){
         var decision=exports.authorizeDownload(facilityId,exportId);
