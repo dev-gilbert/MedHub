@@ -47,6 +47,10 @@ public class LaboratoryController {
             r.sexCode(),r.ageMinDays(),r.ageMaxDays(),r.unit(),r.referenceRangeText(),r.referenceLow(),
             r.referenceHigh(),r.criticalLow(),r.criticalHigh())));
     }
+    @GetMapping("/catalog/{id}/unit-conversions")
+    public List<Map<String,Object>> unitConversions(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        return lab.unitConversions(facilityId,id);
+    }
     @PostMapping("/catalog/{id}/unit-conversions") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> createUnitConversion(@PathVariable UUID facilityId,@PathVariable UUID id,
         @Valid @RequestBody UnitConversionRequest r) {
