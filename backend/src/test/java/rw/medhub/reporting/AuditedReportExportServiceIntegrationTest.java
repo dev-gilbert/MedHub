@@ -123,6 +123,73 @@ class AuditedReportExportServiceIntegrationTest {
         }finally{TenantContext.clear();SecurityContextHolder.clearContext();}
     }
 
+
+    @Test void secondaryUseExportRequiresPurposeAndFieldScopedCurrentConsent() {
+        when(authorization.hasPermission(any(),anyString())).thenReturn(true);
+        UUID tenant=UUID.randomUUID(),facility=UUID.randomUUID(),actor=UUID.randomUUID(),patient=UUID.randomUUID();
+        TenantContext.setTenantId(tenant);
+        TransactionTemplate tx=new TransactionTemplate(transactionManager);
+        try {
+            tx.executeWithoutResult(status->{
+                jdbc.update("insert into organizations(id,legal_name,display_name,status) values(?,?,?,'ACTIVE')",
+                    tenant,"Consent export integration","Consent export integration");
+                jdbc.update("insert into facilities(id,tenant_id,code,name,facility_type) values(?,?,?,'Consent export integration','CLINIC')",
+                    facility,tenant,"CEI-"+tenant.toString().substring(0,8));
+                jdbc.update("insert into app_users(id,identity_issuer,identity_subject,status) values(?,'https://export-service.test',?,'ACTIVE')",
+                    actor,"consent-exporter-"+actor);
+                jdbc.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,actor);
+                jdbc.update("""
+                  insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
+                    created_by,country_code,preferred_language)
+                  values(?,?,?,?,'Research','Consenting',?,'RW','en')
+                  """,patient,tenant,facility,"MRN-"+patient,actor);
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                    tenant,facility,patient,actor);
+                jdbc.update("""
+                  insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,
+                    scope,policy_version,captured_by,capture_method,effective_at)
+                  values(?,?,?,'DATA_PROCESSING','RESEARCH','GRANTED',
+                    ?::jsonb,'research-export-v1',?,'IN_PERSON',now()-interval '1 second')
+                  """,tenant,facility,patient,
+                    "{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\",\"GIVEN_NAME\"]}",actor);
+            });
+            Jwt jwt=Jwt.withTokenValue("synthetic-consent-export-"+actor).header("alg","none")
+                .issuer("https://export-service.test").subject("consent-exporter-"+actor)
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300)).build();
+            SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+
+            var receipt=exports.requestSecondaryUse(facility,new AuditedReportExportService.ExportRequest(
+                "PATIENT_DIRECTORY","Approved synthetic research dataset","CSV",List.of("MRN","GIVEN_NAME"),Map.of()));
+            assertEquals("READY",receipt.status());
+            assertEquals(1,receipt.rowCount());
+            assertEquals("RESEARCH",tx.execute(status->jdbc.queryForObject(
+                "select processing_purpose_code from report_export_requests where tenant_id=? and id=?",
+                String.class,tenant,receipt.id())));
+            assertEquals("research-export-v1",tx.execute(status->jdbc.queryForObject(
+                "select policy_version from report_export_requests where tenant_id=? and id=?",
+                String.class,tenant,receipt.id())));
+
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->exports.requestSecondaryUse(
+                facility,new AuditedReportExportService.ExportRequest("PATIENT_DIRECTORY",
+                    "Synthetic research with unconsented phone field","CSV",List.of("MRN","PHONE"),Map.of())));
+            Integer deniedRows=tx.execute(status->jdbc.queryForObject(
+                "select count(*) from report_export_requests where tenant_id=? and processing_purpose_code='RESEARCH'",
+                Integer.class,tenant));
+            assertEquals(1,deniedRows,"A denied scope must not leave an export request or private file");
+
+            tx.executeWithoutResult(status->jdbc.update("""
+              insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,
+                scope,policy_version,captured_by,capture_method,effective_at)
+              values(?,?,?,'DATA_PROCESSING','RESEARCH','WITHDRAWN',
+                ?::jsonb,'research-export-v1',?,'IN_PERSON',now())
+              """,tenant,facility,patient,
+                "{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\",\"GIVEN_NAME\"]}",actor));
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->exports.requestSecondaryUse(
+                facility,new AuditedReportExportService.ExportRequest("PATIENT_DIRECTORY",
+                    "Research export after consent withdrawal","CSV",List.of("MRN","GIVEN_NAME"),Map.of())));
+        } finally { TenantContext.clear();SecurityContextHolder.clearContext(); }
+    }
+
     private static Path createExportDirectory(){
         try{return Files.createTempDirectory("medhub-private-export-it-");}
         catch(Exception e){throw new ExceptionInInitializerError(e);}
