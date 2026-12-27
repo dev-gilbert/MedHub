@@ -47,6 +47,35 @@ public class LaboratoryController {
             r.sexCode(),r.ageMinDays(),r.ageMaxDays(),r.unit(),r.referenceRangeText(),r.referenceLow(),
             r.referenceHigh(),r.criticalLow(),r.criticalHigh())));
     }
+    @PostMapping("/catalog/{id}/unit-conversions") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> createUnitConversion(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody UnitConversionRequest r) {
+        return Map.of("id",lab.createUnitConversion(facilityId,id,new LaboratoryService.UnitConversionInput(
+            r.fromUnit(),r.toUnit(),r.multiplier(),r.offsetValue())));
+    }
+    @PostMapping("/unit-conversions/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void approveUnitConversion(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody Acknowledgement r) {
+        lab.approveUnitConversion(facilityId,id,r.note());
+    }
+    @GetMapping("/panels")
+    public List<Map<String,Object>> panels(@PathVariable UUID facilityId) {
+        return lab.panels(facilityId);
+    }
+    @PostMapping("/panels") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> createPanel(@PathVariable UUID facilityId,@Valid @RequestBody PanelRequest r) {
+        return Map.of("id",lab.createPanel(facilityId,r.panelCode(),r.displayName()));
+    }
+    @PostMapping("/panels/{id}/items") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> addPanelItem(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody PanelItemRequest r) {
+        return Map.of("id",lab.addPanelItem(facilityId,id,r.catalogVersionId(),r.displayOrder(),r.required()));
+    }
+    @PostMapping("/panels/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void approvePanel(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody Acknowledgement r) {
+        lab.approvePanel(facilityId,id,r.note());
+    }
     @PostMapping("/catalog/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void approveCatalogVersion(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Acknowledgement r) {
         lab.approveCatalogVersion(facilityId,id,r.note());
@@ -103,6 +132,11 @@ public class LaboratoryController {
         @Digits(integer=12,fraction=4) BigDecimal referenceHigh,
         @Digits(integer=12,fraction=4) BigDecimal criticalLow,
         @Digits(integer=12,fraction=4) BigDecimal criticalHigh) {}
+    public record UnitConversionRequest(@NotBlank @Size(max=40) String fromUnit,
+        @NotBlank @Size(max=40) String toUnit,@NotNull @DecimalMin(value="0.000000000001") @Digits(integer=12,fraction=12) BigDecimal multiplier,
+        @Digits(integer=12,fraction=12) BigDecimal offsetValue) {}
+    public record PanelRequest(@NotBlank @Size(max=80) String panelCode,@NotBlank @Size(max=180) String displayName) {}
+    public record PanelItemRequest(@NotNull UUID catalogVersionId,@Min(1) int displayOrder,boolean required) {}
     public record OrderRequest(@NotNull UUID orderId) {}
     public record SpecimenRequest(@NotBlank String action,@Size(max=500) String detail) {}
     public record DraftRequest(@Size(max=20000) String resultText,
