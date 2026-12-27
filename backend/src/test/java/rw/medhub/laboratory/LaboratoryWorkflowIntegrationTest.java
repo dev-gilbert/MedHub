@@ -1,6 +1,7 @@
 package rw.medhub.laboratory;
 
 import java.util.*;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
@@ -246,17 +247,17 @@ class LaboratoryWorkflowIntegrationTest {
     void numericCataloguePinsVersionAndAutomaticallyFlagsCriticalResults() {
         Fixture x=fixture("NUMERIC");
         authenticate(x.prescriber());
-        UUID caseId=lab.register(x.facility(),x.order());
+        UUID caseId=laboratory.register(x.facility(),x.order());
         UUID pinned=new TransactionTemplate(manager).execute(tx->db.queryForObject(
             "select catalog_version_id from lab_cases where tenant_id=? and id=?",UUID.class,x.tenant(),caseId));
         assertNotNull(pinned);
-        lab.specimen(x.facility(),caseId,"COLLECT","SYNTHETIC-NUMERIC-SPECIMEN");
-        lab.specimen(x.facility(),caseId,"RECEIVE",null);
-        assertThrows(IllegalArgumentException.class,()->lab.draft(x.facility(),caseId,null,
+        laboratory.specimen(x.facility(),caseId,"COLLECT","SYNTHETIC-NUMERIC-SPECIMEN");
+        laboratory.specimen(x.facility(),caseId,"RECEIVE",null);
+        assertThrows(IllegalArgumentException.class,()->laboratory.draft(x.facility(),caseId,null,
             new BigDecimal("1.5"),"mg/dL",false,null));
-        lab.draft(x.facility(),caseId,null,new BigDecimal("1.5"),"mmol/L",false,null);
+        laboratory.draft(x.facility(),caseId,null,new BigDecimal("1.5"),"mmol/L",false,null);
         authenticate(x.verifier());
-        UUID result=lab.verify(x.facility(),caseId);
+        UUID result=laboratory.verify(x.facility(),caseId);
         Map<String,Object> row=new TransactionTemplate(manager).execute(tx->db.queryForMap(
             "select result_numeric,result_unit,reference_range_snapshot,result_flag,critical_flag,critical_reason from lab_results where tenant_id=? and id=?",
             x.tenant(),result));
@@ -276,15 +277,15 @@ class LaboratoryWorkflowIntegrationTest {
             "select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=? and status='APPROVED'",
             UUID.class,x.tenant(),x.facility(),x.service()));
         authenticate(x.verifier());
-        lab.retireCatalogVersion(x.facility(),oldVersion,"Synthetic version superseded for governance test");
+        laboratory.retireCatalogVersion(x.facility(),oldVersion,"Synthetic version superseded for governance test");
         authenticate(x.prescriber());
-        UUID draft=lab.createCatalogVersion(x.facility(),new LaboratoryService.CatalogVersionInput(
+        UUID draft=laboratory.createCatalogVersion(x.facility(),new LaboratoryService.CatalogVersionInput(
             x.service(),x.serviceVersion(),"SYN-LAB-02","Synthetic laboratory test v2","SERUM","TEXT",null,
             "Synthetic revised range",null,null,null,null,LocalDate.now(),null));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
-            ()->lab.approveCatalogVersion(x.facility(),draft,"Creator cannot approve own catalogue version"));
+            ()->laboratory.approveCatalogVersion(x.facility(),draft,"Creator cannot approve own catalogue version"));
         authenticate(x.verifier());
-        lab.approveCatalogVersion(x.facility(),draft,"Independent synthetic clinical approval");
+        laboratory.approveCatalogVersion(x.facility(),draft,"Independent synthetic clinical approval");
         assertEquals("APPROVED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
             "select status from lab_test_catalog_versions where tenant_id=? and id=?",String.class,x.tenant(),draft)));
         assertEquals("RETIRED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
