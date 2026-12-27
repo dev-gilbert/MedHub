@@ -165,7 +165,7 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   }) as Call;
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
-  const create=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="serviceId"]'))!;
+  const create=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="serviceVersion"]'))!;
   const values:Record<string,string>={testCode:'SYN-TEST',displayName:'Synthetic test',
    specimenType:'SERUM',referenceRangeText:'Synthetic range'};
   Object.entries(values).forEach(([name,value])=>{(create.querySelector('[name="'+name+'"]') as HTMLInputElement).value=value;});
