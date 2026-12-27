@@ -276,8 +276,6 @@ public class PharmacyService {
         UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
         if(medicationA==null || medicationB==null || medicationA.equals(medicationB))
             throw new IllegalArgumentException("Two different medications are required for an interaction rule");
-        UUID first=medicationA.compareTo(medicationB)<0?medicationA:medicationB;
-        UUID second=medicationA.compareTo(medicationB)<0?medicationB:medicationA;
         String level=required(severity).toUpperCase(Locale.ROOT);
         String decision=required(action).toUpperCase(Locale.ROOT);
         if(!Set.of("MODERATE","MAJOR","CONTRAINDICATED").contains(level)
@@ -286,8 +284,8 @@ public class PharmacyService {
         return db.queryForObject("""
             insert into pharmacy_interaction_rules(tenant_id,facility_id,medication_a_id,medication_b_id,
               severity,action,clinical_note,created_by)
-            values(?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,first,second,level,decision,required(clinicalNote),user);
+            values(?,?,least(?::uuid,?::uuid),greatest(?::uuid,?::uuid),?,?,?,?) returning id
+            """,UUID.class,t,f,medicationA,medicationB,medicationA,medicationB,level,decision,required(clinicalNote),user);
     }
 
     @Transactional
