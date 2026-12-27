@@ -168,6 +168,114 @@ public class PharmacyService {
         }
     }
 
+    @Transactional
+    public UUID recordMedicationAllergy(UUID f,UUID patientId,UUID medicationId,String allergenCode,
+        String allergenLabel,String reaction,String severity) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        Integer access=db.queryForObject("""
+            select count(*) from patient_facility_access a join patient_records p
+              on p.tenant_id=a.tenant_id and p.facility_id=a.facility_id and p.id=a.patient_id
+            where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+              and a.access_status='ACTIVE' and p.record_status='ACTIVE'
+            """,Integer.class,t,f,patientId);
+        if(access==null || access!=1) throw new AccessDeniedException("Active patient facility access is required");
+        String level=required(severity).toUpperCase(Locale.ROOT);
+        if(!Set.of("MILD","MODERATE","SEVERE","LIFE_THREATENING","UNKNOWN").contains(level))
+            throw new IllegalArgumentException("Unsupported allergy severity");
+        UUID id=db.queryForObject("""
+            insert into patient_medication_allergies(tenant_id,facility_id,patient_id,medication_id,
+              allergen_code,allergen_label,reaction,severity,recorded_by)
+            values(?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,patientId,medicationId,required(allergenCode),required(allergenLabel),
+            required(reaction),level,user);
+        event(f,id,"allergy.recorded"); return id;
+    }
+
+    @Transactional
+    public void resolveMedicationAllergy(UUID f,UUID allergyId,String note) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status from patient_medication_allergies
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,allergyId);
+        if(!"ACTIVE".equals(row.get("status"))) throw new IllegalArgumentException("Only an active allergy record can be resolved");
+        db.update("""
+            update patient_medication_allergies set status='RESOLVED',resolved_by=?,resolved_at=now(),resolution_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,user,required(note),t,f,allergyId);
+        event(f,allergyId,"allergy.resolved");
+    }
+
+    @Transactional
+    public UUID createFormularyRule(UUID f,UUID medicationId,String decision,String clinicalNote) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        String choice=required(decision).toUpperCase(Locale.ROOT);
+        if(!Set.of("APPROVED","RESTRICTED","EXCLUDED").contains(choice))
+            throw new IllegalArgumentException("Unsupported formulary decision");
+        return db.queryForObject("""
+            insert into pharmacy_formulary_rules(tenant_id,facility_id,medication_id,decision,clinical_note,created_by)
+            values(?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,medicationId,choice,required(clinicalNote),user);
+    }
+
+    @Transactional
+    public UUID createInteractionRule(UUID f,UUID medicationA,UUID medicationB,String severity,
+        String action,String clinicalNote) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        if(medicationA==null || medicationB==null || medicationA.equals(medicationB))
+            throw new IllegalArgumentException("Two different medications are required for an interaction rule");
+        UUID first=medicationA.compareTo(medicationB)<0?medicationA:medicationB;
+        UUID second=medicationA.compareTo(medicationB)<0?medicationB:medicationA;
+        String level=required(severity).toUpperCase(Locale.ROOT);
+        String decision=required(action).toUpperCase(Locale.ROOT);
+        if(!Set.of("MODERATE","MAJOR","CONTRAINDICATED").contains(level)
+            || !Set.of("BLOCK","REQUIRE_REVIEW").contains(decision))
+            throw new IllegalArgumentException("Unsupported interaction severity or action");
+        return db.queryForObject("""
+            insert into pharmacy_interaction_rules(tenant_id,facility_id,medication_a_id,medication_b_id,
+              severity,action,clinical_note,created_by)
+            values(?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,first,second,level,decision,required(clinicalNote),user);
+    }
+
+    @Transactional
+    public UUID createDoseLimit(UUID f,UUID medicationId,String unit,BigDecimal maxSingleDose,
+        BigDecimal maxDailyDose,String clinicalNote) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        if(maxSingleDose==null || maxDailyDose==null || maxSingleDose.signum()<=0
+            || maxDailyDose.compareTo(maxSingleDose)<0)
+            throw new IllegalArgumentException("Dose limits must be positive and daily maximum cannot be below single-dose maximum");
+        return db.queryForObject("""
+            insert into pharmacy_dose_limits(tenant_id,facility_id,medication_id,dose_unit,
+              max_single_dose,max_daily_dose,clinical_note,created_by)
+            values(?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,medicationId,required(unit),maxSingleDose,maxDailyDose,required(clinicalNote),user);
+    }
+
+    @Transactional
+    public void approveFormularyRule(UUID f,UUID id,String note) {
+        approveSafetyRule(f,id,note,"pharmacy_formulary_rules","formulary.approved");
+    }
+    @Transactional
+    public void approveInteractionRule(UUID f,UUID id,String note) {
+        approveSafetyRule(f,id,note,"pharmacy_interaction_rules","interaction.approved");
+    }
+    @Transactional
+    public void approveDoseLimit(UUID f,UUID id,String note) {
+        approveSafetyRule(f,id,note,"pharmacy_dose_limits","dose_limit.approved");
+    }
+
+    private void approveSafetyRule(UUID f,UUID id,String note,String table,String action) {
+        UUID t=scope(f,"pharmacy.safety.manage"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("select status,created_by from "+table+
+            " where tenant_id=? and facility_id=? and id=? for update",t,f,id);
+        if(!"DRAFT".equals(row.get("status"))) throw new IllegalArgumentException("Only a draft pharmacy safety rule can be approved");
+        if(user.equals(row.get("created_by"))) throw new AccessDeniedException("Independent pharmacy clinical approval required");
+        db.update("update "+table+" set status='APPROVED',approved_by=?,approved_at=now(),approval_note=? "+
+            "where tenant_id=? and facility_id=? and id=?",user,required(note),t,f,id);
+        event(f,id,action);
+    }
+
     private Map<String,Object> lockPrescription(UUID t,UUID f,UUID id) {
         return db.queryForMap("""
             select r.* from pharmacy_prescriptions r
