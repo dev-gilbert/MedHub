@@ -27,6 +27,7 @@ class LaboratoryWorkflowIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired PlatformTransactionManager manager;
     @Autowired LaboratoryService laboratory;
+    @Autowired LaboratoryCriticalEscalationService criticalEscalation;
     @MockitoBean MedHubAuthorization authorization;
     @MockitoBean AuditEventService audit;
 
@@ -373,6 +374,78 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals("CRITICAL_LOW",row.get("result_flag"));
         assertEquals(0,new BigDecimal("4").compareTo((BigDecimal)row.get("reference_low_snapshot")));
         assertEquals(0,new BigDecimal("3").compareTo((BigDecimal)row.get("critical_low_snapshot")));
+    }
+
+    @Test void criticalResultEscalatesToAuthorizedBackupAndBackupAcknowledgementStopsFurtherEscalation() {
+        Fixture f=fixture("NUMERIC");
+        TenantContext.setTenantId(f.tenant());
+        UUID verifierMembership=db.queryForObject("""
+            select id from tenant_memberships where tenant_id=? and user_id=?
+            """,UUID.class,f.tenant(),f.verifier());
+        new TransactionTemplate(manager).executeWithoutResult(status->{
+            db.update("insert into facility_memberships(tenant_id,facility_id,membership_id) values(?,?,?)",
+                f.tenant(),f.facility(),verifierMembership);
+            UUID role=db.queryForObject("""
+                insert into tenant_roles(tenant_id,role_key,display_name,description,scope,is_system_template,is_active)
+                values(?,'SYNTHETIC_CRITICAL_ACK','Synthetic critical acknowledger','Synthetic test role','FACILITY',false,true)
+                returning id
+                """,UUID.class,f.tenant());
+            db.update("insert into tenant_role_permissions(tenant_id,role_id,permission_key) values(?,?,'lab.critical.acknowledge')",
+                f.tenant(),role);
+            db.update("""
+                insert into membership_role_assignments(tenant_id,membership_id,role_id,facility_id)
+                values(?,?,?,?)
+                """,f.tenant(),verifierMembership,role,f.facility());
+        });
+
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-ESCALATION-TUBE");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        UUID resultId=UUID.randomUUID();
+        new TransactionTemplate(manager).executeWithoutResult(status->{
+            db.update("""
+                insert into lab_results(id,tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
+                  result_flag,entered_by,verified_by,critical_flag,critical_reason)
+                values(?,?,?,?, '8.0',8.0,'mmol/L','CRITICAL_HIGH',?,?,true,'Synthetic critical threshold breach')
+                """,resultId,f.tenant(),f.facility(),caseId,f.prescriber(),f.verifier());
+            db.update("update lab_cases set status='FINAL' where tenant_id=? and facility_id=? and id=?",
+                f.tenant(),f.facility(),caseId);
+            db.update("""
+                insert into lab_critical_notifications(tenant_id,facility_id,case_id,result_id,recipient_user_id,created_at)
+                values(?,?,?,?,?,now()-interval '2 minutes')
+                """,f.tenant(),f.facility(),caseId,resultId,f.prescriber());
+        });
+
+        authenticate(f.prescriber());
+        UUID policy=criticalEscalation.createPolicy(f.facility(),1,1,1);
+        criticalEscalation.addRecipient(f.facility(),policy,1,f.verifier());
+        authenticate(f.verifier());
+        criticalEscalation.approvePolicy(f.facility(),policy,"Synthetic facility escalation policy approval");
+
+        int escalated=criticalEscalation.escalateDueForTenant(f.tenant(),10);
+        assertEquals(1,escalated);
+        UUID eventId=new TransactionTemplate(manager).execute(status->db.queryForObject("""
+            select id from lab_critical_escalation_events
+            where tenant_id=? and facility_id=? and notification_id=(
+              select id from lab_critical_notifications where tenant_id=? and result_id=?
+            ) and recipient_user_id=?
+            """,UUID.class,f.tenant(),f.facility(),f.tenant(),resultId,f.verifier()));
+        assertNotNull(eventId);
+        assertEquals("IN_APP_DELIVERED",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select delivery_status from lab_critical_escalation_events where tenant_id=? and id=?",
+            String.class,f.tenant(),eventId)));
+
+        authenticate(f.verifier());
+        criticalEscalation.acknowledge(f.facility(),eventId,"Synthetic backup clinician action recorded");
+        assertEquals("ACKNOWLEDGED",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select status from lab_critical_escalation_events where tenant_id=? and id=?",
+            String.class,f.tenant(),eventId)));
+
+        authenticate(f.prescriber());
+        var notifications=laboratory.criticalNotifications(f.facility());
+        assertEquals("ACKNOWLEDGED",notifications.getFirst().get("status"));
+        assertEquals(f.verifier(),notifications.getFirst().get("acknowledged_by"));
     }
 
 }
