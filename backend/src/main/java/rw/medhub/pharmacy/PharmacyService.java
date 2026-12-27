@@ -722,25 +722,68 @@ public class PharmacyService {
         return movement;
     }
     @Transactional
-    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,boolean confirmedUnadministered,String key) {
+    public UUID createReturnPolicy(UUID f,boolean allowRestockSealedUnopened,boolean requireStorageIntegrity) {
+        UUID t=scope(f,"pharmacy.safety.manage"),u=actor(t);
+        return db.queryForObject("""
+            insert into pharmacy_return_policies(tenant_id,facility_id,allow_restock_sealed_unopened,
+              require_storage_integrity,created_by)
+            values(?,?,?,?,?) returning id
+            """,UUID.class,t,f,allowRestockSealedUnopened,requireStorageIntegrity,u);
+    }
+
+    @Transactional
+    public void approveReturnPolicy(UUID f,UUID policyId,String note) {
+        UUID t=scope(f,"pharmacy.safety.manage"),u=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status,created_by from pharmacy_return_policies
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,policyId);
+        if(!"DRAFT".equals(row.get("status"))) throw new IllegalArgumentException("Only a draft return policy can be approved");
+        if(u.equals(row.get("created_by"))) throw new AccessDeniedException("Independent pharmacist approval required");
+        db.update("""
+            update pharmacy_return_policies set status='APPROVED',approved_by=?,approved_at=now(),approval_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,u,required(note),t,f,policyId);
+        event(f,policyId,"return_policy.approved");
+    }
+
+    @Transactional
+    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,
+        boolean confirmedUnadministered,String key) {
+        return returnDispense(f,originalMovement,quantity,reason,confirmedUnadministered,
+            "UNKNOWN",false,false,null,key);
+    }
+
+    @Transactional
+    public UUID returnDispense(UUID f,UUID originalMovement,BigDecimal quantity,String reason,
+        boolean confirmedUnadministered,String condition,boolean storageIntegrityConfirmed,
+        boolean restockRequested,String restockApprovalNote,String key) {
         UUID t=scope(f,"pharmacy.return"),u=actor(t);
         String idempotency=required(key),returnReason=required(reason);
         if(!confirmedUnadministered) throw new IllegalArgumentException("Returned quantity must be confirmed unadministered");
+        String itemCondition=StringUtils.hasText(condition)?condition.trim().toUpperCase(Locale.ROOT):"UNKNOWN";
+        if(!Set.of("SEALED_UNOPENED","OPENED","DAMAGED","TEMPERATURE_EXPOSED","UNKNOWN").contains(itemCondition))
+            throw new IllegalArgumentException("Unsupported returned medication condition");
         db.query("select pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,t+":"+f+":"+idempotency);
         BigDecimal amount=positive(quantity);
         var existing=db.queryForList("""
-            select id,original_movement_id,quantity,reason,unadministered_confirmed from pharmacy_dispense_returns
+            select id,original_movement_id,quantity,reason,unadministered_confirmed,condition,disposition,
+              storage_integrity_confirmed from pharmacy_dispense_returns
             where tenant_id=? and facility_id=? and idempotency_key=?
             """,t,f,idempotency);
+        String disposition=restockRequested?"RESTOCKED":"QUARANTINED";
         if(!existing.isEmpty()) {
             var prior=existing.get(0);
             if(originalMovement.equals(prior.get("original_movement_id"))
                && amount.compareTo((BigDecimal)prior.get("quantity"))==0
-               && returnReason.equals(prior.get("reason")) && Boolean.TRUE.equals(prior.get("unadministered_confirmed"))) return (UUID)prior.get("id");
+               && returnReason.equals(prior.get("reason")) && Boolean.TRUE.equals(prior.get("unadministered_confirmed"))
+               && itemCondition.equals(prior.get("condition")) && disposition.equals(prior.get("disposition"))
+               && storageIntegrityConfirmed==Boolean.TRUE.equals(prior.get("storage_integrity_confirmed")))
+                return (UUID)prior.get("id");
             throw new IllegalArgumentException("Dispense return idempotency key conflict");
         }
         Map<String,Object> original=db.queryForMap("""
-            select lot_id,kind,quantity,unit_cost,cost_currency from pharmacy_movements
+            select lot_id,kind,quantity,unit_cost,cost_currency,created_by from pharmacy_movements
             where tenant_id=? and facility_id=? and id=?
             """,t,f,originalMovement);
         if(!"DISPENSE".equals(original.get("kind"))) throw new IllegalArgumentException("Original dispense movement required");
@@ -758,14 +801,42 @@ public class PharmacyService {
             """,BigDecimal.class,t,f,originalMovement);
         if(alreadyReturned.add(alreadyAdministered).add(amount).compareTo(originalQuantity)>0)
             throw new IllegalArgumentException("Return exceeds the quantity not administered or previously returned");
-        UUID stockMovement=movement(t,f,lot,"ADJUST_IN",amount,(BigDecimal)original.get("unit_cost"),
+
+        String movementKind="QUARANTINE_IN";
+        String approvalNote=null;
+        if(restockRequested) {
+            Map<String,Object> policy=db.queryForMap("""
+                select allow_restock_sealed_unopened,require_storage_integrity from pharmacy_return_policies
+                where tenant_id=? and facility_id=? and status='APPROVED'
+                """,t,f);
+            if(!Boolean.TRUE.equals(policy.get("allow_restock_sealed_unopened")))
+                throw new IllegalArgumentException("Facility policy does not permit returned stock to be restocked");
+            if(!"SEALED_UNOPENED".equals(itemCondition))
+                throw new IllegalArgumentException("Only sealed, unopened medication may be restocked");
+            if(Boolean.TRUE.equals(policy.get("require_storage_integrity")) && !storageIntegrityConfirmed)
+                throw new IllegalArgumentException("Storage integrity confirmation is required by facility policy");
+            if(u.equals(original.get("created_by")))
+                throw new AccessDeniedException("A different pharmacist must approve restocking than the original dispenser");
+            Map<String,Object> lotRow=db.queryForMap("""
+                select expiry_date from pharmacy_lots where tenant_id=? and facility_id=? and id=?
+                """,t,f,lot);
+            if(((java.sql.Date)lotRow.get("expiry_date")).toLocalDate().isBefore(java.time.LocalDate.now()))
+                throw new IllegalArgumentException("Expired returned medication cannot be restocked");
+            movementKind="ADJUST_IN";
+            approvalNote=required(restockApprovalNote);
+        }
+        UUID stockMovement=movement(t,f,lot,movementKind,amount,(BigDecimal)original.get("unit_cost"),
             (String)original.get("cost_currency"),null,
             "Return of dispense "+originalMovement+": "+returnReason,"DISPENSE-RETURN-"+idempotency,u);
         UUID returned=db.queryForObject("""
-            insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,quantity,reason,idempotency_key,returned_by,unadministered_confirmed)
-            values(?,?,?,?,?,?,?,?,?) returning id
-            """,UUID.class,t,f,originalMovement,stockMovement,amount,returnReason,idempotency,u,confirmedUnadministered);
-        event(f,returned,"dispense.returned");
+            insert into pharmacy_dispense_returns(tenant_id,facility_id,original_movement_id,return_movement_id,
+              quantity,reason,idempotency_key,returned_by,unadministered_confirmed,condition,disposition,
+              storage_integrity_confirmed,restock_approved_by,restock_approved_at,restock_approval_note)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,originalMovement,stockMovement,amount,returnReason,idempotency,u,
+            confirmedUnadministered,itemCondition,disposition,storageIntegrityConfirmed,
+            restockRequested?u:null,restockRequested?java.time.OffsetDateTime.now():null,approvalNote);
+        event(f,returned,restockRequested?"dispense.returned.restocked":"dispense.returned.quarantined");
         return returned;
     }
     @Transactional(readOnly=true)
