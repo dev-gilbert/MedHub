@@ -348,7 +348,7 @@ class LaboratoryWorkflowIntegrationTest {
             LocalDate.now(),null));
         UUID interval=laboratory.addReferenceInterval(x.facility(),version,new LaboratoryService.ReferenceIntervalInput(
             "ANY",0,null,"mmol/L","Synthetic interval",new BigDecimal("4"),new BigDecimal("6"),
-            new BigDecimal("3"),new BigDecimal("8")));
+            new BigDecimal("3"),null));
         assertThrows(org.springframework.dao.DataAccessException.class,()->laboratory.addReferenceInterval(
             x.facility(),version,new LaboratoryService.ReferenceIntervalInput("ANY",0,null,"mmol/L",
             "Overlapping",null,null,null,null)));
@@ -358,13 +358,18 @@ class LaboratoryWorkflowIntegrationTest {
         UUID caseId=laboratory.register(x.facility(),x.order());
         laboratory.specimen(x.facility(),caseId,"COLLECT","SYN-INTERVAL");
         laboratory.specimen(x.facility(),caseId,"RECEIVE",null);
+        Map<String,Object> worklistRow=laboratory.worklist(x.facility()).stream()
+            .filter(row->caseId.equals(row.get("id"))).findFirst().orElseThrow();
+        assertEquals(interval,worklistRow.get("reference_interval_id"));
+        assertNull(worklistRow.get("critical_high"),"A selected interval must not inherit a missing bound from the default");
         laboratory.draft(x.facility(),caseId,null,new BigDecimal("2.5"),"mmol/L",false,null);
         authenticate(x.verifier());
         UUID result=laboratory.verify(x.facility(),caseId);
         Map<String,Object> row=new TransactionTemplate(manager).execute(tx->db.queryForMap(
-            "select reference_interval_id,result_flag,reference_low_snapshot,critical_low_snapshot from lab_results where tenant_id=? and id=?",
+            "select reference_interval_id,result_flag,reference_low_snapshot,critical_low_snapshot,critical_high_snapshot from lab_results where tenant_id=? and id=?",
             x.tenant(),result));
         assertEquals(interval,row.get("reference_interval_id"));
+        assertNull(row.get("critical_high_snapshot"));
         assertEquals("CRITICAL_LOW",row.get("result_flag"));
         assertEquals(0,new BigDecimal("4").compareTo((BigDecimal)row.get("reference_low_snapshot")));
         assertEquals(0,new BigDecimal("3").compareTo((BigDecimal)row.get("critical_low_snapshot")));
