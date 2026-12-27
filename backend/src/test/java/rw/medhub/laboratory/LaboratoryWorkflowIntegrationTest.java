@@ -292,4 +292,44 @@ class LaboratoryWorkflowIntegrationTest {
             "select status from lab_test_catalog_versions where tenant_id=? and id=?",String.class,x.tenant(),oldVersion)));
     }
 
+
+    @Test
+    void concurrentVerificationFinalizesOneImmutableLaboratoryResult() throws Exception {
+        Fixture x=fixture();
+        authenticate(x.prescriber());
+        UUID caseId=laboratory.register(x.facility(),x.order());
+        laboratory.specimen(x.facility(),caseId,"COLLECT","SYNTHETIC-CONCURRENT-SPECIMEN");
+        laboratory.specimen(x.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(x.facility(),caseId,"Concurrent synthetic result",false,null);
+        CountDownLatch start=new CountDownLatch(1);
+        ExecutorService pool=Executors.newFixedThreadPool(2);
+        try {
+            Callable<Boolean> verify=()->{
+                TenantContext.setTenantId(x.tenant());
+                authenticate(x.verifier());
+                try {
+                    start.await();
+                    laboratory.verify(x.facility(),caseId);
+                    return true;
+                } catch(IllegalStateException conflict) {
+                    return false;
+                } finally {
+                    TenantContext.clear();
+                    SecurityContextHolder.clearContext();
+                }
+            };
+            Future<Boolean> first=pool.submit(verify),second=pool.submit(verify);
+            start.countDown();
+            int successes=(first.get(15,TimeUnit.SECONDS)?1:0)+(second.get(15,TimeUnit.SECONDS)?1:0);
+            assertEquals(1,successes);
+            TenantContext.setTenantId(x.tenant());
+            assertEquals(Integer.valueOf(1),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+                "select count(*) from lab_results where tenant_id=? and facility_id=? and case_id=?",
+                Integer.class,x.tenant(),x.facility(),caseId)));
+            assertEquals("FINAL",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+                "select status from lab_cases where tenant_id=? and facility_id=? and id=?",
+                String.class,x.tenant(),x.facility(),caseId)));
+        } finally { pool.shutdownNow(); }
+    }
+
 }
