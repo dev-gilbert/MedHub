@@ -742,6 +742,21 @@ public class PharmacyService {
     }
 
     @Transactional
+    public void retireReturnPolicy(UUID f,UUID policyId) {
+        UUID t=scope(f,"pharmacy.return.policy.approve"),u=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status,approved_by,approved_at,approval_note from pharmacy_return_policies
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,policyId);
+        if(!"APPROVED".equals(row.get("status"))) throw new IllegalArgumentException("Only an approved return policy can be retired");
+        db.update("""
+            update pharmacy_return_policies set status='RETIRED',approved_by=?,approved_at=?,approval_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,row.get("approved_by"),row.get("approved_at"),row.get("approval_note"),t,f,policyId);
+        event(f,policyId,"return_policy.retired");
+    }
+
+    @Transactional
     public void approveReturnPolicy(UUID f,UUID policyId,String note) {
         UUID t=scope(f,"pharmacy.return.policy.approve"),u=actor(t);
         Map<String,Object> row=db.queryForMap("""
