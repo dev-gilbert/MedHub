@@ -265,10 +265,10 @@ public class LaboratoryService {
                 else coalesce(ri.reference_range_text,
                   concat(coalesce(ri.reference_low::text,''),' - ',coalesce(ri.reference_high::text,''),' ',ri.unit)) end
                 as reference_range_text,
-              coalesce(ri.reference_low,v.reference_low) as reference_low,
-              coalesce(ri.reference_high,v.reference_high) as reference_high,
-              coalesce(ri.critical_low,v.critical_low) as critical_low,
-              coalesce(ri.critical_high,v.critical_high) as critical_high,
+              case when ri.id is null then v.reference_low else ri.reference_low end as reference_low,
+              case when ri.id is null then v.reference_high else ri.reference_high end as reference_high,
+              case when ri.id is null then v.critical_low else ri.critical_low end as critical_low,
+              case when ri.id is null then v.critical_high else ri.critical_high end as critical_high,
               ri.id as reference_interval_id,v.version_number as catalogue_version
             from lab_cases c join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_records p on p.tenant_id=o.tenant_id and p.facility_id=o.facility_id and p.id=o.patient_id
