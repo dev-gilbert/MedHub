@@ -185,7 +185,7 @@ public class AuditedReportExportService {
         if("RESEARCH".equals(row.processingPurposeCode())) {
             try {
                 List<Map<String,Object>> subjects=jdbc.queryForList("""
-                    select patient_id,required_scope from report_export_consent_subjects
+                    select patient_id,required_scope,policy_version from report_export_consent_subjects
                     where tenant_id=? and facility_id=? and export_id=? order by patient_id
                     """,tenant,facilityId,exportId);
                 for(Map<String,Object> subject:subjects) {
@@ -200,7 +200,7 @@ public class AuditedReportExportService {
                     if(accessStillActive.isEmpty())
                         throw new AccessDeniedException("Patient facility access is no longer active for this export");
                     consent.requireProcessingConsent(facilityId,patientId,
-                        "DATA_PROCESSING","RESEARCH",row.policyVersion(),subject.get("required_scope").toString());
+                        "DATA_PROCESSING","RESEARCH",String.valueOf(subject.get("policy_version")),subject.get("required_scope").toString());
                 }
             } catch(AccessDeniedException denied) {
                 jdbc.update("update report_export_requests set status='REVOKED',failure_code='CONSENT_REVOKED',updated_at=now() where tenant_id=? and facility_id=? and id=?",
