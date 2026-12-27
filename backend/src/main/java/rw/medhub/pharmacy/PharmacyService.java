@@ -84,23 +84,90 @@ public class PharmacyService {
     public UUID prescribe(UUID f,UUID encounter,UUID patient,UUID medication,BigDecimal quantity,
                           String doseInstruction,String routeCode,String frequencyInstruction,
                           String durationInstruction,String instructions) {
+        return prescribe(f,encounter,patient,medication,quantity,doseInstruction,routeCode,
+            frequencyInstruction,durationInstruction,instructions,null,null,null,null);
+    }
+
+    @Transactional
+    public UUID prescribe(UUID f,UUID encounter,UUID patient,UUID medication,BigDecimal quantity,
+                          String doseInstruction,String routeCode,String frequencyInstruction,
+                          String durationInstruction,String instructions,BigDecimal doseAmount,
+                          String doseUnit,BigDecimal frequencyPerDay,Integer durationDays) {
         UUID t=scope(f,"pharmacy.prescribe"),u=actor(t);
         String dose=required(doseInstruction),route=required(routeCode).toUpperCase(Locale.ROOT),
             frequency=required(frequencyInstruction),duration=required(durationInstruction);
+        validatePrescriptionSafety(t,f,patient,medication,doseAmount,doseUnit,frequencyPerDay,durationDays);
         UUID id=db.queryForObject("""
             insert into pharmacy_prescriptions(tenant_id,facility_id,patient_id,encounter_id,medication_id,
               quantity,instructions,dose_instruction,route_code,frequency_instruction,duration_instruction,
-              prescribed_by,signed_by,signed_at)
-            select e.tenant_id,e.facility_id,e.patient_id,e.id,m.id,?,?,?,?,?,?,?, ?,now()
+              dose_amount,dose_unit,frequency_per_day,duration_days,prescribed_by,signed_by,signed_at)
+            select e.tenant_id,e.facility_id,e.patient_id,e.id,m.id,?,?,?,?,?,?,?,?,?,?,?, ?,now()
             from encounters e join pharmacy_medications m on m.tenant_id=e.tenant_id and m.facility_id=e.facility_id and m.id=? and m.active
             join patient_facility_access a on a.tenant_id=e.tenant_id and a.facility_id=e.facility_id and a.patient_id=e.patient_id and a.access_status='ACTIVE'
             join patient_records p on p.tenant_id=e.tenant_id and p.id=e.patient_id and p.record_status='ACTIVE'
             where e.tenant_id=? and e.facility_id=? and e.id=? and e.patient_id=? and e.status='IN_PROGRESS'
             returning id
-            """,UUID.class,positive(quantity),required(instructions),dose,route,frequency,duration,u,u,
-            medication,t,f,encounter,patient);
+            """,UUID.class,positive(quantity),required(instructions),dose,route,frequency,duration,
+            doseAmount,doseUnit,frequencyPerDay,durationDays,u,u,medication,t,f,encounter,patient);
         event(f,id,"prescribed"); return id;
     }
+
+    private void validatePrescriptionSafety(UUID tenant,UUID facility,UUID patient,UUID medication,
+        BigDecimal doseAmount,String doseUnit,BigDecimal frequencyPerDay,Integer durationDays) {
+        boolean anyStructured=doseAmount!=null || StringUtils.hasText(doseUnit)
+            || frequencyPerDay!=null || durationDays!=null;
+        boolean allStructured=doseAmount!=null && StringUtils.hasText(doseUnit)
+            && frequencyPerDay!=null && durationDays!=null;
+        if(anyStructured && !allStructured)
+            throw new IllegalArgumentException("Structured dose, unit, daily frequency and duration must be supplied together");
+        if(allStructured && (doseAmount.signum()<=0 || frequencyPerDay.signum()<=0 || durationDays<1))
+            throw new IllegalArgumentException("Structured dose, frequency and duration must be positive");
+
+        List<Map<String,Object>> formulary=db.queryForList("""
+            select decision from pharmacy_formulary_rules
+            where tenant_id=? and facility_id=? and medication_id=? and status='APPROVED'
+            """,tenant,facility,medication);
+        if(!formulary.isEmpty() && !"APPROVED".equals(formulary.get(0).get("decision")))
+            throw new IllegalArgumentException("Medication is restricted or excluded by the approved facility formulary");
+
+        Integer allergyCount=db.queryForObject("""
+            select count(*) from patient_medication_allergies
+            where tenant_id=? and facility_id=? and patient_id=? and medication_id=? and status='ACTIVE'
+            """,Integer.class,tenant,facility,patient,medication);
+        if(allergyCount!=null && allergyCount>0)
+            throw new IllegalArgumentException("Prescription blocked by an active recorded medication allergy");
+
+        Integer interactionCount=db.queryForObject("""
+            select count(*) from pharmacy_interaction_rules rule
+            join pharmacy_prescriptions existing on existing.tenant_id=rule.tenant_id
+              and existing.facility_id=rule.facility_id and existing.patient_id=?
+              and existing.medication_id=case when rule.medication_a_id=? then rule.medication_b_id else rule.medication_a_id end
+              and existing.status in ('PENDING','APPROVED','PARTIALLY_DISPENSED')
+            where rule.tenant_id=? and rule.facility_id=? and rule.status='APPROVED'
+              and rule.action in ('BLOCK','REQUIRE_REVIEW')
+              and ((rule.medication_a_id=? and rule.medication_b_id=?)
+                or (rule.medication_a_id=? and rule.medication_b_id=?))
+            """,patient,medication,tenant,facility,medication,medication,medication,medication);
+        if(interactionCount!=null && interactionCount>0)
+            throw new IllegalArgumentException("Prescription blocked by an approved medication interaction rule");
+
+        List<Map<String,Object>> limits=db.queryForList("""
+            select dose_unit,max_single_dose,max_daily_dose from pharmacy_dose_limits
+            where tenant_id=? and facility_id=? and medication_id=? and status='APPROVED'
+            """,tenant,facility,medication);
+        if(!limits.isEmpty()) {
+            if(!allStructured)
+                throw new IllegalArgumentException("This medication requires structured dose, unit, frequency and duration");
+            Map<String,Object> limit=limits.get(0);
+            if(!Objects.equals(limit.get("dose_unit"),doseUnit))
+                throw new IllegalArgumentException("Structured dose unit must match the approved dose-limit unit");
+            BigDecimal maxSingle=(BigDecimal)limit.get("max_single_dose");
+            BigDecimal maxDaily=(BigDecimal)limit.get("max_daily_dose");
+            if(doseAmount.compareTo(maxSingle)>0 || doseAmount.multiply(frequencyPerDay).compareTo(maxDaily)>0)
+                throw new IllegalArgumentException("Prescription exceeds the approved single-dose or daily-dose limit");
+        }
+    }
+
     private Map<String,Object> lockPrescription(UUID t,UUID f,UUID id) {
         return db.queryForMap("""
             select r.* from pharmacy_prescriptions r
