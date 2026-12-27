@@ -16,7 +16,7 @@ CREATE TABLE public.pharmacy_formulary_rules (
   medication_id uuid NOT NULL,
   decision text NOT NULL CHECK(decision IN ('APPROVED','RESTRICTED','EXCLUDED')),
   clinical_note text NOT NULL CHECK(length(trim(clinical_note))>0),
-  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED')),
+  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED','RETIRED')),
   created_by uuid NOT NULL REFERENCES public.app_users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   approved_by uuid REFERENCES public.app_users(id),
@@ -26,7 +26,7 @@ CREATE TABLE public.pharmacy_formulary_rules (
   FOREIGN KEY(tenant_id,facility_id,medication_id)
     REFERENCES public.pharmacy_medications(tenant_id,facility_id,id),
   CHECK((status='DRAFT' AND approved_by IS NULL AND approved_at IS NULL AND approval_note IS NULL)
-     OR (status='APPROVED' AND approved_by IS NOT NULL AND approved_at IS NOT NULL
+     OR (status IN ('APPROVED','RETIRED') AND approved_by IS NOT NULL AND approved_at IS NOT NULL
          AND approval_note IS NOT NULL AND length(trim(approval_note))>0))
 );
 CREATE UNIQUE INDEX pharmacy_one_approved_formulary_rule
@@ -70,7 +70,7 @@ CREATE TABLE public.pharmacy_interaction_rules (
   severity text NOT NULL CHECK(severity IN ('MODERATE','MAJOR','CONTRAINDICATED')),
   action text NOT NULL CHECK(action IN ('BLOCK','REQUIRE_REVIEW')),
   clinical_note text NOT NULL CHECK(length(trim(clinical_note))>0),
-  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED')),
+  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED','RETIRED')),
   created_by uuid NOT NULL REFERENCES public.app_users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   approved_by uuid REFERENCES public.app_users(id),
@@ -83,7 +83,7 @@ CREATE TABLE public.pharmacy_interaction_rules (
     REFERENCES public.pharmacy_medications(tenant_id,facility_id,id),
   CHECK(medication_a_id<medication_b_id),
   CHECK((status='DRAFT' AND approved_by IS NULL AND approved_at IS NULL AND approval_note IS NULL)
-     OR (status='APPROVED' AND approved_by IS NOT NULL AND approved_at IS NOT NULL
+     OR (status IN ('APPROVED','RETIRED') AND approved_by IS NOT NULL AND approved_at IS NOT NULL
          AND approval_note IS NOT NULL AND length(trim(approval_note))>0))
 );
 CREATE UNIQUE INDEX pharmacy_one_approved_interaction_rule
@@ -98,7 +98,7 @@ CREATE TABLE public.pharmacy_dose_limits (
   max_single_dose numeric(12,4) NOT NULL CHECK(max_single_dose>0),
   max_daily_dose numeric(12,4) NOT NULL CHECK(max_daily_dose>0),
   clinical_note text NOT NULL CHECK(length(trim(clinical_note))>0),
-  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED')),
+  status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','APPROVED','RETIRED')),
   created_by uuid NOT NULL REFERENCES public.app_users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   approved_by uuid REFERENCES public.app_users(id),
@@ -109,7 +109,7 @@ CREATE TABLE public.pharmacy_dose_limits (
     REFERENCES public.pharmacy_medications(tenant_id,facility_id,id),
   CHECK(max_daily_dose>=max_single_dose),
   CHECK((status='DRAFT' AND approved_by IS NULL AND approved_at IS NULL AND approval_note IS NULL)
-     OR (status='APPROVED' AND approved_by IS NOT NULL AND approved_at IS NOT NULL
+     OR (status IN ('APPROVED','RETIRED') AND approved_by IS NOT NULL AND approved_at IS NOT NULL
          AND approval_note IS NOT NULL AND length(trim(approval_note))>0))
 );
 CREATE UNIQUE INDEX pharmacy_one_approved_dose_limit
@@ -143,6 +143,9 @@ BEGIN
   IF OLD.status='DRAFT' AND NEW.status='APPROVED' AND NEW.approved_by IS NOT NULL
      AND NEW.approved_by<>OLD.created_by AND NEW.approved_at IS NOT NULL
      AND NEW.approval_note IS NOT NULL AND length(trim(NEW.approval_note))>0 THEN RETURN NEW; END IF;
+  IF OLD.status='APPROVED' AND NEW.status='RETIRED'
+     AND NEW.approved_by=OLD.approved_by AND NEW.approved_at=OLD.approved_at
+     AND NEW.approval_note=OLD.approval_note THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'Invalid pharmacy clinical rule transition' USING ERRCODE='23514';
 END $$;
 CREATE TRIGGER pharmacy_formulary_rule_guard BEFORE INSERT OR UPDATE OR DELETE ON public.pharmacy_formulary_rules
