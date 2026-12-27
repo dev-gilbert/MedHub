@@ -186,26 +186,28 @@ public class AuditedReportExportService {
             return new DownloadDecision(null,"EXPORT_EXPIRED");
         }
         if("RESEARCH".equals(row.processingPurposeCode())) {
-            try {
-                List<Map<String,Object>> subjects=jdbc.queryForList("""
-                    select patient_id,required_scope,policy_version from report_export_consent_subjects
-                    where tenant_id=? and facility_id=? and export_id=? order by patient_id
-                    """,tenant,facilityId,exportId);
-                for(Map<String,Object> subject:subjects) {
-                    UUID patientId=(UUID)subject.get("patient_id");
-                    List<UUID> accessStillActive=jdbc.queryForList("""
-                        select a.patient_id from patient_facility_access a
-                        join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
-                        where a.tenant_id=? and a.facility_id=? and a.patient_id=?
-                          and a.access_status='ACTIVE' and p.record_status<>'MERGED'
-                        for share of a,p
-                        """,UUID.class,tenant,facilityId,patientId);
-                    if(accessStillActive.isEmpty())
-                        throw new AccessDeniedException("Patient facility access is no longer active for this export");
-                    consent.requireProcessingConsent(facilityId,patientId,
-                        "DATA_PROCESSING","RESEARCH",String.valueOf(subject.get("policy_version")),subject.get("required_scope").toString());
+            List<Map<String,Object>> subjects=jdbc.queryForList("""
+                select patient_id,required_scope,policy_version from report_export_consent_subjects
+                where tenant_id=? and facility_id=? and export_id=? order by patient_id
+                """,tenant,facilityId,exportId);
+            boolean consentStillValid=true;
+            for(Map<String,Object> subject:subjects) {
+                UUID patientId=(UUID)subject.get("patient_id");
+                List<UUID> accessStillActive=jdbc.queryForList("""
+                    select a.patient_id from patient_facility_access a
+                    join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+                    where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+                      and a.access_status='ACTIVE' and p.record_status<>'MERGED'
+                    for share of a,p
+                    """,UUID.class,tenant,facilityId,patientId);
+                if(accessStillActive.isEmpty() || !consent.hasProcessingConsent(facilityId,patientId,
+                    "DATA_PROCESSING","RESEARCH",String.valueOf(subject.get("policy_version")),
+                    subject.get("required_scope").toString())) {
+                    consentStillValid=false;
+                    break;
                 }
-            } catch(AccessDeniedException denied) {
+            }
+            if(!consentStillValid) {
                 jdbc.update("update report_export_requests set status='REVOKED',failure_code='CONSENT_REVOKED',updated_at=now() where tenant_id=? and facility_id=? and id=?",
                     tenant,facilityId,exportId);
                 deletePrivateObjectAfterCommit(row.objectKey());
