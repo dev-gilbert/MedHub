@@ -382,10 +382,24 @@ public class LaboratoryService {
             }
             if(numericValue==null) throw new IllegalArgumentException("A numeric result is required for this test");
             String expectedUnit=(String)catalog.get("unit");
-            unit=required(suppliedUnit);
-            if(!expectedUnit.equals(unit)) throw new IllegalArgumentException("Result unit must match the approved test catalogue unit");
-            numeric=numericValue;
-            text=numericValue.stripTrailingZeros().toPlainString();
+            String supplied=required(suppliedUnit);
+            if(expectedUnit.equals(supplied)) {
+                numeric=numericValue;
+            } else {
+                List<Map<String,Object>> conversions=db.queryForList("""
+                    select multiplier,offset_value from lab_unit_conversions
+                    where tenant_id=? and facility_id=? and catalog_version_id=?
+                      and from_unit=? and to_unit=? and status='APPROVED'
+                    """,tenant,facility,catalog.get("catalog_version_id"),supplied,expectedUnit);
+                if(conversions.size()!=1)
+                    throw new IllegalArgumentException("No independently approved unit conversion exists for this test and supplied unit");
+                Map<String,Object> conversion=conversions.get(0);
+                BigDecimal multiplier=(BigDecimal)conversion.get("multiplier");
+                BigDecimal offset=(BigDecimal)conversion.get("offset_value");
+                numeric=numericValue.multiply(multiplier).add(offset).setScale(4,java.math.RoundingMode.HALF_UP);
+            }
+            unit=expectedUnit;
+            text=numeric.stripTrailingZeros().toPlainString();
             if(criticalLow!=null && numeric.compareTo(criticalLow)<0) {
                 flag="CRITICAL_LOW";autoCritical=true;
                 autoReason="Result "+text+" "+unit+" is below approved critical lower limit "+criticalLow;
@@ -538,6 +552,89 @@ public class LaboratoryService {
         event(f,id,Boolean.TRUE.equals(d.get("critical_flag"))?"amendment.verified.critical":"amendment.verified"); return result;
     }
 
+    @Transactional
+    public UUID createUnitConversion(UUID f,UUID catalogVersionId,UnitConversionInput input) {
+        UUID t=scope(f,"lab.catalog.manage"),user=actor(t);
+        return db.queryForObject("""
+            insert into lab_unit_conversions(tenant_id,facility_id,catalog_version_id,from_unit,to_unit,
+              multiplier,offset_value,created_by)
+            values(?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,catalogVersionId,required(input.fromUnit()),required(input.toUnit()),
+            input.multiplier(),input.offsetValue()==null?BigDecimal.ZERO:input.offsetValue(),user);
+    }
+
+    @Transactional
+    public void approveUnitConversion(UUID f,UUID id,String note) {
+        UUID t=scope(f,"lab.catalog.approve"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status,created_by from lab_unit_conversions
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,id);
+        if(!"DRAFT".equals(row.get("status"))) throw new IllegalArgumentException("Only a draft unit conversion can be approved");
+        if(user.equals(row.get("created_by"))) throw new AccessDeniedException("Independent unit conversion approval required");
+        db.update("""
+            update lab_unit_conversions set status='APPROVED',approved_by=?,approved_at=now(),approval_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,user,required(note),t,f,id);
+        event(f,id,"catalog.unit_conversion.approved");
+    }
+
+    @Transactional
+    public UUID createPanel(UUID f,String panelCode,String displayName) {
+        UUID t=scope(f,"lab.catalog.manage"),user=actor(t);
+        Integer version=db.queryForObject("""
+            select coalesce(max(version_number),0)+1 from lab_test_panels
+            where tenant_id=? and facility_id=? and panel_code=?
+            """,Integer.class,t,f,required(panelCode).toUpperCase(Locale.ROOT));
+        return db.queryForObject("""
+            insert into lab_test_panels(tenant_id,facility_id,panel_code,version_number,display_name,created_by)
+            values(?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,panelCode.trim().toUpperCase(Locale.ROOT),version,required(displayName),user);
+    }
+
+    @Transactional
+    public UUID addPanelItem(UUID f,UUID panelId,UUID catalogVersionId,int displayOrder,boolean required) {
+        UUID t=scope(f,"lab.catalog.manage");
+        if(displayOrder<1) throw new IllegalArgumentException("Panel item order must be positive");
+        return db.queryForObject("""
+            insert into lab_test_panel_items(tenant_id,facility_id,panel_id,catalog_version_id,display_order,required)
+            values(?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,panelId,catalogVersionId,displayOrder,required);
+    }
+
+    @Transactional
+    public void approvePanel(UUID f,UUID panelId,String note) {
+        UUID t=scope(f,"lab.catalog.approve"),user=actor(t);
+        Map<String,Object> row=db.queryForMap("""
+            select status,created_by from lab_test_panels
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,panelId);
+        if(!"DRAFT".equals(row.get("status"))) throw new IllegalArgumentException("Only a draft panel can be approved");
+        if(user.equals(row.get("created_by"))) throw new AccessDeniedException("Independent panel approval required");
+        Integer count=db.queryForObject("""
+            select count(*) from lab_test_panel_items where tenant_id=? and facility_id=? and panel_id=?
+            """,Integer.class,t,f,panelId);
+        if(count==null || count<1) throw new IllegalArgumentException("A laboratory panel must contain at least one approved test");
+        db.update("""
+            update lab_test_panels set status='APPROVED',approved_by=?,approved_at=now(),approval_note=?
+            where tenant_id=? and facility_id=? and id=?
+            """,user,required(note),t,f,panelId);
+        event(f,panelId,"panel.approved");
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> panels(UUID f) {
+        UUID t=scope(f,"lab.read");
+        return db.queryForList("""
+            select p.id,p.panel_code,p.version_number,p.display_name,p.status,p.approved_by,p.approved_at,
+              count(i.id) as test_count
+            from lab_test_panels p left join lab_test_panel_items i
+              on i.tenant_id=p.tenant_id and i.facility_id=p.facility_id and i.panel_id=p.id
+            where p.tenant_id=? and p.facility_id=?
+            group by p.id order by p.panel_code,p.version_number desc
+            """,t,f);
+    }
+
     private void createCriticalNotification(UUID tenant,UUID facility,UUID caseId,UUID resultId) {
         UUID recipient=db.queryForObject("""
             select o.ordered_by from lab_cases c
@@ -601,6 +698,8 @@ public class LaboratoryService {
     public record ReferenceIntervalInput(String sexCode,Integer ageMinDays,Integer ageMaxDays,String unit,
         String referenceRangeText,BigDecimal referenceLow,BigDecimal referenceHigh,
         BigDecimal criticalLow,BigDecimal criticalHigh) {}
+
+    public record UnitConversionInput(String fromUnit,String toUnit,BigDecimal multiplier,BigDecimal offsetValue) {}
 
     private record ResultData(String text,BigDecimal numeric,String unit,String referenceRange,String flag,
         UUID referenceIntervalId,BigDecimal referenceLow,BigDecimal referenceHigh,
