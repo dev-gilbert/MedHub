@@ -260,10 +260,34 @@ public class LaboratoryService {
         return db.queryForList("""
             select c.id,c.order_id,c.status,c.catalog_version_id,c.specimen_reference,c.collected_at,c.received_at,
               c.rejection_reason,c.collected_by,c.received_by,c.rejected_by,c.rejected_at,o.patient_id,o.order_number,o.priority_code,
-              v.test_code,v.display_name as test_name,v.specimen_type,v.result_type,v.unit,v.reference_range_text,
-              v.reference_low,v.reference_high,v.critical_low,v.critical_high,v.version_number as catalogue_version
+              v.test_code,v.display_name as test_name,v.specimen_type,v.result_type,v.unit,
+              case when ri.id is null then v.reference_range_text
+                else coalesce(ri.reference_range_text,
+                  concat(coalesce(ri.reference_low::text,''),' - ',coalesce(ri.reference_high::text,''),' ',ri.unit)) end
+                as reference_range_text,
+              coalesce(ri.reference_low,v.reference_low) as reference_low,
+              coalesce(ri.reference_high,v.reference_high) as reference_high,
+              coalesce(ri.critical_low,v.critical_low) as critical_low,
+              coalesce(ri.critical_high,v.critical_high) as critical_high,
+              ri.id as reference_interval_id,v.version_number as catalogue_version
             from lab_cases c join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
+            join patient_records p on p.tenant_id=o.tenant_id and p.facility_id=o.facility_id and p.id=o.patient_id
             left join lab_test_catalog_versions v on v.tenant_id=c.tenant_id and v.facility_id=c.facility_id and v.id=c.catalog_version_id
+            left join lateral (
+              select i.* from lab_test_reference_intervals i
+              where i.tenant_id=c.tenant_id and i.facility_id=c.facility_id and i.catalog_version_id=c.catalog_version_id
+                and (
+                  (p.date_of_birth is not null
+                    and (i.sex_code=case when p.administrative_sex in ('MALE','FEMALE') then p.administrative_sex else 'UNKNOWN' end
+                         or i.sex_code='ANY')
+                    and i.age_min_days<=current_date-p.date_of_birth
+                    and (i.age_max_days is null or i.age_max_days>current_date-p.date_of_birth))
+                  or (p.date_of_birth is null and i.sex_code='ANY' and i.age_min_days=0 and i.age_max_days is null)
+                )
+              order by case when i.sex_code=case when p.administrative_sex in ('MALE','FEMALE') then p.administrative_sex else 'UNKNOWN' end
+                then 0 else 1 end,i.age_min_days desc
+              limit 1
+            ) ri on true
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
               and a.patient_id=o.patient_id and a.access_status='ACTIVE'
             where c.tenant_id=? and c.facility_id=? order by c.created_at,c.id
