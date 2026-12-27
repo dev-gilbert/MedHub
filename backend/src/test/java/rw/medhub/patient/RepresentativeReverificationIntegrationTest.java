@@ -157,7 +157,7 @@ class RepresentativeReverificationIntegrationTest {
             db.update("""
                 insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,
                     status,policy_version,captured_by,capture_method,representative_authority_id,scope,effective_at)
-                values(?,?,?,'DATA_PROCESSING','RESEARCH','GRANTED','research-export-v1',?,
+                values(?,?,?,'RESEARCH','OPTIONAL_CONTACT','GRANTED','v1',?,
                     'AUTHORIZED_PROXY',?,'{"dataset":"PATIENT_DIRECTORY","columns":["MRN"]}'::jsonb,
                     now()-interval '2 days')
                 """,f.tenant(),f.facility(),f.patient(),f.firstVerifier(),expiredAuthority);
@@ -165,10 +165,10 @@ class RepresentativeReverificationIntegrationTest {
         TenantContext.setTenantId(f.tenant());
         authenticate(f.captureActor());
         assertEquals("AUTHORITY_INVALID",governance.effectiveConsent(
-            f.facility(),f.patient(),"DATA_PROCESSING","RESEARCH").get("state"));
+            f.facility(),f.patient(),"RESEARCH","OPTIONAL_CONTACT").get("state"));
         assertThrows(AccessDeniedException.class,()->new TransactionTemplate(transactions).executeWithoutResult(tx->
-            governance.requireProcessingConsent(f.facility(),f.patient(),"DATA_PROCESSING","RESEARCH",
-                "research-export-v1","{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\"]}")));
+            governance.requireProcessingConsent(f.facility(),f.patient(),"RESEARCH","OPTIONAL_CONTACT",
+                "v1","{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\"]}")));
     }
 
 }
