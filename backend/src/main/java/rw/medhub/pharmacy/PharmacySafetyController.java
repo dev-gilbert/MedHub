@@ -31,6 +31,17 @@ public class PharmacySafetyController {
         return service.doseLimits(facilityId);
     }
 
+    @PostMapping("/return-policies") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> returnPolicy(@PathVariable UUID facilityId,@Valid @RequestBody ReturnPolicyRequest request) {
+        return Map.of("id",service.createReturnPolicy(facilityId,request.allowRestockSealedUnopened(),
+            request.requireStorageIntegrity()));
+    }
+    @PostMapping("/return-policies/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void approveReturnPolicy(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody NoteRequest request) {
+        service.approveReturnPolicy(facilityId,id,request.note());
+    }
+
     @PostMapping("/patients/{patientId}/allergies") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> recordAllergy(@PathVariable UUID facilityId,@PathVariable UUID patientId,
         @Valid @RequestBody AllergyRequest request) {
@@ -75,6 +86,7 @@ public class PharmacySafetyController {
         service.approveDoseLimit(facilityId,id,request.note());
     }
 
+    public record ReturnPolicyRequest(boolean allowRestockSealedUnopened,boolean requireStorageIntegrity) {}
     public record AllergyRequest(@NotNull UUID medicationId,@NotBlank @Size(max=100) String allergenCode,
         @NotBlank @Size(max=180) String allergenLabel,@NotBlank @Size(max=4000) String reaction,
         @NotBlank @Size(max=30) String severity) {}
