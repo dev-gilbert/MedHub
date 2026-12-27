@@ -380,9 +380,9 @@ class LaboratoryWorkflowIntegrationTest {
     @Test void criticalResultEscalatesToAuthorizedBackupAndBackupAcknowledgementStopsFurtherEscalation() {
         Fixture f=fixture("NUMERIC");
         TenantContext.setTenantId(f.tenant());
-        UUID verifierMembership=db.queryForObject("""
+        UUID verifierMembership=new TransactionTemplate(manager).execute(status->db.queryForObject("""
             select id from tenant_memberships where tenant_id=? and user_id=?
-            """,UUID.class,f.tenant(),f.verifier());
+            """,UUID.class,f.tenant(),f.verifier()));
         new TransactionTemplate(manager).executeWithoutResult(status->{
             db.update("insert into facility_memberships(tenant_id,facility_id,membership_id) values(?,?,?)",
                 f.tenant(),f.facility(),verifierMembership);
