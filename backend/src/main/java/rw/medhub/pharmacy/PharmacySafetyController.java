@@ -40,6 +40,10 @@ public class PharmacySafetyController {
         return Map.of("id",service.createReturnPolicy(facilityId,request.allowRestockSealedUnopened(),
             request.requireStorageIntegrity()));
     }
+    @PostMapping("/return-policies/{id}/retire") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void retireReturnPolicy(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        service.retireReturnPolicy(facilityId,id);
+    }
     @PostMapping("/return-policies/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void approveReturnPolicy(@PathVariable UUID facilityId,@PathVariable UUID id,
         @Valid @RequestBody NoteRequest request) {
