@@ -31,6 +31,10 @@ public class PharmacySafetyController {
         return service.doseLimits(facilityId);
     }
 
+    @GetMapping("/return-policies")
+    public java.util.List<Map<String,Object>> returnPolicies(@PathVariable UUID facilityId) {
+        return service.returnPolicies(facilityId);
+    }
     @PostMapping("/return-policies") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> returnPolicy(@PathVariable UUID facilityId,@Valid @RequestBody ReturnPolicyRequest request) {
         return Map.of("id",service.createReturnPolicy(facilityId,request.allowRestockSealedUnopened(),
