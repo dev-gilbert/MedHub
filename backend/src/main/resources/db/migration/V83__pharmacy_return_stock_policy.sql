@@ -145,8 +145,26 @@ BEGIN
   RETURN NEW;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.medhub_require_quarantine_return_record()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.pharmacy_dispense_returns r
+    WHERE r.tenant_id=NEW.tenant_id AND r.facility_id=NEW.facility_id
+      AND r.return_movement_id=NEW.id AND r.disposition='QUARANTINED'
+  ) THEN
+    RAISE EXCEPTION 'Quarantine stock movements must be linked to an immutable dispense return record' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $;
+CREATE CONSTRAINT TRIGGER trg_pharmacy_quarantine_return_record
+  AFTER INSERT ON public.pharmacy_movements
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.kind='QUARANTINE_IN')
+  EXECUTE FUNCTION public.medhub_require_quarantine_return_record();
+
 CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_dispense_return()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql AS $
 DECLARE
   original_kind text;
   original_lot uuid;
