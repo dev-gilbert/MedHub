@@ -55,6 +55,69 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  <input name="reaction" placeholder="Observed reaction" required/>
  <select name="severity"><option>UNKNOWN</option><option>MILD</option><option>MODERATE</option><option>SEVERE</option><option>LIFE_THREATENING</option></select>
  <button disabled={busy}>Record allergy</button></form>
+ {allergies.length>0&&<section className="panel" aria-label="Patient medication allergies">
+  <h3>Patient allergy history</h3>
+  {allergies.map(a=><article className="list-row" key={String(a.id)}>
+   <strong>{String(a.allergen_label)} · {String(a.severity)} · {String(a.status)}</strong>
+   <small>{String(a.name)} {String(a.strength)} · {String(a.reaction)} · recorded {String(a.recorded_at)}</small>
+   {a.status==='ACTIVE'&&<form className="inline-form" onSubmit={e=>submit(e,'/safety/allergies/'+String(a.id)+'/resolve',d=>({note:val(d,'resolutionNote')}))}>
+    <input name="resolutionNote" placeholder="Clinical resolution note" required/>
+    <button disabled={busy}>Resolve allergy record</button>
+   </form>}
+  </article>)}
+ </section>}
+ <section className="panel" aria-label="Facility pharmacy formulary governance">
+  <h3>Facility formulary rules</h3>
+  <form className="inline-form" onSubmit={e=>submit(e,'/safety/formulary-rules',d=>({medicationId:val(d,'medicationId'),decision:val(d,'decision'),clinicalNote:val(d,'clinicalNote')}))}>
+   {medSelect}<select name="decision"><option>APPROVED</option><option>RESTRICTED</option><option>EXCLUDED</option></select>
+   <input name="clinicalNote" placeholder="Facility clinical formulary rationale" required/>
+   <button disabled={busy}>Create formulary draft</button>
+  </form>
+  {formularyRules.map(r=><article className="list-row" key={String(r.id)}>
+   <strong>{String(r.name)} {String(r.strength)} · {String(r.decision)} · {String(r.status)}</strong>
+   <small>{String(r.clinical_note)}</small>
+   {r.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>submit(e,'/safety/formulary-rules/'+String(r.id)+'/approve',d=>({note:val(d,'approvalNote')}))}>
+    <input name="approvalNote" placeholder="Independent pharmacist approval" required/>
+    <button disabled={busy}>Approve formulary rule</button>
+   </form>}
+  </article>)}
+ </section>
+ <section className="panel" aria-label="Medication interaction governance">
+  <h3>Medication interaction rules</h3>
+  <form className="inline-form" onSubmit={e=>submit(e,'/safety/interaction-rules',d=>({medicationAId:val(d,'medicationAId'),medicationBId:val(d,'medicationBId'),severity:val(d,'severity'),action:val(d,'action'),clinicalNote:val(d,'clinicalNote')}))}>
+   <select name="medicationAId" required><option value="">Medication A</option>{catalog.map(m=><option key={String(m.id)} value={String(m.id)}>{String(m.name)} {String(m.strength)}</option>)}</select>
+   <select name="medicationBId" required><option value="">Medication B</option>{catalog.map(m=><option key={String(m.id)} value={String(m.id)}>{String(m.name)} {String(m.strength)}</option>)}</select>
+   <select name="severity"><option>MODERATE</option><option>MAJOR</option><option>CONTRAINDICATED</option></select>
+   <select name="action"><option>BLOCK</option><option>REQUIRE_REVIEW</option></select>
+   <input name="clinicalNote" placeholder="Approved clinical interaction rationale" required/>
+   <button disabled={busy}>Create interaction draft</button>
+  </form>
+  {interactionRules.map(r=><article className="list-row" key={String(r.id)}>
+   <strong>{String(r.medication_a)} + {String(r.medication_b)} · {String(r.severity)} · {String(r.action)} · {String(r.status)}</strong>
+   {r.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>submit(e,'/safety/interaction-rules/'+String(r.id)+'/approve',d=>({note:val(d,'approvalNote')}))}>
+    <input name="approvalNote" placeholder="Independent pharmacist approval" required/>
+    <button disabled={busy}>Approve interaction rule</button>
+   </form>}
+  </article>)}
+ </section>
+ <section className="panel" aria-label="Medication dose limit governance">
+  <h3>Medication dose limits</h3>
+  <form className="inline-form" onSubmit={e=>submit(e,'/safety/dose-limits',d=>({medicationId:val(d,'medicationId'),doseUnit:val(d,'doseUnit'),maxSingleDose:val(d,'maxSingleDose'),maxDailyDose:val(d,'maxDailyDose'),clinicalNote:val(d,'clinicalNote')}))}>
+   {medSelect}<input name="doseUnit" placeholder="Dose unit" required/>
+   <input name="maxSingleDose" type="number" min="0.0001" step="0.0001" placeholder="Maximum single dose" required/>
+   <input name="maxDailyDose" type="number" min="0.0001" step="0.0001" placeholder="Maximum daily dose" required/>
+   <input name="clinicalNote" placeholder="Facility-approved dose rationale" required/>
+   <button disabled={busy}>Create dose limit draft</button>
+  </form>
+  {doseLimits.map(r=><article className="list-row" key={String(r.id)}>
+   <strong>{String(r.name)} · max single {String(r.max_single_dose)} {String(r.dose_unit)} · max daily {String(r.max_daily_dose)} · {String(r.status)}</strong>
+   <small>{String(r.clinical_note)}</small>
+   {r.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>submit(e,'/safety/dose-limits/'+String(r.id)+'/approve',d=>({note:val(d,'approvalNote')}))}>
+    <input name="approvalNote" placeholder="Independent pharmacist approval" required/>
+    <button disabled={busy}>Approve dose limits</button>
+   </form>}
+  </article>)}
+ </section>
  <h3>Patient medication history</h3>
  <form className="inline-form" onSubmit={loadMedicationHistory}>
   <input name="historyPatientId" placeholder="Patient UUID" required/>
