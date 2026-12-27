@@ -162,6 +162,9 @@ class AuditedReportExportServiceIntegrationTest {
                 "PATIENT_DIRECTORY","Approved synthetic research dataset","CSV",List.of("MRN","GIVEN_NAME"),Map.of()));
             assertEquals("READY",receipt.status());
             assertEquals(1,receipt.rowCount());
+            assertEquals(Integer.valueOf(1),tx.execute(status->jdbc.queryForObject(
+                "select count(*) from report_export_consent_subjects where tenant_id=? and export_id=?",
+                Integer.class,tenant,receipt.id())));
             assertEquals("RESEARCH",tx.execute(status->jdbc.queryForObject(
                 "select processing_purpose_code from report_export_requests where tenant_id=? and id=?",
                 String.class,tenant,receipt.id())));
