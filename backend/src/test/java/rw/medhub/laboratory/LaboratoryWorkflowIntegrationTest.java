@@ -27,6 +27,7 @@ class LaboratoryWorkflowIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired PlatformTransactionManager manager;
     @Autowired LaboratoryService laboratory;
+    @Autowired LaboratoryIntegrationService integrations;
     @Autowired LaboratoryCriticalEscalationService criticalEscalation;
     @MockitoBean MedHubAuthorization authorization;
     @MockitoBean AuditEventService audit;
@@ -446,6 +447,68 @@ class LaboratoryWorkflowIntegrationTest {
         var notifications=laboratory.criticalNotifications(f.facility());
         assertEquals("ACKNOWLEDGED",notifications.getFirst().get("status"));
         assertEquals(f.verifier(),notifications.getFirst().get("acknowledged_by"));
+    }
+
+    @Test void approvedPanelAndUnitConversionAreVersionBoundAndAppliedBeforeThresholdEvaluation() {
+        Fixture f=fixture("NUMERIC");
+        UUID catalogVersion=new TransactionTemplate(manager).execute(status->db.queryForObject("""
+            select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=?
+            """,UUID.class,f.tenant(),f.facility(),f.service()));
+        authenticate(f.prescriber());
+        UUID panel=laboratory.createPanel(f.facility(),"SYN-PANEL","Synthetic panel");
+        laboratory.addPanelItem(f.facility(),panel,catalogVersion,1,true);
+        UUID conversion=laboratory.createUnitConversion(f.facility(),catalogVersion,
+            new LaboratoryService.UnitConversionInput("mg/dL","mmol/L",new BigDecimal("0.0555"),BigDecimal.ZERO));
+        authenticate(f.verifier());
+        laboratory.approvePanel(f.facility(),panel,"Synthetic panel clinical approval");
+        laboratory.approveUnitConversion(f.facility(),conversion,"Synthetic unit conversion clinical approval");
+
+        authenticate(f.prescriber());
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-CONVERSION-TUBE");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(f.facility(),caseId,"",new BigDecimal("90"),"mg/dL",false,null);
+
+        Map<String,Object> draft=new TransactionTemplate(manager).execute(status->db.queryForMap("""
+            select result_numeric,result_unit,result_flag from lab_drafts
+            where tenant_id=? and facility_id=? and case_id=?
+            """,f.tenant(),f.facility(),caseId));
+        assertEquals(0,new BigDecimal("4.9950").compareTo((BigDecimal)draft.get("result_numeric")));
+        assertEquals("mmol/L",draft.get("result_unit"));
+        assertEquals("NORMAL",draft.get("result_flag"));
+        assertEquals("APPROVED",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select status from lab_test_panels where tenant_id=? and id=?",String.class,f.tenant(),panel)));
+    }
+
+    @Test void analyzerMessagesAreIdempotentQuarantinedAndRequireIndependentReview() {
+        Fixture f=fixture("NUMERIC");
+        UUID catalogVersion=new TransactionTemplate(manager).execute(status->db.queryForObject("""
+            select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=?
+            """,UUID.class,f.tenant(),f.facility(),f.service()));
+        authenticate(f.prescriber());
+        UUID adapter=integrations.registerAdapter(f.facility(),"SYN-ANALYZER","Synthetic analyzer");
+        integrations.mapCode(f.facility(),adapter,"GLU",catalogVersion);
+        UUID caseId=laboratory.register(f.facility(),f.order());
+        laboratory.specimen(f.facility(),caseId,"COLLECT","SYNTHETIC-ANALYZER-TUBE");
+        laboratory.specimen(f.facility(),caseId,"RECEIVE",null);
+        var message=new LaboratoryIntegrationService.AnalyzerMessage(adapter,"SYN-MSG-001",
+            "SYNTHETIC-ANALYZER-TUBE","GLU","4.8","mmol/L",java.time.OffsetDateTime.now());
+        UUID first=integrations.ingest(f.facility(),message);
+        UUID duplicate=integrations.ingest(f.facility(),message);
+        assertEquals(first,duplicate);
+        assertEquals("READY_FOR_REVIEW",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select status from lab_analyzer_messages where tenant_id=? and id=?",String.class,f.tenant(),first)));
+        assertEquals(0,new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select count(*) from lab_drafts where tenant_id=? and facility_id=? and case_id=?",
+            Integer.class,f.tenant(),f.facility(),caseId)));
+
+        authenticate(f.verifier());
+        integrations.decide(f.facility(),first,true,"Synthetic analyzer result accepted for clinical review");
+        assertEquals("ACCEPTED",new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select status from lab_analyzer_messages where tenant_id=? and id=?",String.class,f.tenant(),first)));
+        assertEquals(0,new TransactionTemplate(manager).execute(status->db.queryForObject(
+            "select count(*) from lab_drafts where tenant_id=? and facility_id=? and case_id=?",
+            Integer.class,f.tenant(),f.facility(),caseId)));
     }
 
 }
