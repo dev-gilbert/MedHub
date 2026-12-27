@@ -181,6 +181,25 @@ class AuditedReportExportServiceIntegrationTest {
                 Integer.class,tenant));
             assertEquals(1,deniedRows,"A denied scope must not leave an export request or private file");
 
+            UUID patientWithoutConsent=UUID.randomUUID();
+            tx.executeWithoutResult(status->{
+                jdbc.update("""
+                  insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
+                    record_status,created_by,country_code,preferred_language)
+                  values(?,?,?,?,'Research','NoConsent','ACTIVE',?,'RW','en')
+                  """,patientWithoutConsent,tenant,facility,"MRN-"+patientWithoutConsent,actor);
+                jdbc.update("""
+                  insert into patient_facility_access(tenant_id,facility_id,patient_id,access_status,granted_by,grant_reason)
+                  values(?,?,?,'ACTIVE',?,'REGISTRATION')
+                  """,tenant,facility,patientWithoutConsent,actor);
+            });
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,()->exports.requestSecondaryUse(
+                facility,new AuditedReportExportService.ExportRequest("PATIENT_DIRECTORY",
+                    "Research export includes a patient without consent","CSV",List.of("MRN","GIVEN_NAME"),Map.of())));
+            assertEquals(Integer.valueOf(1),tx.execute(status->jdbc.queryForObject(
+                "select count(*) from report_export_requests where tenant_id=? and processing_purpose_code='RESEARCH'",
+                Integer.class,tenant)),"A partially consented dataset must not be exported");
+
             tx.executeWithoutResult(status->jdbc.update("""
               insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,
                 scope,policy_version,captured_by,capture_method,effective_at)
