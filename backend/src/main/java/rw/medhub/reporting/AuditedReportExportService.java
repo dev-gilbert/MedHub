@@ -10,6 +10,7 @@ import java.util.*;
 import rw.medhub.platform.audit.AuditEventService;
 import rw.medhub.platform.security.MedHubAuthorization;
 import rw.medhub.platform.tenant.TenantContext;
+import rw.medhub.patient.PatientGovernanceService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,18 +38,28 @@ public class AuditedReportExportService {
     private final MedHubAuthorization authorization;
     private final AuditEventService audit;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+    private final PatientGovernanceService consent;
     private final Path storageRoot;
 
     public AuditedReportExportService(JdbcTemplate jdbc,MedHubAuthorization authorization,AuditEventService audit,
-        com.fasterxml.jackson.databind.ObjectMapper mapper,
+        com.fasterxml.jackson.databind.ObjectMapper mapper,PatientGovernanceService consent,
         @Value("${medhub.exports.storage-directory:/var/lib/medhub/private-exports}") String storageDirectory){
-        this.jdbc=jdbc;this.authorization=authorization;this.audit=audit;this.mapper=mapper;
+        this.jdbc=jdbc;this.authorization=authorization;this.audit=audit;this.mapper=mapper;this.consent=consent;
         this.storageRoot=Path.of(storageDirectory).toAbsolutePath().normalize();
     }
 
     @Transactional
     public ExportReceipt request(UUID facilityId,ExportRequest input){
-        require(facilityId,"report.export.request");
+        return generate(facilityId,input,false);
+    }
+
+    @Transactional
+    public ExportReceipt requestSecondaryUse(UUID facilityId,ExportRequest input){
+        return generate(facilityId,input,true);
+    }
+
+    private ExportReceipt generate(UUID facilityId,ExportRequest input,boolean secondaryUse){
+        require(facilityId,secondaryUse?"report.export.secondary-use":"report.export.request");
         if(!"PATIENT_DIRECTORY".equals(input.reportType())) throw new IllegalArgumentException("Unsupported report type");
         if(!"CSV".equals(input.format())) throw new IllegalArgumentException("Only CSV exports are enabled in this release");
         if(!StringUtils.hasText(input.purpose()) || input.purpose().trim().length()<10)
@@ -66,30 +77,47 @@ public class AuditedReportExportService {
         cleanupExpiredExports(tenant,facilityId);
         String filtersJson;
         try{filtersJson=mapper.writeValueAsString(filters);}catch(Exception e){throw new IllegalArgumentException("Invalid export filters",e);}
+        String policyVersion=secondaryUse?"research-export-v1":"patient-directory-v1";
+        String processingPurpose=secondaryUse?"RESEARCH":"OPERATIONAL";
         jdbc.update("""
           insert into report_export_requests(
-            id,tenant_id,facility_id,requested_by,report_type,purpose,requested_format,filters,allowed_columns,policy_version
-          ) values(?,?,?,?,?,?, 'CSV',?::jsonb,?,'patient-directory-v1')
-          """,exportId,tenant,facilityId,actor,input.reportType(),input.purpose().trim(),filtersJson,input.columns().toArray(String[]::new));
+            id,tenant_id,facility_id,requested_by,report_type,purpose,requested_format,filters,allowed_columns,
+            policy_version,processing_purpose_code
+          ) values(?,?,?,?,?,?, 'CSV',?::jsonb,?,?,?)
+          """,exportId,tenant,facilityId,actor,input.reportType(),input.purpose().trim(),filtersJson,
+            input.columns().toArray(String[]::new),policyVersion,processingPurpose);
         Path written=null;
         try{
             List<String> selected=input.columns();
-            String projection=selected.stream().map(PATIENT_COLUMNS::get).collect(java.util.stream.Collectors.joining(","));
+            String projection=selected.stream().map(k->PATIENT_COLUMNS.get(k)+" as "+k).collect(java.util.stream.Collectors.joining(","));
             String recordStatus=status==null?"ACTIVE":status.toString();
-            String sql="select "+projection+" from patient_records p join patient_facility_access a "+
+            String lockClause=secondaryUse?" for share of p,a":"";
+            String sql="select p.id as patient_id,"+projection+" from patient_records p join patient_facility_access a "+
                 "on a.tenant_id=p.tenant_id and a.patient_id=p.id and a.facility_id=? and a.access_status='ACTIVE' "+
-                "where p.tenant_id=? and p.record_status=? order by p.family_name,p.given_name,p.id limit 50001";
+                "where p.tenant_id=? and p.record_status=? order by p.id limit 50001"+lockClause;
+            String requiredScope=mapper.writeValueAsString(Map.of("dataset","PATIENT_DIRECTORY","columns",selected));
             List<String> lines=new ArrayList<>();
             lines.add(selected.stream().map(AuditedReportExportService::csv).collect(java.util.stream.Collectors.joining(",")));
             Object[] args=new Object[]{facilityId,tenant,recordStatus};
-            jdbc.query(sql,rs->{while(rs.next()){
-                if(lines.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
+            List<Map<String,Object>> rows=jdbc.queryForList(sql,args);
+            if(rows.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
+            for(Map<String,Object> row:rows) {
+                UUID patientId=(UUID)row.get("patient_id");
+                if(secondaryUse) {
+                    consent.requireProcessingConsent(facilityId,patientId,"DATA_PROCESSING","RESEARCH",
+                        policyVersion,requiredScope);
+                    jdbc.update("""
+                        insert into report_export_consent_subjects(tenant_id,facility_id,export_id,patient_id,policy_version,required_scope)
+                        values(?,?,?,?,?,?::jsonb)
+                        """,tenant,facilityId,exportId,patientId,policyVersion,requiredScope);
+                }
                 List<String> cells=new ArrayList<>();
-                for(int i=1;i<=selected.size();i++) cells.add(csv(rs.getString(i)));
+                for(String column:selected) {
+                    Object value=row.get(column.toLowerCase(Locale.ROOT));
+                    cells.add(csv(value==null?null:value.toString()));
+                }
                 lines.add(String.join(",",cells));
             }
-            return null;
-            },args);
             byte[] bytes=(String.join("\r\n",lines)+"\r\n").getBytes(StandardCharsets.UTF_8);
             String checksum=sha256(bytes);
             Path directory=storageRoot.resolve(tenant.toString()).resolve(facilityId.toString()).normalize();
@@ -121,10 +149,12 @@ public class AuditedReportExportService {
                where tenant_id=? and facility_id=? and id=? and status='REQUESTED'
               """,lines.size()-1,objectKey,checksum,expires,tenant,facilityId,exportId);
             audit.record("report.export.generated","report_export",exportId.toString(),AuditEventService.Outcome.SUCCESS,
-                "MINIMUM_NECESSARY_CSV",null,facilityId,Map.of("row_count",lines.size()-1,"column_count",selected.size()));
+                "MINIMUM_NECESSARY_CSV",null,facilityId,Map.of("row_count",lines.size()-1,"column_count",selected.size(),
+                    "processing_purpose",processingPurpose));
             return new ExportReceipt(exportId,"READY",lines.size()-1,expires,selected);
         }catch(Exception e){
             if(written!=null) try{Files.deleteIfExists(written);}catch(IOException ignored){}
+            if(e instanceof AccessDeniedException denied) throw denied;
             if(e instanceof org.springframework.dao.DataAccessException dataAccess) throw dataAccess;
             jdbc.update("update report_export_requests set status='FAILED',failure_code='GENERATION_FAILED',updated_at=now() where tenant_id=? and id=?",
                 tenant,exportId);
@@ -139,10 +169,11 @@ public class AuditedReportExportService {
         require(facilityId,"report.export.download");
         UUID tenant=tenant(),actor=actor(tenant);
         var row=jdbc.query("""
-          select object_key,checksum_sha256,expires_at,status,requested_by
+          select object_key,checksum_sha256,expires_at,status,requested_by,processing_purpose_code,policy_version
             from report_export_requests where tenant_id=? and facility_id=? and id=? for update
           """,rs->rs.next()?new ExportRow(rs.getString("object_key"),rs.getString("checksum_sha256"),
-            rs.getObject("expires_at",OffsetDateTime.class),rs.getString("status"),rs.getObject("requested_by",UUID.class)):null,
+            rs.getObject("expires_at",OffsetDateTime.class),rs.getString("status"),rs.getObject("requested_by",UUID.class),
+            rs.getString("processing_purpose_code"),rs.getString("policy_version")):null,
           tenant,facilityId,exportId);
         if(row==null) throw new IllegalArgumentException("Export was not found");
         if(!"READY".equals(row.status())) throw new IllegalStateException("Export is not available for download");
@@ -153,6 +184,38 @@ public class AuditedReportExportService {
             audit.record("report.export.download.expired","report_export",exportId.toString(),AuditEventService.Outcome.DENIED,
                 "EXPORT_EXPIRED",null,facilityId,Map.of());
             return new DownloadDecision(null,"EXPORT_EXPIRED");
+        }
+        if("RESEARCH".equals(row.processingPurposeCode())) {
+            List<Map<String,Object>> subjects=jdbc.queryForList("""
+                select patient_id,required_scope,policy_version from report_export_consent_subjects
+                where tenant_id=? and facility_id=? and export_id=? order by patient_id
+                """,tenant,facilityId,exportId);
+            boolean consentStillValid=true;
+            for(Map<String,Object> subject:subjects) {
+                UUID patientId=(UUID)subject.get("patient_id");
+                List<UUID> accessStillActive=jdbc.queryForList("""
+                    select a.patient_id from patient_facility_access a
+                    join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+                    where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+                      and a.access_status='ACTIVE' and p.record_status<>'MERGED'
+                    for share of a,p
+                    """,UUID.class,tenant,facilityId,patientId);
+                if(accessStillActive.isEmpty() || !consent.hasProcessingConsent(facilityId,patientId,
+                    "DATA_PROCESSING","RESEARCH",String.valueOf(subject.get("policy_version")),
+                    subject.get("required_scope").toString())) {
+                    consentStillValid=false;
+                    break;
+                }
+            }
+            if(!consentStillValid) {
+                jdbc.update("update report_export_requests set status='REVOKED',failure_code='CONSENT_REVOKED',updated_at=now() where tenant_id=? and facility_id=? and id=?",
+                    tenant,facilityId,exportId);
+                deletePrivateObjectAfterCommit(row.objectKey());
+                downloadEvent(tenant,facilityId,exportId,actor,"REVOKED","CONSENT_REVOKED");
+                audit.record("report.export.download.revoked","report_export",exportId.toString(),
+                    AuditEventService.Outcome.DENIED,"CONSENT_REVOKED",null,facilityId,Map.of());
+                return new DownloadDecision(null,"CONSENT_REVOKED");
+            }
         }
         Path path=storageRoot.resolve(row.objectKey()).normalize();
         if(!path.startsWith(storageRoot) || !Files.isRegularFile(path)){
@@ -245,5 +308,5 @@ public class AuditedReportExportService {
     public record ExportReceipt(UUID id,String status,long rowCount,OffsetDateTime expiresAt,List<String> columns){}
     public record DownloadFile(byte[] bytes,String fileName){}
     public record DownloadDecision(DownloadFile file,String errorCode){}
-    private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy){}
+    private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy,String processingPurposeCode,String policyVersion){}
 }

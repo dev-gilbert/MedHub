@@ -11,16 +11,16 @@ export default function PharmacySupplyWorkspace({facilityId,call}:{facilityId:st
  const [orders,setOrders]=useState<Row[]>([]);
  const [catalog,setCatalog]=useState<Row[]>([]);
  const [lots,setLots]=useState<Row[]>([]);
- const [lines,setLines]=useState<Row[]>([]),[alerts,setAlerts]=useState<Row[]>([]);
+ const [lines,setLines]=useState<Row[]>([]),[alerts,setAlerts]=useState<Row[]>([]),[valuation,setValuation]=useState<Record<string,unknown>|null>(null);
  const [selectedOrder,setSelectedOrder]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const load=useCallback(async()=>{
   try {
-   const [s,o,c,l,a]=await Promise.all([
+   const [s,o,c,l,a,v]=await Promise.all([
     call<Row[]>(supply+'/suppliers'),call<Row[]>(supply+'/purchase-orders'),
-    call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(supply+'/alerts')
+    call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(supply+'/alerts'),call<Record<string,unknown>>(supply+'/valuation')
    ]);
-   setSuppliers(s);setOrders(o);setCatalog(c);setLots(l);setAlerts(a);
+   setSuppliers(s);setOrders(o);setCatalog(c);setLots(l);setAlerts(a);setValuation(v);
    setSelectedOrder(current=>current||o[0]?.id||'');
   } catch(e) {setError(String(e));}
  },[base,call,supply]);
@@ -45,6 +45,13 @@ export default function PharmacySupplyWorkspace({facilityId,call}:{facilityId:st
   <div className="split-heading"><h2>Pharmacy supply & stock control</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
   <p>Supplier receipts, inter-facility transfers, physical stocktakes and ledger reconciliation. All movements are traceable.</p>
   {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {valuation&&<section className="list-row" aria-label="Inventory valuation">
+   <h3>Inventory valuation · {String(valuation.currency??'RWF')}</h3>
+   <small>Total units {String((valuation.summary as Record<string,unknown>)?.total_units??0)} · valued units {String((valuation.summary as Record<string,unknown>)?.valued_units??0)} · unvalued units {String((valuation.summary as Record<string,unknown>)?.unvalued_units??0)}</small>
+   <strong>Valued inventory {String((valuation.summary as Record<string,unknown>)?.valued_inventory_value??0)} {String(valuation.currency??'RWF')}</strong>
+   <small>Valued lots {String((valuation.summary as Record<string,unknown>)?.valued_lots??0)} · unvalued lots {String((valuation.summary as Record<string,unknown>)?.unvalued_lots??0)}</small>
+   {((valuation.lots as Row[]|undefined)??[]).map(l=><small key={String(l.id)}>{String(l.name)} {String(l.strength)} · {String(l.lot_number)} · on hand {String(l.on_hand_quantity)} · {l.unit_cost===null?'Unvalued':String(l.unit_cost)+' / unit'} · value {String(l.estimated_value??'Not valued')}</small>)}
+  </section>}
   <h3>Stock alerts</h3>
   {alerts.length===0?<p>No current low-stock or expiry alerts.</p>:<div className="list">{alerts.map(a=><p className="list-row" key={String(a.alert_type)+String(a.reference_id)}><strong>{String(a.alert_type).replaceAll("_"," ")}</strong><small>{String(a.name)} · {a.lot_number?String(a.lot_number):"Medication total"} · current {String(a.current_quantity)} · threshold {String(a.threshold_quantity)} {a.expiry_date?("· expires "+String(a.expiry_date)):""}</small></p>)}</div>}
   <form className="inline-form" onSubmit={e=>submit(e,"/reorder-levels",d=>({medicationId:val(d,"medicationId"),minimumOnHandQuantity:val(d,"minimum"),nearExpiryDays:val(d,"nearExpiryDays")}))}>

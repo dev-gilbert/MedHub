@@ -16,6 +16,10 @@ public class PharmacySupplyController {
     private final PharmacySupplyService service;
     public PharmacySupplyController(PharmacySupplyService service) { this.service=service; }
 
+    @GetMapping("/valuation")
+    public Map<String,Object> valuation(@PathVariable UUID facilityId) {
+        return service.valuation(facilityId);
+    }
     @GetMapping("/alerts")
     public List<Map<String,Object>> alerts(@PathVariable UUID facilityId) {
         return service.alerts(facilityId);

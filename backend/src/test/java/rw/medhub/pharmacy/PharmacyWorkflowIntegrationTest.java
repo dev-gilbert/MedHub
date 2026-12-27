@@ -3,6 +3,7 @@ package rw.medhub.pharmacy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.Map;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,10 @@ class PharmacyWorkflowIntegrationTest {
    .issuer("https://medhub.test").subject(user.toString()).build();
   SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
  }
+ private UUID prescribe(Fixture x,UUID medication,BigDecimal quantity,String instructions){
+  return pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medication,quantity,
+   "1 tablet","ORAL","once daily","5 days",instructions);
+ }
  @Test void prescriptionCanBeReviewedAndDispensedExactlyOnce(){
   Fixture x=fixture(); authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-001","Synthetic medication","10 mg","tablet");
@@ -64,13 +69,36 @@ class PharmacyWorkflowIntegrationTest {
   UUID receipt=pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e");
   assertEquals(receipt,pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("5"),"Synthetic opening stock","receipt-e2e"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("6"),"Synthetic opening stock","receipt-e2e"));
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic test dose");
+  UUID rx=prescribe(x,med,new BigDecimal("4"),"Synthetic test dose");
+  Map<String,Object> signed=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+   "select dose_instruction,route_code,frequency_instruction,duration_instruction,signed_by,signed_at from pharmacy_prescriptions where tenant_id=? and id=?",
+   x.tenant(),rx));
+  assertEquals("1 tablet",signed.get("dose_instruction"));
+  assertEquals("ORAL",signed.get("route_code"));
+  assertEquals("once daily",signed.get("frequency_instruction"));
+  assertEquals("5 days",signed.get("duration_instruction"));
+  assertEquals(x.prescriber(),signed.get("signed_by"));
+  assertNotNull(signed.get("signed_at"));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set quantity=99 where tenant_id=? and id=?",x.tenant(),rx)));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set route_code='INTRAVENOUS' where tenant_id=? and id=?",x.tenant(),rx)));
   assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update("update pharmacy_prescriptions set status='DISPENSED' where tenant_id=? and id=?",x.tenant(),rx)));
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
   UUID firstMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1"));
   assertEquals(firstMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e",new BigDecimal("1")));
+  UUID held=pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("HELD",BigDecimal.ZERO,null,"Synthetic clinical hold","mar-held-1"));
+  assertNotNull(held);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"INTRAVENOUS","Wrong route","mar-wrong-route")));
+  UUID administered=pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1"));
+  assertEquals(administered,pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.5"),"ORAL","Synthetic administration","mar-admin-1")));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update(
+   "update pharmacy_administration_events set administered_quantity=1 where tenant_id=? and id=?",x.tenant(),administered)));
+  assertThrows(DataAccessException.class,()->new TransactionTemplate(manager).execute(tx->db.update(
+   "delete from pharmacy_administration_events where tenant_id=? and id=?",x.tenant(),administered)));
   assertEquals("PARTIALLY_DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
   assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select dispensed_quantity from pharmacy_prescriptions where tenant_id=? and id=?",BigDecimal.class,x.tenant(),rx)));
   UUID secondMovement=pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-2",new BigDecimal("2"));
@@ -79,17 +107,30 @@ class PharmacyWorkflowIntegrationTest {
   UUID returned=pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return",true,"return-e2e-1");
   assertEquals(returned,pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.5"),"Synthetic unused medication return",true,"return-e2e-1"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),firstMovement,new BigDecimal("0.6"),"Excess return",true,"return-e2e-2"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.recordAdministration(x.facility(),firstMovement,
+   new PharmacyService.AdministrationInput("ADMINISTERED",new BigDecimal("0.1"),"ORAL","Excess administration","mar-excess")));
+
   assertNotNull(secondMovement);assertNotNull(finalMovement);
   assertEquals(finalMovement,pharmacy.dispense(x.facility(),rx,lot,"dispense-e2e-3"));
   assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,lot,"different-idempotency-key"));
   assertEquals("DISPENSED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),rx)));
+  var history=pharmacy.medicationHistory(x.facility(),x.patient());
+  assertEquals(1,history.size());
+  assertEquals("ORAL",history.get(0).get("route_code"));
+  assertEquals(new BigDecimal("4.000"),history.get(0).get("ledger_dispensed_quantity"));
+  assertEquals(new BigDecimal("0.500"),history.get(0).get("returned_quantity"));
+  assertEquals(new BigDecimal("0.500"),history.get(0).get("administered_quantity"));
+  assertEquals(2,pharmacy.administrationHistory(x.facility(),x.patient()).size());
+  assertEquals(2,pharmacy.administrationWorklist(x.facility()).size());
   assertEquals(Integer.valueOf(3),new TransactionTemplate(manager).execute(tx->db.queryForObject("select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE'",Integer.class,x.tenant(),rx)));
-  assertEquals(new BigDecimal("1.500"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals(new BigDecimal("1.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject("select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+  assertEquals("QUARANTINED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+   "select disposition from pharmacy_dispense_returns where tenant_id=? and id=?",String.class,x.tenant(),returned)));
  }
  @Test void prescriberCannotReviewOwnPrescription(){
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-002","Synthetic medication","5 mg","tablet");
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  UUID rx=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
   assertThrows(org.springframework.security.access.AccessDeniedException.class,
    ()->pharmacy.review(x.facility(),rx,true,"Self review"));
  }
@@ -101,8 +142,8 @@ class PharmacyWorkflowIntegrationTest {
   UUID today=pharmacy.lot(x.facility(),med,"EXPIRES-TODAY",databaseToday);
   pharmacy.stock(x.facility(),expired,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","expired-receipt");
   pharmacy.stock(x.facility(),today,"RECEIPT",BigDecimal.ONE,"Synthetic receipt","today-receipt");
-  UUID rxExpired=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
-  UUID rxToday=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic test");
+  UUID rxExpired=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
+  UUID rxToday=prescribe(x,med,BigDecimal.ONE,"Synthetic test");
   authenticate(x.pharmacist());
   pharmacy.review(x.facility(),rxExpired,true,"Review");
   pharmacy.review(x.facility(),rxToday,true,"Review");
@@ -115,8 +156,8 @@ class PharmacyWorkflowIntegrationTest {
   LocalDate databaseToday=db.queryForObject("select current_date",LocalDate.class);
   UUID lot=pharmacy.lot(x.facility(),med,"RACE-LOT",databaseToday.plusDays(10));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("10"),"Synthetic opening stock","race-receipt");
-  UUID first=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order one");
-  UUID second=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("7"),"Synthetic order two");
+  UUID first=prescribe(x,med,new BigDecimal("7"),"Synthetic order one");
+  UUID second=prescribe(x,med,new BigDecimal("7"),"Synthetic order two");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),first,true,"Independent review one");
   pharmacy.review(x.facility(),second,true,"Independent review two");
   ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
@@ -137,7 +178,7 @@ class PharmacyWorkflowIntegrationTest {
   LocalDate databaseToday=new TransactionTemplate(manager).execute(tx->db.queryForObject("select current_date",LocalDate.class));
   UUID lot=pharmacy.lot(x.facility(),med,"PARTIAL-RACE-LOT",databaseToday.plusDays(12));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("4"),"Synthetic opening stock","partial-race-receipt");
-  UUID rx=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("4"),"Synthetic partial order");
+  UUID rx=prescribe(x,med,new BigDecimal("4"),"Synthetic partial order");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),rx,true,"Independent review");
   ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch start=new CountDownLatch(1);
   try {
@@ -153,14 +194,131 @@ class PharmacyWorkflowIntegrationTest {
  @Test void unfilledPrescriptionCanBeCancelledButPartiallyDispensedCannot() {
   Fixture x=fixture();authenticate(x.prescriber());
   UUID med=pharmacy.medication(x.facility(),"SYN-006","Synthetic medication","4 mg","tablet");
-  UUID pending=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,BigDecimal.ONE,"Synthetic cancellation test");
+  UUID pending=prescribe(x,med,BigDecimal.ONE,"Synthetic cancellation test");
   pharmacy.cancelPrescription(x.facility(),pending,"Synthetic duplicate order");
   assertEquals("CANCELLED",new TransactionTemplate(manager).execute(tx->db.queryForObject("select status from pharmacy_prescriptions where tenant_id=? and id=?",String.class,x.tenant(),pending)));
   UUID lot=pharmacy.lot(x.facility(),med,"CANCEL-PARTIAL-LOT",LocalDate.now().plusDays(30));
   pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("3"),"Synthetic opening stock","cancel-partial-receipt");
-  UUID partial=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),med,new BigDecimal("2"),"Synthetic partial order");
+  UUID partial=prescribe(x,med,new BigDecimal("2"),"Synthetic partial order");
   authenticate(x.pharmacist());pharmacy.review(x.facility(),partial,true,"Independent review");
   pharmacy.dispense(x.facility(),partial,lot,"cancel-partial-dispense",BigDecimal.ONE);
   assertThrows(IllegalArgumentException.class,()->pharmacy.cancelPrescription(x.facility(),partial,"Cannot cancel a partially dispensed prescription"));
  }
+
+ @Test void medicationSubstitutionRequiresOriginalPrescriberApprovalAndLocksDispensingToAlternative() {
+  Fixture x=fixture();
+  authenticate(x.prescriber());
+  UUID originalMed=pharmacy.medication(x.facility(),"SYN-ORIGINAL","Synthetic original medicine","10 mg","tablet");
+  UUID originalLot=pharmacy.lot(x.facility(),originalMed,"SYN-ORIGINAL-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),originalLot,"RECEIPT",new BigDecimal("2"),"Synthetic original stock","sub-original-stock");
+  UUID rx=prescribe(x,originalMed,new BigDecimal("2"),"Synthetic substitution directions");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rx,true,"Synthetic independent review");
+
+  UUID substitute=pharmacy.medication(x.facility(),"SYN-SUB-01","Synthetic approved substitute","250 mg","tablet");
+  UUID substituteLot=pharmacy.lot(x.facility(),substitute,"SYN-SUB-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),substituteLot,"RECEIPT",new BigDecimal("2"),"Synthetic substitute opening stock","sub-stock-001");
+  UUID request=pharmacy.requestSubstitution(x.facility(),rx,substitute,
+      "Original medicine unavailable; prescriber review required","sub-request-001");
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,substituteLot,"sub-before-approval",BigDecimal.ONE));
+  assertThrows(org.springframework.security.access.AccessDeniedException.class,
+      ()->pharmacy.decideSubstitution(x.facility(),request,"APPROVE","Pharmacist cannot approve own substitution"));
+
+  authenticate(x.prescriber());
+  pharmacy.decideSubstitution(x.facility(),request,"APPROVE","Prescriber approves this synthetic alternative");
+  authenticate(x.pharmacist());
+  UUID first=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-001",BigDecimal.ONE);
+  assertNotNull(first);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.dispense(x.facility(),rx,originalLot,"sub-original-after-approval",BigDecimal.ONE));
+  UUID second=pharmacy.dispense(x.facility(),rx,substituteLot,"sub-dispense-002",BigDecimal.ONE);
+  assertNotNull(second);
+  Map<String,Object> decision=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+      "select status,requested_by,decided_by,dispensed_by from pharmacy_substitution_requests where tenant_id=? and id=?",
+      x.tenant(),request));
+  assertEquals("DISPENSED",decision.get("status"));
+  assertEquals(x.prescriber(),decision.get("decided_by"));
+  assertEquals(x.pharmacist(),decision.get("dispensed_by"));
+  assertEquals(originalMed,new TransactionTemplate(manager).execute(tx->db.queryForObject(
+      "select medication_id from pharmacy_prescriptions where tenant_id=? and id=?",UUID.class,x.tenant(),rx)));
+  assertEquals(Integer.valueOf(0),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+      "select count(*) from pharmacy_movements where tenant_id=? and prescription_id=? and kind='DISPENSE' and lot_id=?",
+      Integer.class,x.tenant(),rx,originalLot)));
+ }
+
+ @Test void allergyFormularyInteractionAndDoseRulesBlockUnsafePrescriptions() {
+  Fixture x=fixture(); authenticate(x.prescriber());
+  UUID medA=pharmacy.medication(x.facility(),"SYN-SAFE-A","Synthetic medicine A","10 mg","tablet");
+  UUID medB=pharmacy.medication(x.facility(),"SYN-SAFE-B","Synthetic medicine B","5 mg","tablet");
+  UUID medC=pharmacy.medication(x.facility(),"SYN-SAFE-C","Synthetic medicine C","20 mg","tablet");
+
+  UUID allergy=pharmacy.recordMedicationAllergy(x.facility(),x.patient(),medA,
+    "SYN-ALLERGEN-A","Synthetic medicine A","Synthetic rash","SEVERE");
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medA,BigDecimal.ONE,"Blocked by allergy"));
+  authenticate(x.pharmacist());
+  pharmacy.resolveMedicationAllergy(x.facility(),allergy,"Synthetic allergy record reviewed and resolved");
+
+  authenticate(x.prescriber());
+  UUID doseRule=pharmacy.createDoseLimit(x.facility(),medA,"mg",new BigDecimal("2"),new BigDecimal("5"),
+    "Synthetic maximum single and daily dose");
+  authenticate(x.pharmacist());
+  pharmacy.approveDoseLimit(x.facility(),doseRule,"Independent synthetic pharmacist approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medA,BigDecimal.ONE,"Missing structured dose"));
+  UUID safePrescription=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,BigDecimal.ONE,
+    "2 mg","ORAL","twice daily","5 days","Synthetic governed dose",
+    new BigDecimal("2"),"mg",new BigDecimal("2"),5);
+  assertNotNull(safePrescription);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,
+    BigDecimal.ONE,"3 mg","ORAL","twice daily","5 days","Synthetic excessive dose",
+    new BigDecimal("3"),"mg",new BigDecimal("2"),5));
+
+  UUID existing=prescribe(x,medB,BigDecimal.ONE,"Synthetic interacting medication");
+  assertNotNull(existing);
+  UUID interaction=pharmacy.createInteractionRule(x.facility(),medA,medB,"MAJOR","BLOCK",
+    "Synthetic clinically governed interaction");
+  authenticate(x.pharmacist());
+  pharmacy.approveInteractionRule(x.facility(),interaction,"Independent synthetic interaction approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,
+    BigDecimal.ONE,"1 mg","ORAL","once daily","1 day","Synthetic interaction block",
+    BigDecimal.ONE,"mg",BigDecimal.ONE,1));
+
+  UUID formulary=pharmacy.createFormularyRule(x.facility(),medC,"EXCLUDED","Synthetic formulary exclusion");
+  authenticate(x.pharmacist());
+  pharmacy.approveFormularyRule(x.facility(),formulary,"Independent synthetic formulary approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medC,BigDecimal.ONE,"Synthetic formulary block"));
+ }
+
+ @Test void returnedStockCanOnlyBeRestockedUnderApprovedFacilityPolicyAndIndependentAttestation() {
+  Fixture x=fixture(); authenticate(x.prescriber());
+  UUID med=pharmacy.medication(x.facility(),"SYN-RETURN-001","Synthetic return medication","10 mg","tablet");
+  UUID lot=pharmacy.lot(x.facility(),med,"SYN-RETURN-LOT",LocalDate.now().plusDays(30));
+  pharmacy.stock(x.facility(),lot,"RECEIPT",new BigDecimal("2"),"Synthetic opening stock","return-policy-receipt");
+  UUID rx=prescribe(x,med,BigDecimal.ONE,"Synthetic returned stock test");
+  authenticate(x.pharmacist());
+  pharmacy.review(x.facility(),rx,true,"Synthetic independent prescription review");
+  UUID movement=pharmacy.dispense(x.facility(),rx,lot,"return-policy-dispense");
+
+  authenticate(x.prescriber());
+  UUID policy=pharmacy.createReturnPolicy(x.facility(),true,true);
+  authenticate(x.pharmacist());
+  pharmacy.approveReturnPolicy(x.facility(),policy,"Independent sealed return policy approval");
+
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic unopened return without integrity",true,"SEALED_UNOPENED",false,true,
+    "Synthetic pharmacist restock attestation","return-no-integrity"));
+  assertThrows(IllegalArgumentException.class,()->pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic opened return",true,"OPENED",true,true,
+    "Synthetic pharmacist restock attestation","return-opened"));
+  UUID returned=pharmacy.returnDispense(x.facility(),movement,BigDecimal.ONE,
+    "Synthetic sealed return",true,"SEALED_UNOPENED",true,true,
+    "Synthetic independent pharmacist restock attestation","return-restocked");
+  assertEquals("RESTOCKED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
+    "select disposition from pharmacy_dispense_returns where tenant_id=? and id=?",String.class,x.tenant(),returned)));
+  assertEquals(new BigDecimal("2.000"),new TransactionTemplate(manager).execute(tx->db.queryForObject(
+    "select on_hand_quantity from pharmacy_lots where tenant_id=? and id=?",BigDecimal.class,x.tenant(),lot)));
+ }
+
 }

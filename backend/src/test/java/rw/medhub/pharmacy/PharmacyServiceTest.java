@@ -22,7 +22,7 @@ class PharmacyServiceTest {
         assertThrows(AccessDeniedException.class,()->service.catalog(f));
         assertThrows(AccessDeniedException.class,()->service.medication(f,"x","x","x","x"));
         assertThrows(AccessDeniedException.class,()->service.lot(f,id,"x",java.time.LocalDate.now()));
-        assertThrows(AccessDeniedException.class,()->service.prescribe(f,id,id,id,BigDecimal.ONE,"test"));
+        assertThrows(AccessDeniedException.class,()->service.prescribe(f,id,id,id,BigDecimal.ONE,"1 tablet","ORAL","once daily","5 days","test"));
         assertThrows(AccessDeniedException.class,()->service.worklist(f));
         assertThrows(AccessDeniedException.class,()->service.review(f,id,true,"test"));
         assertThrows(AccessDeniedException.class,()->service.dispense(f,id,id,"key"));

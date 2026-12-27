@@ -185,7 +185,7 @@ public class PharmacySupplyService {
         int index=0;
         for(ReceiptLine line:lines) {
             Map<String,Object> poLine=db.queryForMap("""
-                select medication_id,ordered_quantity,received_quantity from pharmacy_purchase_order_lines
+                select medication_id,ordered_quantity,received_quantity,unit_cost from pharmacy_purchase_order_lines
                 where tenant_id=? and facility_id=? and purchase_order_id=? and id=? for update
                 """,tenant,facility,orderId,line.purchaseOrderLineId());
             BigDecimal quantity=positive(line.quantity());
@@ -210,9 +210,9 @@ public class PharmacySupplyService {
                     throw new IllegalArgumentException("Existing lot expiry does not match supplier receipt");
             }
             UUID movement=db.queryForObject("""
-                insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-                values(?,?,?,'RECEIPT',?,?,?,?) returning id
-                """,UUID.class,tenant,facility,lot,quantity,"Supplier receipt "+required(receiptNumber),
+                insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,unit_cost,cost_currency,reason,idempotency_key,created_by)
+                values(?,?,?,'RECEIPT',?,?,'RWF',?,?,?) returning id
+                """,UUID.class,tenant,facility,lot,quantity,poLine.get("unit_cost"),"Supplier receipt "+required(receiptNumber),
                 "GRN-"+receipt+"-"+(++index),user);
             db.update("""
                 insert into pharmacy_goods_receipt_lines(tenant_id,facility_id,receipt_id,purchase_order_line_id,lot_id,quantity,movement_id)
@@ -256,7 +256,7 @@ public class PharmacySupplyService {
             return (UUID)row.get("id");
         }
         Map<String,Object> source=db.queryForMap("""
-            select l.medication_id,l.lot_number,l.expiry_date,l.on_hand_quantity,m.code,m.strength,m.unit
+            select l.medication_id,l.lot_number,l.expiry_date,l.on_hand_quantity,l.unit_cost,l.cost_currency,m.code,m.strength,m.unit
             from pharmacy_lots l join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
             where l.tenant_id=? and l.facility_id=? and l.id=? for update of l
             """,tenant,sourceFacility,sourceLot);
@@ -281,13 +281,15 @@ public class PharmacySupplyService {
         }
         UUID transfer=UUID.randomUUID();
         UUID sourceMovement=db.queryForObject("""
-            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-            values(?,?,?,'ADJUST_OUT',?,?,?,?) returning id
-            """,UUID.class,tenant,sourceFacility,sourceLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-OUT",user);
+            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,unit_cost,cost_currency,reason,idempotency_key,created_by)
+            values(?,?,?,'ADJUST_OUT',?,?,?, ?,?,?) returning id
+            """,UUID.class,tenant,sourceFacility,sourceLot,amount,source.get("unit_cost"),source.get("cost_currency"),
+            "Inter-facility transfer "+transfer,"TR-"+transfer+"-OUT",user);
         UUID destinationMovement=db.queryForObject("""
-            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-            values(?,?,?,'RECEIPT',?,?,?,?) returning id
-            """,UUID.class,tenant,destinationFacility,destinationLot,amount,"Inter-facility transfer "+transfer,"TR-"+transfer+"-IN",user);
+            insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,unit_cost,cost_currency,reason,idempotency_key,created_by)
+            values(?,?,?,'RECEIPT',?,?,?, ?,?,?) returning id
+            """,UUID.class,tenant,destinationFacility,destinationLot,amount,source.get("unit_cost"),source.get("cost_currency"),
+            "Inter-facility transfer "+transfer,"TR-"+transfer+"-IN",user);
         db.update("""
             insert into pharmacy_stock_transfers(id,tenant_id,source_facility_id,destination_facility_id,source_lot_id,destination_lot_id,quantity,idempotency_key,created_by,source_movement_id,destination_movement_id)
             values(?,?,?,?,?,?,?,?,?,?,?)
@@ -320,7 +322,7 @@ public class PharmacySupplyService {
         List<StocktakeLine> orderedLines=lines.stream().sorted(Comparator.comparing(x->x.lotId().toString())).toList();
         for(StocktakeLine line:orderedLines) {
             Map<String,Object> lot=db.queryForMap("""
-                select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update
+                select on_hand_quantity,unit_cost,cost_currency from pharmacy_lots where tenant_id=? and facility_id=? and id=? for update
                 """,tenant,facility,line.lotId());
             BigDecimal expected=(BigDecimal)lot.get("on_hand_quantity"), counted=nonNegative(line.countedQuantity());
             UUID movement=null;
@@ -328,9 +330,10 @@ public class PharmacySupplyService {
             if(comparison!=0) {
                 BigDecimal delta=counted.subtract(expected).abs();
                 movement=db.queryForObject("""
-                    insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,reason,idempotency_key,created_by)
-                    values(?,?,?,?,?,?,?,?) returning id
+                    insert into pharmacy_movements(tenant_id,facility_id,lot_id,kind,quantity,unit_cost,cost_currency,reason,idempotency_key,created_by)
+                    values(?,?,?,?,?,?,?,?,?,?) returning id
                     """,UUID.class,tenant,facility,line.lotId(),comparison>0?"ADJUST_IN":"ADJUST_OUT",delta,
+                    lot.get("unit_cost"),lot.get("cost_currency"),
                     "Physical stocktake "+required(reference),"ST-"+id+"-"+line.lotId(),user);
             }
             db.update("""
@@ -384,6 +387,33 @@ public class PharmacySupplyService {
             """,tenant,facility,threshold,nearExpiryDays,user,tenant,facility,medication);
         if(updated!=1) throw new IllegalArgumentException("Active facility medication required");
         event(facility,medication,"inventory.alert_threshold.updated");
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> valuation(UUID facility) {
+        UUID tenant=scope(facility,"pharmacy.read");
+        Map<String,Object> summary=db.queryForMap("""
+            select coalesce(sum(on_hand_quantity),0) as total_units,
+              coalesce(sum(on_hand_quantity) filter(where unit_cost is not null),0) as valued_units,
+              coalesce(sum(on_hand_quantity) filter(where unit_cost is null),0) as unvalued_units,
+              coalesce(round(sum(on_hand_quantity*unit_cost) filter(where unit_cost is not null),2),0) as valued_inventory_value,
+              count(*) filter(where on_hand_quantity>0 and unit_cost is not null) as valued_lots,
+              count(*) filter(where on_hand_quantity>0 and unit_cost is null) as unvalued_lots
+            from pharmacy_lots where tenant_id=? and facility_id=?
+            """,tenant,facility);
+        List<Map<String,Object>> lots=db.queryForList("""
+            select l.id,l.lot_number,l.expiry_date,l.on_hand_quantity,l.unit_cost,l.cost_currency,
+              case when l.unit_cost is null then null else round(l.on_hand_quantity*l.unit_cost,2) end as estimated_value,
+              case when l.on_hand_quantity=0 then 'NO_STOCK'
+                   when l.unit_cost is null then 'UNVALUED'
+                   else 'VALUED' end as valuation_status,
+              m.code,m.name,m.strength,m.unit
+            from pharmacy_lots l
+            join pharmacy_medications m on m.tenant_id=l.tenant_id and m.facility_id=l.facility_id and m.id=l.medication_id
+            where l.tenant_id=? and l.facility_id=? and l.on_hand_quantity>0
+            order by m.name,l.expiry_date,l.lot_number,l.id
+            """,tenant,facility);
+        return Map.of("currency","RWF","summary",summary,"lots",lots);
     }
 
     @Transactional(readOnly=true)

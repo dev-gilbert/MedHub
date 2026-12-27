@@ -136,11 +136,16 @@ public class PatientGovernanceService {
             throw new IllegalArgumentException("Consent expiry must follow its effective date");
         UUID tenant=tenant(), actor=actorUserId(tenant);
         requirePatientAccess(tenant,facilityId,patientId);
+        // Use the same lock order as downstream processing: consent key first, then
+        // representative relationship/authority rows. This serializes capture against
+        // consent-dependent processing and prevents a concurrent revocation from
+        // leaving a newly captured event attached to an authority that was already revoked.
+        lockConsent(tenant,facilityId,patientId,input.consentType(),input.purposeCode());
         UUID authorityId=input.representativeAuthorityId();
         if("AUTHORIZED_PROXY".equals(input.captureMethod())) {
             if(authorityId==null) throw new IllegalArgumentException("Proxy consent requires a verified representative authority");
-            Integer allowed=jdbc.queryForObject("""
-                select count(*) from patient_representative_authorities a
+            List<UUID> allowed=jdbc.queryForList("""
+                select a.id from patient_representative_authorities a
                   join patient_relationships r on r.tenant_id=a.tenant_id and r.id=a.relationship_id
                     and r.facility_id=a.facility_id and r.patient_id=a.patient_id
                  where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=?
@@ -151,12 +156,12 @@ public class PatientGovernanceService {
                    and r.relationship_type<>'EMERGENCY_CONTACT'
                    and a.scopes @> ARRAY['CONSENT_DECISION']::text[]
                    and a.verified_by<>?
-                """,Integer.class,tenant,facilityId,patientId,authorityId,actor);
-            if(allowed==null || allowed!=1) throw new AccessDeniedException("Representative is not authorized to make consent decisions");
+                 for share of r,a
+                """,UUID.class,tenant,facilityId,patientId,authorityId,actor);
+            if(allowed.size()!=1) throw new AccessDeniedException("Representative is not authorized to make consent decisions");
         } else if(authorityId!=null) {
             throw new IllegalArgumentException("Representative authority is only valid for proxy consent capture");
         }
-        lockConsent(tenant,facilityId,patientId,input.consentType(),input.purposeCode());
         UUID id=jdbc.queryForObject("""
             insert into patient_consent_events(
               tenant_id,facility_id,patient_id,consent_type,purpose_code,status,scope,policy_version,
@@ -218,8 +223,8 @@ public class PatientGovernanceService {
      * perform the protected database operation in the same transaction, after this check.
      * Never use this as a substitute for clinical access or other legal-basis decisions. */
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void requireProcessingConsent(UUID facilityId, UUID patientId, String consentType,
-                                         String purposeCode, String policyVersion, String requiredScopeJson) {
+    public boolean hasProcessingConsent(UUID facilityId, UUID patientId, String consentType,
+                                        String purposeCode, String policyVersion, String requiredScopeJson) {
         if(!StringUtils.hasText(policyVersion) || !StringUtils.hasText(requiredScopeJson))
             throw new IllegalArgumentException("Policy version and explicit scope are required");
         UUID tenant=tenant();
@@ -235,30 +240,35 @@ public class PatientGovernanceService {
                 """,UUID.class,tenant,facilityId,patientId,decision.get("id"));
             if (!authorities.isEmpty()) {
                 UUID authority=authorities.get(0);
-                // Relationship first: relationship revocation updates it before its authorities.
                 jdbc.query("""
                     select r.id from patient_relationships r
                       join patient_representative_authorities a
                         on a.tenant_id=r.tenant_id and a.facility_id=r.facility_id
                        and a.patient_id=r.patient_id and a.relationship_id=r.id
-                     where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=?
-                     for share of r
+                     where a.tenant_id=? and a.facility_id=? and a.patient_id=? and a.id=? for share of r
                     """,rs->{},tenant,facilityId,patientId,authority);
                 jdbc.query("""
                     select id from patient_representative_authorities
                      where tenant_id=? and facility_id=? and patient_id=? and id=? for share
                     """,rs->{},tenant,facilityId,patientId,authority);
-                // A revocation may have committed while the locks were being acquired.
+                // Re-read after locks because a revocation may have committed before lock acquisition.
                 decision=effectiveConsent(facilityId,patientId,consentType,purposeCode);
             }
         }
         if(!"GRANTED".equals(decision.get("state")) || !policyVersion.equals(decision.get("policy_version")))
-            throw new AccessDeniedException("No current consent for this processing purpose");
+            return false;
         Boolean matches=jdbc.queryForObject("""
             select scope @> cast(? as jsonb) and cast(? as jsonb) <> '{}'::jsonb
               from patient_consent_events where tenant_id=? and facility_id=? and patient_id=? and id=?
             """,Boolean.class,requiredScopeJson,requiredScopeJson,tenant,facilityId,patientId,decision.get("id"));
-        if(!Boolean.TRUE.equals(matches)) throw new AccessDeniedException("Consent scope does not cover processing");
+        return Boolean.TRUE.equals(matches);
+    }
+
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void requireProcessingConsent(UUID facilityId, UUID patientId, String consentType,
+                                         String purposeCode, String policyVersion, String requiredScopeJson) {
+        if(!hasProcessingConsent(facilityId,patientId,consentType,purposeCode,policyVersion,requiredScopeJson))
+            throw new AccessDeniedException("No current consent with sufficient scope for this processing purpose");
     }
 
     private void lockConsent(UUID tenant, UUID facility, UUID patient, String type, String purpose) {

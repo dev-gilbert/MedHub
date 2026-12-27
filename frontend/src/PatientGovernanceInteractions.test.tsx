@@ -77,4 +77,50 @@ describe('patient governance interactions', () => {
     }
   });
 
+
+  it('submits an independent representative authority re-verification', async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const calls: {path:string; init?:RequestInit}[] = [];
+    const authority = {
+      id:'authority-old',relationship_id:'relationship-1',authority_type:'LEGAL_GUARDIAN',
+      scopes:['CONSENT_DECISION'],verified_at:'2026-12-01T10:00:00Z',revoked_at:null
+    };
+    const call = async <T,>(path:string, init?:RequestInit):Promise<T> => {
+      calls.push({path,init});
+      if (path.endsWith('/relationships')) return [{id:'relationship-1',relationship_type:'GUARDIAN',contact_name:'Synthetic representative'}] as T;
+      if (path.endsWith('/representative-authorities') && !init?.method) return [authority] as T;
+      if (init?.method === 'POST') return {id:'authority-new'} as T;
+      return [] as T;
+    };
+    const host=document.createElement('div');
+    document.body.appendChild(host);
+    const root=createRoot(host);
+    await act(async()=>{root.render(createElement(PatientGovernanceWorkspace,{
+      facilityId:'facility-1',
+      patient:{id:'patient-1',medicalRecordNumber:'MRN-1',givenName:'Synthetic',familyName:'Patient'},
+      call
+    }));});
+    const details=Array.from(host.querySelectorAll('details')).find(d=>d.querySelector('summary')?.textContent?.includes('Independently re-verify authority'))!;
+    const form=details.querySelector('form')!;
+    const set=(name:string,value:string)=>{
+      const field=form.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+name+'"]')!;
+      field.value=value;
+    };
+    set('evidence','SYNTHETIC-RECHECK-EVIDENCE');
+    set('reason','Independent document review completed');
+    await act(async()=>{form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
+    const post=calls.find(c=>c.path.endsWith('/authority-old/reverify')&&c.init?.method==='POST');
+    expect(post).toBeTruthy();
+    expect(JSON.parse(String(post!.init!.body))).toMatchObject({
+      reason:'Independent document review completed',
+      authority:{
+        relationshipId:'relationship-1',
+        authorityType:'LEGAL_GUARDIAN',
+        scopes:['CONSENT_DECISION'],
+        evidenceReference:'SYNTHETIC-RECHECK-EVIDENCE'
+      }
+    });
+    await act(async()=>{root.unmount();});
+  });
+
 });
