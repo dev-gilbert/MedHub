@@ -95,9 +95,9 @@ class QueueConcurrencyIntegrationTest {
             int successes=(a.get(10,TimeUnit.SECONDS)?1:0)+(b.get(10,TimeUnit.SECONDS)?1:0);
             assertEquals(1,successes);
             TenantContext.setTenantId(f.tenant());
-            assertEquals("CALLED",db.queryForObject(
+            assertEquals("CALLED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
                 "select status from queue_tickets where tenant_id=? and facility_id=? and id=?",
-                String.class,f.tenant(),f.facility(),f.ticket()));
+                String.class,f.tenant(),f.facility(),f.ticket())));
         } finally { pool.shutdownNow(); }
     }
 
@@ -109,8 +109,8 @@ class QueueConcurrencyIntegrationTest {
         assertThrows(IllegalStateException.class,()->outpatient.transitionQueue(f.facility(),f.ticket(),
             new OutpatientWorkflowService.QueueTransition("WAITING",null)));
         TenantContext.setTenantId(f.tenant());
-        assertEquals("COMPLETED",db.queryForObject(
+        assertEquals("COMPLETED",new TransactionTemplate(manager).execute(tx->db.queryForObject(
             "select status from queue_tickets where tenant_id=? and facility_id=? and id=?",
-            String.class,f.tenant(),f.facility(),f.ticket()));
+            String.class,f.tenant(),f.facility(),f.ticket())));
     }
 }
