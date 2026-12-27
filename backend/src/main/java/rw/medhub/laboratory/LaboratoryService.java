@@ -407,14 +407,18 @@ public class LaboratoryService {
         ResultData data=prepareResult(t,f,id,result,numericValue,unit,criticalFlag,criticalReason);
         db.update("""
             insert into lab_drafts(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
-              reference_range_snapshot,result_flag,entered_by,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?,?,?,?,?)
+              reference_range_snapshot,result_flag,reference_interval_id,reference_low_snapshot,reference_high_snapshot,
+              critical_low_snapshot,critical_high_snapshot,entered_by,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             on conflict(tenant_id,facility_id,case_id) do update set result_text=excluded.result_text,
               result_numeric=excluded.result_numeric,result_unit=excluded.result_unit,
               reference_range_snapshot=excluded.reference_range_snapshot,result_flag=excluded.result_flag,
-              entered_by=excluded.entered_by,entered_at=now(),critical_flag=excluded.critical_flag,
-              critical_reason=excluded.critical_reason
-            """,t,f,id,data.text(),data.numeric(),data.unit(),data.referenceRange(),data.flag(),user,data.critical(),data.criticalReason());
+              reference_interval_id=excluded.reference_interval_id,reference_low_snapshot=excluded.reference_low_snapshot,
+              reference_high_snapshot=excluded.reference_high_snapshot,critical_low_snapshot=excluded.critical_low_snapshot,
+              critical_high_snapshot=excluded.critical_high_snapshot,entered_by=excluded.entered_by,entered_at=now(),
+              critical_flag=excluded.critical_flag,critical_reason=excluded.critical_reason
+            """,t,f,id,data.text(),data.numeric(),data.unit(),data.referenceRange(),data.flag(),data.referenceIntervalId(),
+            data.referenceLow(),data.referenceHigh(),data.criticalLow(),data.criticalHigh(),user,data.critical(),data.criticalReason());
         event(f,id,data.critical()?"drafted.critical":"drafted");
     }
     @Transactional
