@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/pharmacy';
- const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]),[substitutionRequests,setSubstitutionRequests]=useState<Row[]>([]);
+ const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]),[substitutionRequests,setSubstitutionRequests]=useState<Row[]>([]),[formularyRules,setFormularyRules]=useState<Row[]>([]),[interactionRules,setInteractionRules]=useState<Row[]>([]),[doseLimits,setDoseLimits]=useState<Row[]>([]),[allergies,setAllergies]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [a,b,c,d,e,f]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist'),call<Row[]>(base+'/substitution-requests')]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);setSubstitutionRequests(f);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [a,b,c,d,e,f,g,h,i]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist'),call<Row[]>(base+'/substitution-requests'),call<Row[]>(base+'/safety/formulary-rules').catch(()=>[]),call<Row[]>(base+'/safety/interaction-rules').catch(()=>[]),call<Row[]>(base+'/safety/dose-limits').catch(()=>[])]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);setSubstitutionRequests(f);setFormularyRules(g);setInteractionRules(h);setDoseLimits(i);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function submit(e:FormEvent<HTMLFormElement>,path:string,build:(d:FormData)=>object){
   e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
@@ -15,7 +15,7 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  async function loadMedicationHistory(e:FormEvent<HTMLFormElement>) {
   e.preventDefault();const form=e.currentTarget;const patientId=String(new FormData(form).get('historyPatientId')??'');
   setBusy(true);setError('');setHistory([]);setAdministrationHistory([]);
-  try{const [medications,events]=await Promise.all([call<Row[]>(base+'/patients/'+patientId+'/medication-history'),call<Row[]>(base+'/patients/'+patientId+'/administration-history')]);setHistory(medications);setAdministrationHistory(events);}
+  try{const [medications,events,allergyRows]=await Promise.all([call<Row[]>(base+'/patients/'+patientId+'/medication-history'),call<Row[]>(base+'/patients/'+patientId+'/administration-history'),call<Row[]>(base+'/safety/patients/'+patientId+'/allergies').catch(()=>[])]);setHistory(medications);setAdministrationHistory(events);setAllergies(allergyRows);}
   catch(e){setError(String(e));}
   finally{setBusy(false);}
  }
