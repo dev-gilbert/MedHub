@@ -14,6 +14,23 @@ public class PharmacySafetyController {
     private final PharmacyService service;
     public PharmacySafetyController(PharmacyService service) { this.service=service; }
 
+    @GetMapping("/patients/{patientId}/allergies")
+    public java.util.List<Map<String,Object>> patientAllergies(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
+        return service.patientAllergies(facilityId,patientId);
+    }
+    @GetMapping("/formulary-rules")
+    public java.util.List<Map<String,Object>> formularyRules(@PathVariable UUID facilityId) {
+        return service.formularyRules(facilityId);
+    }
+    @GetMapping("/interaction-rules")
+    public java.util.List<Map<String,Object>> interactionRules(@PathVariable UUID facilityId) {
+        return service.interactionRules(facilityId);
+    }
+    @GetMapping("/dose-limits")
+    public java.util.List<Map<String,Object>> doseLimits(@PathVariable UUID facilityId) {
+        return service.doseLimits(facilityId);
+    }
+
     @PostMapping("/patients/{patientId}/allergies") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> recordAllergy(@PathVariable UUID facilityId,@PathVariable UUID patientId,
         @Valid @RequestBody AllergyRequest request) {
