@@ -15,7 +15,7 @@ This register separates engineering verification from clinical, privacy, securit
 | Laboratory order to verified result | `LaboratoryWorkflowIntegrationTest` | Synthetic order registration, collection, receipt, draft, independent verification, amendment and immutable result history |
 | Specimen rejection and recollection | `LaboratoryWorkflowIntegrationTest` | Rejection reason and actor recorded; recollection uses a new specimen reference; custody events are append-only and sequenced |
 | Laboratory turnaround and queue aging | `LaboratoryWorkflowIntegrationTest` | Facility-scoped 30-day metrics for collection, receipt, verification, open queue and aged requests |
-| Laboratory concurrency and authorization | `LaboratoryWorkflowIntegrationTest`, `LaboratoryServiceTest` | Concurrent collection is serialized; permission checks fail closed; final records cannot be rewritten |
+| Laboratory concurrency and authorization | `LaboratoryWorkflowIntegrationTest`, `LaboratoryServiceTest` | Concurrent collection and concurrent result verification are serialized; exactly one verifier finalizes a case; permission checks fail closed; final records cannot be rewritten |
 | Laboratory browser interactions | `LaboratoryWorkspace.browser.test.tsx` | Registration, collection, receipt, result draft, verification, recollection and critical-result acknowledgement interactions |
 | Critical-result notification and acknowledgement | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Manually flagged or threshold-triggered critical result creates an in-app notification for the ordering clinician; only that clinician can acknowledge; acknowledgement history is immutable |
 | Versioned laboratory catalogue | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Facility test versions are pinned to cases; draft/approve/retire lifecycle enforces independent verifier approval and immutable approved content |
@@ -30,7 +30,10 @@ This register separates engineering verification from clinical, privacy, securit
 | Inter-facility inventory transfer | `PharmacySupplyWorkflowIntegrationTest` | Paired source/destination ledger movements, balance verification, cost-basis transfer and idempotent retry |
 | Stocktake and reconciliation | `PharmacySupplyWorkflowIntegrationTest` | Physical count adjustment, duplicate protection and protected-balance/ledger reconciliation |
 | Inventory valuation | `PharmacySupplyWorkflowIntegrationTest`, `PharmacySupplyWorkspace.browser.test.tsx` | Immutable movement cost snapshots, moving weighted-average valuation across supplier receipts, stocktakes and transfers; unknown-cost stock is explicitly reported as unvalued |
+| Inventory receiving concurrency | `PharmacySupplyWorkflowIntegrationTest` | Concurrent duplicate goods receipts with the same idempotency key resolve to one receipt and one stock posting |
 | Low-stock and expiry alerts | `PharmacySupplyWorkflowIntegrationTest` | Configured reorder threshold, near-expiry and expired-stock alerts |
+| Queue concurrency and lifecycle | `QueueConcurrencyIntegrationTest` | Concurrent workers cannot both claim the same ticket transition; terminal queue states cannot be reactivated |
+| Purpose-specific secondary-use consent | `AuditedReportExportServiceIntegrationTest`, `ConsentStateIntegrationTest` | Research exports require current DATA_PROCESSING/RESEARCH consent with field-scoped coverage; download rechecks consent and facility access; withdrawal revokes the export, records the denial and deletes the private file |
 | Authorization | Pharmacy authorization and service permission tests | Facility permission checks and tenant-scoped access paths |
 
 **Completed automated CI evidence:** code commit `6fb5e33cfa775d7c715bcf3434f44d2a86cdf003`, workflow run [#1818](https://github.com/dev-gilbert/MedHub/actions/runs/52028531764). Both backend and frontend jobs completed successfully, including PostgreSQL-backed integration tests, frontend lint/type-check/Vitest, browser interaction tests, backend and frontend container builds, Compose validation and Keycloak/production configuration checks. This run includes the laboratory catalogue and numeric-threshold tests, medication administration and substitution lifecycle tests, inventory valuation tests, and the existing concurrency and lifecycle suites.
@@ -39,7 +42,7 @@ Failed intermediate runs are not acceptance evidence. This evidence is pinned to
 
 ## 2. Human UAT register
 
-**Status: NOT SIGNED OFF.** Automated synthetic integration tests do not replace staff-led UAT.
+**Status: NOT SIGNED OFF.** Automated synthetic integration tests do not replace staff-led UAT. Include a synthetic secondary-use export: grant field-scoped research consent, generate the export, withdraw consent before download, and verify that download is denied and the private file is invalidated.
 
 | Role / workflow owner | Required scenarios | Approver | Date | Evidence / decision |
 |---|---|---|---|---|
@@ -50,6 +53,7 @@ Failed intermediate runs are not acceptance evidence. This evidence is pinned to
 | Pharmacist / nursing staff | Review, partial/full dispensing, substitution request, administration/held/not-given recording and MAR-aware returns | Pending | Pending | Pending |
 | Pharmacy stock manager | Suppliers, purchase orders, receiving, transfers, stocktake and reconciliation | Pending | Pending | Pending |
 | Finance / facility operations | Inventory valuation, supplier reconciliation and operational close-out | Pending | Pending | Pending |
+| Privacy / data protection officer | Research-export purpose, consent scope, withdrawal-before-download behavior, retention and secondary-use authorization | Pending | Pending | Pending |
 
 ## 3. Required clinical governance approval
 
@@ -88,6 +92,7 @@ The following requirements are not represented as complete:
 - Additional medication safety rules for allergy/interaction screening, dose/frequency limits and facility-approved administration protocols. The MAR, prescribed-route check, lot-expiry check, active-patient check and administered/returned quantity guard are implemented.
 - Final returned-medication and dispense-reversal policy, including pharmacist attestation and facility-approved handling of opened, damaged or temperature-exposed stock. The system now prevents returns from exceeding the unadministered, unreturned dispense quantity.
 - Supplier integrations and external procurement interfaces. Supplier, purchase order, receiving, transfers, stocktake, reconciliation and valuation workflows are implemented; vendor-specific interfaces require supplier specifications.
+- Purpose-specific consent policies and enforcement for any additional secondary-use or third-party processing purpose. The research patient-directory export boundary is implemented with generation-time and download-time consent/access checks; new processing purposes must be explicitly approved and wired to the same guard before activation.
 
 These require approved clinical policy, external interface specifications or additional engineering before Phase 3 can exit.
 
