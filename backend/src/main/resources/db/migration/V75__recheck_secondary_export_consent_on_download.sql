@@ -1,5 +1,8 @@
 -- Keep the exact patient consent subjects and scope for secondary-use exports so
 -- download authorization can be re-evaluated after a later withdrawal.
+ALTER TABLE public.report_export_requests
+  ADD CONSTRAINT uq_report_export_tenant_facility_id UNIQUE(tenant_id,facility_id,id);
+
 CREATE TABLE public.report_export_consent_subjects (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id UUID NOT NULL,
@@ -10,7 +13,7 @@ CREATE TABLE public.report_export_consent_subjects (
   required_scope JSONB NOT NULL CHECK(required_scope<>'{}'::jsonb),
   consent_checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(tenant_id,facility_id,export_id,patient_id),
-  FOREIGN KEY(tenant_id,export_id) REFERENCES public.report_export_requests(tenant_id,id),
+  FOREIGN KEY(tenant_id,facility_id,export_id) REFERENCES public.report_export_requests(tenant_id,facility_id,id),
   FOREIGN KEY(tenant_id,facility_id,patient_id)
     REFERENCES public.patient_records(tenant_id,facility_id,id)
 );
