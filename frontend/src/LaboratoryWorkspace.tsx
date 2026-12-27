@@ -6,7 +6,7 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
  const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services')]);setRows(worklist);setMetrics(stats);setCriticalNotifications(critical);setCatalog(versions);setCatalogServices(services);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services')]);setRows(worklist??[]);setMetrics(stats??{});setCriticalNotifications(critical??[]);setCatalog(versions??[]);setCatalogServices(services??[]);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
   setBusy(true);setError('');setNotice('');
