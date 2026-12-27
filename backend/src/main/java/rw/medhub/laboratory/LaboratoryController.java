@@ -21,6 +21,10 @@ public class LaboratoryController {
         LocalDate start=from==null?end.minusDays(30):from;
         return lab.turnaroundMetrics(facilityId,start,end);
     }
+    @GetMapping("/catalog/services")
+    public List<Map<String,Object>> catalogServices(@PathVariable UUID facilityId) {
+        return lab.catalogServices(facilityId);
+    }
     @GetMapping("/catalog")
     public List<Map<String,Object>> catalog(@PathVariable UUID facilityId) {
         return lab.catalog(facilityId);
