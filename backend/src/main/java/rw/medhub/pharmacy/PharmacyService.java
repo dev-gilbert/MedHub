@@ -147,7 +147,7 @@ public class PharmacyService {
               and rule.action in ('BLOCK','REQUIRE_REVIEW')
               and ((rule.medication_a_id=? and rule.medication_b_id=?)
                 or (rule.medication_a_id=? and rule.medication_b_id=?))
-            """,patient,medication,tenant,facility,medication,medication,medication,medication);
+            """,Integer.class,patient,medication,tenant,facility,medication,medication,medication,medication);
         if(interactionCount!=null && interactionCount>0)
             throw new IllegalArgumentException("Prescription blocked by an approved medication interaction rule");
 
