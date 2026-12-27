@@ -209,8 +209,14 @@ public class LaboratoryCriticalEscalationService {
                   and m.membership_status='ACTIVE'
                 join facility_memberships fm on fm.tenant_id=m.tenant_id and fm.membership_id=m.id
                   and fm.facility_id=r.facility_id
+                join membership_role_assignments a on a.tenant_id=m.tenant_id and a.membership_id=m.id
+                  and a.revoked_at is null
+                join tenant_roles tr on tr.tenant_id=a.tenant_id and tr.id=a.role_id and tr.is_active
+                join tenant_role_permissions rp on rp.tenant_id=tr.tenant_id and rp.role_id=tr.id
+                  and rp.permission_key='lab.critical.acknowledge'
                 join app_users u on u.id=r.recipient_user_id and u.status='ACTIVE'
                 where r.tenant_id=? and r.facility_id=? and r.policy_id=? and r.escalation_level=?
+                  and (a.facility_id=r.facility_id or (a.facility_id is null and tr.scope='ORGANIZATION'))
                 order by r.recipient_user_id
                 """,(rs,row)->rs.getObject(1,UUID.class),tenantId,facility,policy,level);
             if(recipients.isEmpty()) {
