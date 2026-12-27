@@ -187,6 +187,12 @@ GRANT SELECT (tenant_id,facility_id,policy_id,escalation_level,recipient_user_id
 GRANT SELECT (tenant_id,facility_id,notification_id,escalation_level,status,event_type,created_at)
   ON public.lab_critical_escalation_events TO medhub_worker;
 GRANT INSERT ON public.lab_critical_escalation_events TO medhub_worker;
+GRANT SELECT (tenant_id,id,user_id,membership_status)
+  ON public.tenant_memberships TO medhub_worker;
+GRANT SELECT (tenant_id,facility_id,membership_id)
+  ON public.facility_memberships TO medhub_worker;
+GRANT SELECT (id,status)
+  ON public.app_users TO medhub_worker;
 
 CREATE FUNCTION public.medhub_list_lab_critical_work_tenants(p_limit integer)
 RETURNS TABLE(tenant_id uuid)
