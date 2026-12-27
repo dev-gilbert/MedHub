@@ -168,21 +168,8 @@ BEGIN
   RETURN NEW;
 END $$;
 
-INSERT INTO public.permission_catalog(permission_key,description)
-VALUES
- ('pharmacy.substitute.request','Request a medication substitution for prescriber review'),
- ('pharmacy.substitute.approve','Approve or reject a medication substitution as the original prescriber')
-ON CONFLICT DO NOTHING;
-
-INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
-SELECT tenant_id,id,'pharmacy.substitute.request'
-FROM public.tenant_roles WHERE role_key='PHARMACIST'
-ON CONFLICT DO NOTHING;
-INSERT INTO public.tenant_role_permissions(tenant_id,role_id,permission_key)
-SELECT tenant_id,id,'pharmacy.substitute.approve'
-FROM public.tenant_roles WHERE role_key='CLINICIAN'
-ON CONFLICT DO NOTHING;CREATE OR REPLACE FUNCTION public.medhub_require_quarantine_return_record()
-RETURNS trigger LANGUAGE plpgsql AS $
+CREATE OR REPLACE FUNCTION public.medhub_require_quarantine_return_record()
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.pharmacy_dispense_returns r
