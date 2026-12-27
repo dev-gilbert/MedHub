@@ -117,7 +117,10 @@ describe('PharmacyWorkspace browser interactions',()=>{
   await act(async()=>{form!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
   const post=calls.find(x=>x.path.endsWith('/prescriptions')&&x.init?.method==='POST');
   expect(post).toBeTruthy();
-  expect(JSON.parse(String(post!.init!.body))).toEqual(values);
+  expect(JSON.parse(String(post!.init!.body))).toMatchObject(values);
+  expect(JSON.parse(String(post!.init!.body))).toMatchObject({
+   doseAmount:null,doseUnit:null,frequencyPerDay:null,durationDays:null
+  });
  });
 
 
