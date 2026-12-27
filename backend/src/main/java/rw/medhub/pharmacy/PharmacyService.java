@@ -721,6 +721,16 @@ public class PharmacyService {
         event(f,id,nextStatus.equals("DISPENSED")?"dispensed":"partially_dispensed");
         return movement;
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> returnPolicies(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select id,allow_restock_sealed_unopened,require_storage_integrity,status,created_by,
+              approved_by,approved_at,approval_note
+            from pharmacy_return_policies where tenant_id=? and facility_id=? order by created_at desc
+            """,t,f);
+    }
+
     @Transactional
     public UUID createReturnPolicy(UUID f,boolean allowRestockSealedUnopened,boolean requireStorageIntegrity) {
         UUID t=scope(f,"pharmacy.safety.manage"),u=actor(t);
