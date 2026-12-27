@@ -25,7 +25,8 @@ public class PharmacyController {
     @PostMapping("/prescriptions") @ResponseStatus(HttpStatus.CREATED)
     public Map<String,UUID> prescribe(@PathVariable UUID facilityId,@Valid @RequestBody Prescription r) {
         return Map.of("id",service.prescribe(facilityId,r.encounterId(),r.patientId(),r.medicationId(),r.quantity(),
-            r.doseInstruction(),r.routeCode(),r.frequencyInstruction(),r.durationInstruction(),r.instructions()));
+            r.doseInstruction(),r.routeCode(),r.frequencyInstruction(),r.durationInstruction(),r.instructions(),
+            r.doseAmount(),r.doseUnit(),r.frequencyPerDay(),r.durationDays()));
     }
     @GetMapping("/patients/{patientId}/medication-history")
     public List<Map<String,Object>> medicationHistory(@PathVariable UUID facilityId,@PathVariable UUID patientId) {
@@ -90,7 +91,10 @@ public class PharmacyController {
         @NotNull @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,
         @NotBlank @Size(max=160) String doseInstruction,@NotBlank @Size(max=40) String routeCode,
         @NotBlank @Size(max=120) String frequencyInstruction,@NotBlank @Size(max=120) String durationInstruction,
-        @NotBlank @Size(max=4000) String instructions) {}
+        @NotBlank @Size(max=4000) String instructions,
+        @DecimalMin("0.0001") @Digits(integer=8,fraction=4) BigDecimal doseAmount,
+        @Size(max=40) String doseUnit,@DecimalMin("0.01") @Digits(integer=4,fraction=2) BigDecimal frequencyPerDay,
+        @Min(1) @Max(3650) Integer durationDays) {}
     public record Review(boolean approve,@NotBlank @Size(max=4000) String note) {}
     public record Dispense(@NotNull UUID lotId,@DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity,@NotBlank @Size(max=120) String idempotencyKey) {}
     public record Cancellation(@NotBlank @Size(max=4000) String reason) {}
