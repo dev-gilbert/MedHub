@@ -5,7 +5,7 @@ type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
  const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[intervals,setIntervals]=useState<Record<string,Row[]>>({}),[selectedIntervalVersion,setSelectedIntervalVersion]=useState('');
  const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services')]);setRows(worklist??[]);setMetrics(stats??{});setCriticalNotifications(critical??[]);setCatalog(versions??[]);setCatalogServices(services??[]);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
@@ -15,6 +15,12 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
  }
  function form(e:FormEvent<HTMLFormElement>,fn:(d:FormData)=>void){e.preventDefault();fn(new FormData(e.currentTarget));}
  async function show(id:string){setSelected(id);setResults([]);try{setResults(await call<Row[]>(base+'/cases/'+id+'/results'));}catch(e){setError(String(e));}}
+ async function showIntervals(id:string){
+  if(selectedIntervalVersion===id){setSelectedIntervalVersion('');return;}
+  setSelectedIntervalVersion(id);
+  try{const list=await call<Row[]>(base+'/catalog/'+id+'/reference-intervals');setIntervals(prev=>({...prev,[id]:list??[]}));}
+  catch(e){setError(String(e));}
+ }
  const val=(d:FormData,k:string)=>String(d.get(k)??'');
  return <section className="panel"><div className="split-heading"><h2>Laboratory workspace</h2><button className="quiet" onClick={()=>void load()}>Refresh</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -64,6 +70,32 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
   {catalog.map(v=><article className="list-row" key={String(v.id)}>
    <strong>{String(v.test_code)} · {String(v.display_name)} · v{String(v.version_number)} · {String(v.status)}</strong>
    <small>{String(v.service_name)} · {String(v.specimen_type)} · {String(v.result_type)} · {String(v.unit??'no unit')} · {String(v.reference_range_text??'no reference range')}</small>
+   <button type="button" className="quiet" onClick={()=>void showIntervals(String(v.id))}>
+    {selectedIntervalVersion===String(v.id)?'Hide reference intervals':'Manage reference intervals'}
+   </button>
+   {selectedIntervalVersion===String(v.id)&&<>
+    <small>Age bands are in days. The upper age bound is exclusive. Exact sex profiles take priority over ANY; patients without a date of birth use the unbounded ANY profile or the catalogue default.</small>
+    {(intervals[String(v.id)]??[]).map(interval=><small key={String(interval.id)}>
+     {String(interval.sex_code)} · {String(interval.age_min_days)} to {String(interval.age_max_days??'no upper limit')} days · {String(interval.reference_range_text??'numeric bounds')} · reference {String(interval.reference_low??'')} to {String(interval.reference_high??'')} · critical {String(interval.critical_low??'')} to {String(interval.critical_high??'')} {String(interval.unit)}
+    </small>)}
+    {v.status==='DRAFT'&&<form className="stack" onSubmit={e=>form(e,d=>void action('/catalog/'+String(v.id)+'/reference-intervals','POST',{
+      sexCode:val(d,'sexCode'),ageMinDays:val(d,'ageMinDays')||0,ageMaxDays:val(d,'ageMaxDays')||null,
+      unit:val(d,'intervalUnit'),referenceRangeText:val(d,'intervalRangeText')||null,
+      referenceLow:val(d,'intervalReferenceLow')||null,referenceHigh:val(d,'intervalReferenceHigh')||null,
+      criticalLow:val(d,'intervalCriticalLow')||null,criticalHigh:val(d,'intervalCriticalHigh')||null
+    }))}>
+     <select name="sexCode"><option>ANY</option><option>MALE</option><option>FEMALE</option><option>UNKNOWN</option></select>
+     <input name="ageMinDays" type="number" min="0" defaultValue="0" placeholder="Minimum age in days"/>
+     <input name="ageMaxDays" type="number" min="1" placeholder="Maximum age in days, exclusive"/>
+     <input name="intervalUnit" defaultValue={String(v.unit??'')} required placeholder="Unit"/>
+     <input name="intervalRangeText" placeholder="Reference interval description"/>
+     <input name="intervalReferenceLow" type="number" step="any" placeholder="Reference low"/>
+     <input name="intervalReferenceHigh" type="number" step="any" placeholder="Reference high"/>
+     <input name="intervalCriticalLow" type="number" step="any" placeholder="Critical low"/>
+     <input name="intervalCriticalHigh" type="number" step="any" placeholder="Critical high"/>
+     <button disabled={busy}>Add reference interval</button>
+    </form>}
+   </>}
    {v.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/catalog/'+String(v.id)+'/approve','POST',{note:val(d,'catalogNote')}))}>
     <input name="catalogNote" placeholder="Independent clinical approval note" required/>
     <button disabled={busy}>Approve version</button>
