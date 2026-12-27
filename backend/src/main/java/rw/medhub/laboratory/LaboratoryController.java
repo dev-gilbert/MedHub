@@ -36,6 +36,17 @@ public class LaboratoryController {
             r.referenceRangeText(),r.referenceLow(),r.referenceHigh(),r.criticalLow(),r.criticalHigh(),
             r.effectiveFrom(),r.effectiveTo())));
     }
+    @GetMapping("/catalog/{id}/reference-intervals")
+    public List<Map<String,Object>> referenceIntervals(@PathVariable UUID facilityId,@PathVariable UUID id) {
+        return lab.referenceIntervals(facilityId,id);
+    }
+    @PostMapping("/catalog/{id}/reference-intervals") @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,UUID> addReferenceInterval(@PathVariable UUID facilityId,@PathVariable UUID id,
+        @Valid @RequestBody ReferenceIntervalRequest r) {
+        return Map.of("id",lab.addReferenceInterval(facilityId,id,new LaboratoryService.ReferenceIntervalInput(
+            r.sexCode(),r.ageMinDays(),r.ageMaxDays(),r.unit(),r.referenceRangeText(),r.referenceLow(),
+            r.referenceHigh(),r.criticalLow(),r.criticalHigh())));
+    }
     @PostMapping("/catalog/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void approveCatalogVersion(@PathVariable UUID facilityId,@PathVariable UUID id,@Valid @RequestBody Acknowledgement r) {
         lab.approveCatalogVersion(facilityId,id,r.note());
@@ -85,6 +96,13 @@ public class LaboratoryController {
         @Digits(integer=12,fraction=4) BigDecimal criticalLow,
         @Digits(integer=12,fraction=4) BigDecimal criticalHigh,
         LocalDate effectiveFrom,LocalDate effectiveTo) {}
+    public record ReferenceIntervalRequest(@NotBlank @Size(max=12) String sexCode,
+        @Min(0) Integer ageMinDays,@Min(1) Integer ageMaxDays,@NotBlank @Size(max=40) String unit,
+        @Size(max=1000) String referenceRangeText,
+        @Digits(integer=12,fraction=4) BigDecimal referenceLow,
+        @Digits(integer=12,fraction=4) BigDecimal referenceHigh,
+        @Digits(integer=12,fraction=4) BigDecimal criticalLow,
+        @Digits(integer=12,fraction=4) BigDecimal criticalHigh) {}
     public record OrderRequest(@NotNull UUID orderId) {}
     public record SpecimenRequest(@NotBlank String action,@Size(max=500) String detail) {}
     public record DraftRequest(@Size(max=20000) String resultText,
