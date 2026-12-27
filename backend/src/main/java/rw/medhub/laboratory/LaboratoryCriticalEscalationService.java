@@ -127,8 +127,16 @@ public class LaboratoryCriticalEscalationService {
         String reason=required(note);
         if(reason.length()<5) throw new IllegalArgumentException("A clinical acknowledgement note is required");
         Map<String,Object> event=db.queryForMap("""
-            select notification_id,recipient_user_id,status from lab_critical_escalation_events
-            where tenant_id=? and facility_id=? and id=? for update
+            select e.notification_id,e.recipient_user_id,e.status
+            from lab_critical_escalation_events e
+            join lab_critical_notifications n on n.tenant_id=e.tenant_id
+              and n.facility_id=e.facility_id and n.id=e.notification_id
+            join lab_cases c on c.tenant_id=n.tenant_id and c.facility_id=n.facility_id and c.id=n.case_id
+            join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
+            join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
+              and a.patient_id=o.patient_id and a.access_status='ACTIVE'
+            join patient_records p on p.tenant_id=o.tenant_id and p.id=o.patient_id and p.record_status='ACTIVE'
+            where e.tenant_id=? and e.facility_id=? and e.id=? for update of e
             """,tenant,facility,eventId);
         if(!user.equals(event.get("recipient_user_id")))
             throw new AccessDeniedException("Only the assigned escalation recipient may acknowledge this result");
