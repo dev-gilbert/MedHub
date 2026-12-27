@@ -78,38 +78,71 @@ DECLARE
   lot_medication uuid;
   lot_expiry date;
   available numeric(12,3);
+  lot_unit_cost numeric(14,2);
+  lot_cost_currency char(3);
+  next_unit_cost numeric(14,2);
+  next_cost_currency char(3);
   prescription_medication uuid;
   prescription_quantity numeric(12,3);
+  prescription_dispensed_quantity numeric(12,3);
   prescription_status text;
   delta numeric(12,3);
 BEGIN
- SELECT medication_id,expiry_date,on_hand_quantity
- INTO lot_medication,lot_expiry,available
- FROM public.pharmacy_lots
- WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id
- FOR UPDATE;
- IF NOT FOUND THEN RAISE EXCEPTION 'Pharmacy lot not found' USING ERRCODE='23503'; END IF;
-
- delta:=CASE
-   WHEN NEW.kind IN ('RECEIPT','ADJUST_IN') THEN NEW.quantity
-   WHEN NEW.kind='QUARANTINE_IN' THEN 0
-   ELSE -NEW.quantity END;
- IF delta<0 AND available<NEW.quantity THEN
-  RAISE EXCEPTION 'Insufficient pharmacy stock' USING ERRCODE='23514';
- END IF;
- IF NEW.kind='DISPENSE' THEN
-  IF lot_expiry<current_date THEN RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514'; END IF;
-  SELECT medication_id,quantity,status INTO prescription_medication,prescription_quantity,prescription_status
-  FROM public.pharmacy_prescriptions
-  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id FOR UPDATE;
-  IF NOT FOUND OR prescription_status<>'APPROVED'
-    OR prescription_medication<>lot_medication OR prescription_quantity<>NEW.quantity THEN
-   RAISE EXCEPTION 'Dispense must match an approved prescription and its full quantity' USING ERRCODE='23514';
+  SELECT medication_id,expiry_date,on_hand_quantity,unit_cost,cost_currency
+    INTO lot_medication,lot_expiry,available,lot_unit_cost,lot_cost_currency
+  FROM public.pharmacy_lots
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pharmacy lot not found' USING ERRCODE='23503';
   END IF;
- END IF;
- UPDATE public.pharmacy_lots SET on_hand_quantity=on_hand_quantity+delta
- WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id;
- RETURN NEW;
+
+  delta:=CASE
+    WHEN NEW.kind IN ('RECEIPT','ADJUST_IN') THEN NEW.quantity
+    WHEN NEW.kind='QUARANTINE_IN' THEN 0
+    ELSE -NEW.quantity END;
+  IF delta<0 AND available<NEW.quantity THEN
+    RAISE EXCEPTION 'Insufficient pharmacy stock' USING ERRCODE='23514';
+  END IF;
+  IF delta<0 AND (NEW.unit_cost IS DISTINCT FROM lot_unit_cost OR NEW.cost_currency<>lot_cost_currency) THEN
+    RAISE EXCEPTION 'Stock outflow must use the current immutable lot cost basis' USING ERRCODE='23514';
+  END IF;
+
+  IF NEW.kind='DISPENSE' THEN
+    IF lot_expiry<current_date THEN
+      RAISE EXCEPTION 'Expired medication lot cannot be dispensed' USING ERRCODE='23514';
+    END IF;
+    SELECT medication_id,quantity,status,dispensed_quantity INTO prescription_medication,prescription_quantity,prescription_status,prescription_dispensed_quantity
+    FROM public.pharmacy_prescriptions
+    WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.prescription_id
+    FOR UPDATE;
+    IF NOT FOUND OR prescription_status NOT IN ('APPROVED','PARTIALLY_DISPENSED')
+       OR prescription_medication<>lot_medication OR prescription_quantity-prescription_dispensed_quantity<NEW.quantity THEN
+      RAISE EXCEPTION 'Dispense must match an approved prescription and outstanding quantity' USING ERRCODE='23514';
+    END IF;
+  END IF;
+
+  next_cost_currency:=lot_cost_currency;
+  IF delta>0 THEN
+    IF available=0 THEN
+      next_unit_cost:=NEW.unit_cost;
+      next_cost_currency:=NEW.cost_currency;
+    ELSIF lot_unit_cost IS NULL OR NEW.unit_cost IS NULL
+       OR lot_cost_currency<>NEW.cost_currency THEN
+      next_unit_cost:=NULL;
+    ELSE
+      next_unit_cost:=round(((available*lot_unit_cost)+(NEW.quantity*NEW.unit_cost))/(available+NEW.quantity),2);
+    END IF;
+  ELSE
+    next_unit_cost:=lot_unit_cost;
+  END IF;
+
+  UPDATE public.pharmacy_lots
+    SET on_hand_quantity=on_hand_quantity+delta,
+        unit_cost=next_unit_cost,
+        cost_currency=next_cost_currency
+  WHERE tenant_id=NEW.tenant_id AND facility_id=NEW.facility_id AND id=NEW.lot_id;
+  RETURN NEW;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_dispense_return()
