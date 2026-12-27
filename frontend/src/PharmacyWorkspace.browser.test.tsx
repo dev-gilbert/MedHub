@@ -55,7 +55,9 @@ describe('PharmacyWorkspace browser interactions',()=>{
   await act(async()=>{returnForm!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));});
   const returnCall=calls.find(c=>c.path.endsWith('/returns'));
   expect(returnCall).toBeTruthy();
-  expect(JSON.parse(String(returnCall!.init?.body))).toEqual({quantity:'0.5',reason:'Synthetic unused medicine',confirmedUnadministered:true,idempotencyKey:'browser-return-1'});
+  expect(JSON.parse(String(returnCall!.init?.body))).toEqual({quantity:'0.5',reason:'Synthetic unused medicine',
+   confirmedUnadministered:true,condition:'UNKNOWN',storageIntegrityConfirmed:false,restockRequested:false,
+   restockApprovalNote:null,idempotencyKey:'browser-return-1'});
  });
  it('cancels an unfilled prescription with a reason',async()=>{
   let current={...prescription};const calls:Array<{path:string;init?:RequestInit}>=[];
