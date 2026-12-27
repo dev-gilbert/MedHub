@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
- const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
+ const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[escalations,setEscalations]=useState<Row[]>([]),[analyzerMessages,setAnalyzerMessages]=useState<Row[]>([]),[panels,setPanels]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[intervals,setIntervals]=useState<Record<string,Row[]>>({}),[selectedIntervalVersion,setSelectedIntervalVersion]=useState('');
- const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services')]);setRows(worklist??[]);setMetrics(stats??{});setCriticalNotifications(critical??[]);setCatalog(versions??[]);setCatalogServices(services??[]);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services,escalated,analyzer,panelRows]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services'),call<Row[]>(base+'/critical-escalations').catch(()=>[]),call<Row[]>(base+'/integrations/review-queue').catch(()=>[]),call<Row[]>(base+'/panels').catch(()=>[])]);setRows(worklist??[]);setMetrics(stats??{});setCriticalNotifications(critical??[]);setCatalog(versions??[]);setCatalogServices(services??[]);setEscalations(escalated??[]);setAnalyzerMessages(analyzer??[]);setPanels(panelRows??[]);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
   setBusy(true);setError('');setNotice('');
@@ -36,6 +36,58 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
    {n.status==='ACKNOWLEDGED'&&<small>Acknowledged {String(n.acknowledged_at)} · {String(n.acknowledgement_note)}</small>}
   </article>)}
  </section>}
+ {escalations.length>0&&<section className="panel critical-results" aria-label="Escalated critical result inbox">
+  <h3>Backup critical-result escalation inbox</h3>
+  {escalations.map(e=><article className="list-row" key={String(e.id)}>
+   <strong>Escalation level {String(e.escalation_level)} · {String(e.order_number)} · {String(e.status)}</strong>
+   <small>Patient {String(e.patient_id)} · {String(e.critical_reason)} · {String(e.result_text)} · delivered {String(e.delivered_at)}</small>
+   {e.status==='PENDING'&&<form className="inline-form" onSubmit={ev=>form(ev,d=>void action('/critical-escalations/'+String(e.id)+'/acknowledge','POST',{note:val(d,'escalationNote')}))}>
+    <input name="escalationNote" placeholder="Clinical action taken / acknowledgement" required minLength={5} maxLength={4000}/>
+    <button disabled={busy}>Acknowledge escalation</button>
+   </form>}
+   {e.status==='ACKNOWLEDGED'&&<small>Acknowledged {String(e.acknowledged_at)} · {String(e.acknowledgement_note)}</small>}
+  </article>)}
+ </section>}
+ {analyzerMessages.length>0&&<section className="panel" aria-label="Analyzer integration review queue">
+  <h3>Analyzer integration review queue</h3>
+  <p>Analyzer messages are quarantined. Acceptance records reviewer disposition and does not verify or publish a clinical result.</p>
+  {analyzerMessages.map(m=><article className="list-row" key={String(m.id)}>
+   <strong>{String(m.external_test_code)} · {String(m.specimen_reference)} · {String(m.status)}</strong>
+   <small>{String(m.adapter_code)} · message {String(m.external_message_id)} · value {String(m.result_value)} {String(m.result_unit??'')} · observed {String(m.observed_at??'not supplied')}</small>
+   <form className="inline-form" onSubmit={ev=>form(ev,d=>void action('/integrations/messages/'+String(m.id)+'/decision','POST',{accept:val(d,'accept')==='true',note:val(d,'reviewNote')}))}>
+    <select name="accept"><option value="true">Accept for clinical review</option><option value="false">Reject</option></select>
+    <input name="reviewNote" placeholder="Review decision and reason" required minLength={5} maxLength={4000}/>
+    <button disabled={busy}>Record decision</button>
+   </form>
+  </article>)}
+ </section>}
+ <section className="panel" aria-label="Laboratory panel governance">
+  <h3>Laboratory panels</h3>
+  <p>Panel versions may contain only independently approved test catalogue versions. Approve each panel through a different reviewer.</p>
+  <form className="inline-form" onSubmit={e=>form(e,d=>void action('/panels','POST',{panelCode:val(d,'panelCode'),displayName:val(d,'panelName')}))}>
+   <input name="panelCode" placeholder="Panel code" required maxLength={80}/>
+   <input name="panelName" placeholder="Panel display name" required maxLength={180}/>
+   <button disabled={busy}>Create panel draft</button>
+  </form>
+  {panels.map(panel=><article className="list-row" key={String(panel.id)}>
+   <strong>{String(panel.panel_code)} · {String(panel.display_name)} · v{String(panel.version_number)} · {String(panel.status)}</strong>
+   <small>{String(panel.test_count)} tests</small>
+   {panel.status==='DRAFT'&&<>
+    <form className="inline-form" onSubmit={e=>form(e,d=>void action('/panels/'+String(panel.id)+'/items','POST',{
+      catalogVersionId:val(d,'catalogVersionId'),displayOrder:Number(val(d,'displayOrder')),required:val(d,'required')==='on'
+    }))}>
+     <select name="catalogVersionId" required><option value="">Select approved test</option>{catalog.filter(v=>v.status==='APPROVED').map(v=><option key={String(v.id)} value={String(v.id)}>{String(v.test_code)} · {String(v.display_name)} v{String(v.version_number)}</option>)}</select>
+     <input name="displayOrder" type="number" min="1" defaultValue={String(Number(panel.test_count??0)+1)} required/>
+     <label><input type="checkbox" name="required" defaultChecked/> Required</label>
+     <button disabled={busy}>Add test</button>
+    </form>
+    <form className="inline-form" onSubmit={e=>form(e,d=>void action('/panels/'+String(panel.id)+'/approve','POST',{note:val(d,'panelApprovalNote')}))}>
+     <input name="panelApprovalNote" placeholder="Independent panel approval note" required/>
+     <button disabled={busy}>Approve panel</button>
+    </form>
+   </>}
+  </article>)}
+ </section>
  {metrics&&<section className="list-row"><strong>Turnaround and worklist aging · last 30 days</strong>
   <small>Total {String(metrics.total_cases??0)} · completed {String(metrics.completed_cases??0)} · rejected {String(metrics.rejected_cases??0)} · open {String(metrics.open_cases??0)}</small>
   <small>Order to collection avg {String(metrics.order_to_collection_avg_minutes??0)} min · collection to receipt {String(metrics.collection_to_receipt_avg_minutes??0)} min · receipt to verification {String(metrics.receipt_to_verification_avg_minutes??0)} min</small>
