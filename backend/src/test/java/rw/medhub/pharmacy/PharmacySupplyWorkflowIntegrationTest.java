@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,13 @@ class PharmacySupplyWorkflowIntegrationTest {
             .issuer("https://medhub.test").subject(user.toString()).build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
         return new Fixture(tenant,facility,destinationFacility,user,medication);
+    }
+
+    private void authenticate(Fixture f) {
+        TenantContext.setTenantId(f.tenant());
+        Jwt jwt=Jwt.withTokenValue("synthetic-supply-"+UUID.randomUUID()).header("alg","none")
+            .issuer("https://medhub.test").subject(f.user().toString()).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
     }
 
     private <T> T inTenant(Fixture f,java.util.function.Supplier<T> query) {
@@ -172,4 +180,41 @@ class PharmacySupplyWorkflowIntegrationTest {
         assertTrue(types.contains("NEAR_EXPIRY"));
         assertTrue(types.contains("EXPIRED_LOT"));
     }
+
+    @Test void concurrentDuplicateGoodsReceiptIsSerializedAndPostsOnce() throws Exception {
+        Fixture f=fixture();
+        UUID supplier=supply.supplier(f.facility(),"SYN-RACE-SUP","Synthetic race supplier",null,null);
+        UUID order=supply.purchaseOrder(f.facility(),supplier,"SYN-RACE-PO",
+            List.of(new PharmacySupplyService.PurchaseLine(f.medication(),new BigDecimal("5"),new BigDecimal("2.00"))));
+        supply.approvePurchaseOrder(f.facility(),order);
+        UUID lineId=inTenant(f,()->db.queryForObject(
+            "select id from pharmacy_purchase_order_lines where tenant_id=? and purchase_order_id=?",
+            UUID.class,f.tenant(),order));
+        var line=new PharmacySupplyService.ReceiptLine(lineId,"SYN-RACE-LOT",LocalDate.now().plusDays(90),new BigDecimal("5"));
+        CountDownLatch start=new CountDownLatch(1);
+        ExecutorService pool=Executors.newFixedThreadPool(2);
+        try {
+            Callable<UUID> task=()->{
+                authenticate(f);
+                try {
+                    start.await();
+                    return supply.receive(f.facility(),order,"SYN-RACE-GRN","same-concurrent-receipt-key",List.of(line));
+                } finally { TenantContext.clear();SecurityContextHolder.clearContext(); }
+            };
+            Future<UUID> first=pool.submit(task),second=pool.submit(task);
+            start.countDown();
+            UUID a=first.get(15,TimeUnit.SECONDS),b=second.get(15,TimeUnit.SECONDS);
+            assertEquals(a,b,"The same idempotency key must resolve to one receipt");
+            assertEquals(Integer.valueOf(1),inTenant(f,()->db.queryForObject(
+                "select count(*) from pharmacy_goods_receipts where tenant_id=? and facility_id=? and idempotency_key=?",
+                Integer.class,f.tenant(),f.facility(),"same-concurrent-receipt-key")));
+            assertEquals(Integer.valueOf(1),inTenant(f,()->db.queryForObject(
+                "select count(*) from pharmacy_goods_receipt_lines where tenant_id=? and receipt_id=?",
+                Integer.class,f.tenant(),a)));
+            assertEquals(new BigDecimal("5.000"),inTenant(f,()->db.queryForObject(
+                "select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and lot_number='SYN-RACE-LOT'",
+                BigDecimal.class,f.tenant(),f.facility())));
+        } finally { pool.shutdownNow(); }
+    }
+
 }
