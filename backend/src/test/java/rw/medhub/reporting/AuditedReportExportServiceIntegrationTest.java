@@ -191,6 +191,10 @@ class AuditedReportExportServiceIntegrationTest {
             assertEquals("CONSENT_REVOKED",revokedDownload.errorCode());
             assertEquals("REVOKED",tx.execute(status->jdbc.queryForObject(
                 "select status from report_export_requests where tenant_id=? and id=?",String.class,tenant,receipt.id())));
+            assertEquals(Integer.valueOf(1),tx.execute(status->jdbc.queryForObject("""
+                select count(*) from report_export_download_events where tenant_id=? and export_id=?
+                  and outcome='REVOKED' and reason_code='CONSENT_REVOKED'
+                """,Integer.class,tenant,receipt.id())));
             assertFalse(Files.exists(EXPORT_DIR.resolve(tenant.toString()).resolve(facility.toString()).resolve(receipt.id()+".csv")),
                 "A withdrawn consent must invalidate and delete the private export");
             assertThrows(org.springframework.security.access.AccessDeniedException.class,()->exports.requestSecondaryUse(
