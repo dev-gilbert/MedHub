@@ -214,7 +214,7 @@ class PharmacySupplyWorkflowIntegrationTest {
             assertEquals(new BigDecimal("5.000"),inTenant(f,()->db.queryForObject(
                 "select on_hand_quantity from pharmacy_lots where tenant_id=? and facility_id=? and lot_number='SYN-RACE-LOT'",
                 BigDecimal.class,f.tenant(),f.facility())));
-            assertEquals(new BigDecimal("2.0000"),inTenant(f,()->db.queryForObject(
+            assertEquals(new BigDecimal("2.00"),inTenant(f,()->db.queryForObject(
                 "select unit_cost from pharmacy_lots where tenant_id=? and facility_id=? and lot_number='SYN-RACE-LOT'",
                 BigDecimal.class,f.tenant(),f.facility())));
         } finally { pool.shutdownNow(); }
