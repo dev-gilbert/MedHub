@@ -157,6 +157,7 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
    if(path.endsWith('/worklist'))return [] as T;
    if(path.endsWith('/metrics/turnaround'))return {} as T;
    if(path.endsWith('/critical-notifications'))return [] as T;
+   if(path.endsWith('/catalog/services'))return [{service_id:'service-1',service_version_id:'service-version-1',service_code:'SYN-SVC',service_name:'Synthetic service',version_number:1}] as T;
    if(path.endsWith('/catalog')&&init?.method!=='POST')return [{...version,status}] as T;
    if(path.endsWith('/catalog')&&init?.method==='POST')return {id:'catalog-version-1'} as T;
    if(path.endsWith('/catalog/catalog-version-1/approve')){status='APPROVED';return undefined as T;}
@@ -165,9 +166,10 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
   await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
   const create=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="serviceId"]'))!;
-  const values:Record<string,string>={serviceId:'service-1',serviceVersionId:'service-version-1',
-   testCode:'SYN-TEST',displayName:'Synthetic test',specimenType:'SERUM',referenceRangeText:'Synthetic range'};
+  const values:Record<string,string>={testCode:'SYN-TEST',displayName:'Synthetic test',
+   specimenType:'SERUM',referenceRangeText:'Synthetic range'};
   Object.entries(values).forEach(([name,value])=>{(create.querySelector('[name="'+name+'"]') as HTMLInputElement).value=value;});
+  (create.querySelector('[name="serviceVersion"]') as HTMLSelectElement).value='service-1|service-version-1';
   (create.querySelector('[name="resultType"]') as HTMLSelectElement).value='TEXT';
   await act(async()=>create.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   const createPost=calls.find(x=>x.path.endsWith('/catalog')&&x.init?.method==='POST');
