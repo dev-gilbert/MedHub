@@ -101,8 +101,14 @@ public class AuditedReportExportService {
             jdbc.query(sql,rs->{while(rs.next()){
                 if(lines.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
                 UUID patientId=rs.getObject(1,UUID.class);
-                if(secondaryUse) consent.requireProcessingConsent(facilityId,patientId,"DATA_PROCESSING","RESEARCH",
-                    policyVersion,requiredScope);
+                if(secondaryUse) {
+                    consent.requireProcessingConsent(facilityId,patientId,"DATA_PROCESSING","RESEARCH",
+                        policyVersion,requiredScope);
+                    jdbc.update("""
+                        insert into report_export_consent_subjects(tenant_id,facility_id,export_id,patient_id,policy_version,required_scope)
+                        values(?,?,?,?,?,?::jsonb)
+                        """,tenant,facilityId,exportId,patientId,policyVersion,requiredScope);
+                }
                 List<String> cells=new ArrayList<>();
                 for(int i=1;i<=selected.size();i++) cells.add(csv(rs.getString(i+1)));
                 lines.add(String.join(",",cells));
@@ -160,10 +166,11 @@ public class AuditedReportExportService {
         require(facilityId,"report.export.download");
         UUID tenant=tenant(),actor=actor(tenant);
         var row=jdbc.query("""
-          select object_key,checksum_sha256,expires_at,status,requested_by
+          select object_key,checksum_sha256,expires_at,status,requested_by,processing_purpose_code,policy_version
             from report_export_requests where tenant_id=? and facility_id=? and id=? for update
           """,rs->rs.next()?new ExportRow(rs.getString("object_key"),rs.getString("checksum_sha256"),
-            rs.getObject("expires_at",OffsetDateTime.class),rs.getString("status"),rs.getObject("requested_by",UUID.class)):null,
+            rs.getObject("expires_at",OffsetDateTime.class),rs.getString("status"),rs.getObject("requested_by",UUID.class),
+            rs.getString("processing_purpose_code"),rs.getString("policy_version")):null,
           tenant,facilityId,exportId);
         if(row==null) throw new IllegalArgumentException("Export was not found");
         if(!"READY".equals(row.status())) throw new IllegalStateException("Export is not available for download");
@@ -174,6 +181,26 @@ public class AuditedReportExportService {
             audit.record("report.export.download.expired","report_export",exportId.toString(),AuditEventService.Outcome.DENIED,
                 "EXPORT_EXPIRED",null,facilityId,Map.of());
             return new DownloadDecision(null,"EXPORT_EXPIRED");
+        }
+        if("RESEARCH".equals(row.processingPurposeCode())) {
+            try {
+                List<Map<String,Object>> subjects=jdbc.queryForList("""
+                    select patient_id,required_scope from report_export_consent_subjects
+                    where tenant_id=? and facility_id=? and export_id=? order by patient_id
+                    """,tenant,facilityId,exportId);
+                for(Map<String,Object> subject:subjects) {
+                    consent.requireProcessingConsent(facilityId,(UUID)subject.get("patient_id"),
+                        "DATA_PROCESSING","RESEARCH",row.policyVersion(),subject.get("required_scope").toString());
+                }
+            } catch(AccessDeniedException denied) {
+                jdbc.update("update report_export_requests set status='REVOKED',failure_code='CONSENT_REVOKED',updated_at=now() where tenant_id=? and facility_id=? and id=?",
+                    tenant,facilityId,exportId);
+                deletePrivateObjectAfterCommit(row.objectKey());
+                downloadEvent(tenant,facilityId,exportId,actor,"REVOKED","CONSENT_REVOKED");
+                audit.record("report.export.download.revoked","report_export",exportId.toString(),
+                    AuditEventService.Outcome.DENIED,"CONSENT_REVOKED",null,facilityId,Map.of());
+                return new DownloadDecision(null,"CONSENT_REVOKED");
+            }
         }
         Path path=storageRoot.resolve(row.objectKey()).normalize();
         if(!path.startsWith(storageRoot) || !Files.isRegularFile(path)){
@@ -266,5 +293,5 @@ public class AuditedReportExportService {
     public record ExportReceipt(UUID id,String status,long rowCount,OffsetDateTime expiresAt,List<String> columns){}
     public record DownloadFile(byte[] bytes,String fileName){}
     public record DownloadDecision(DownloadFile file,String errorCode){}
-    private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy){}
+    private record ExportRow(String objectKey,String checksum,OffsetDateTime expiresAt,String status,UUID requestedBy,String processingPurposeCode,String policyVersion){}
 }
