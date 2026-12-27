@@ -211,9 +211,9 @@ BEGIN
         WHERE ack.tenant_id=n.tenant_id AND ack.facility_id=n.facility_id
           AND ack.notification_id=n.id AND ack.status IN ('ACKNOWLEDGED','EXHAUSTED'))
       AND (
-        (e.id IS NULL AND n.created_at+p.response_window_minutes*interval '1 minute'<=now())
+        (e.notification_id IS NULL AND n.created_at+p.response_window_minutes*interval '1 minute'<=now())
         OR
-        (e.id IS NOT NULL AND e.created_at+p.repeat_interval_minutes*interval '1 minute'<=now()
+        (e.notification_id IS NOT NULL AND e.created_at+p.repeat_interval_minutes*interval '1 minute'<=now()
           AND e.escalation_level<p.max_levels
           AND e.escalation_level=(SELECT max(e2.escalation_level) FROM public.lab_critical_escalation_events e2
             WHERE e2.tenant_id=n.tenant_id AND e2.facility_id=n.facility_id AND e2.notification_id=n.id))
