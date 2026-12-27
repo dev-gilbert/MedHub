@@ -226,4 +226,44 @@ describe('PharmacyWorkspace browser interactions',()=>{
   expect(host.textContent).toContain('Approved by original prescriber. Dispense only the approved substitute.');
  });
 
+ it('submits structured dose safeguards and records a medication allergy',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/catalog')&&init?.method!=='POST')return [{id:'med-1',code:'SYN-1',name:'Synthetic medicine',strength:'10 mg',unit:'tablet',active:true}] as T;
+   return [] as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(PharmacyWorkspace,{facilityId:facility,call}));});
+  const prescription=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="doseInstruction"]'))!;
+  const prescriptionValues:Record<string,string>={
+   patientId:'patient-synthetic',encounterId:'encounter-synthetic',quantity:'1',
+   doseInstruction:'2 mg',routeCode:'ORAL',frequencyInstruction:'twice daily',
+   durationInstruction:'5 days',doseAmount:'2',doseUnit:'mg',frequencyPerDay:'2',
+   durationDays:'5',instructions:'Synthetic governed prescription'
+  };
+  for(const [name,value] of Object.entries(prescriptionValues)){
+   const field=prescription.querySelector<HTMLInputElement|HTMLSelectElement>('[name="'+name+'"]')!;
+   field.value=value;
+  }
+  await act(async()=>prescription.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const prescriptionPost=calls.find(x=>x.path.endsWith('/prescriptions')&&x.init?.method==='POST');
+  expect(JSON.parse(String(prescriptionPost?.init?.body))).toMatchObject({
+   doseAmount:'2',doseUnit:'mg',frequencyPerDay:'2',durationDays:'5'
+  });
+
+  const allergy=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="allergyPatientId"]'))!;
+  const allergyValues:Record<string,string>={allergyPatientId:'patient-synthetic',medicationId:'med-1',
+   allergenCode:'SYN-ALLERGEN',allergenLabel:'Synthetic medicine',reaction:'Synthetic rash',severity:'SEVERE'};
+  for(const [name,value] of Object.entries(allergyValues)){
+   const field=allergy.querySelector<HTMLInputElement|HTMLSelectElement>('[name="'+name+'"]')!;
+   field.value=value;
+  }
+  await act(async()=>allergy.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const allergyPost=calls.find(x=>x.path.endsWith('/safety/patients/patient-synthetic/allergies'));
+  expect(JSON.parse(String(allergyPost?.init?.body))).toMatchObject({
+   medicationId:'med-1',allergenCode:'SYN-ALLERGEN',severity:'SEVERE'
+  });
+ });
+
 });
