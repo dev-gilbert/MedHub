@@ -89,7 +89,7 @@ public class AuditedReportExportService {
         Path written=null;
         try{
             List<String> selected=input.columns();
-            String projection=selected.stream().map(PATIENT_COLUMNS::get).collect(java.util.stream.Collectors.joining(","));
+            String projection=selected.stream().map(k->PATIENT_COLUMNS.get(k)+" as "+k).collect(java.util.stream.Collectors.joining(","));
             String recordStatus=status==null?"ACTIVE":status.toString();
             String lockClause=secondaryUse?" for share of p,a":"";
             String sql="select p.id,"+projection+" from patient_records p join patient_facility_access a "+
@@ -99,9 +99,10 @@ public class AuditedReportExportService {
             List<String> lines=new ArrayList<>();
             lines.add(selected.stream().map(AuditedReportExportService::csv).collect(java.util.stream.Collectors.joining(",")));
             Object[] args=new Object[]{facilityId,tenant,recordStatus};
-            jdbc.query(sql,rs->{while(rs.next()){
-                if(lines.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
-                UUID patientId=rs.getObject(1,UUID.class);
+            List<Map<String,Object>> rows=jdbc.queryForList(sql,args);
+            if(rows.size()>50000) throw new IllegalStateException("Export exceeds the 50,000-row safety limit");
+            for(Map<String,Object> row:rows) {
+                UUID patientId=(UUID)row.get("patient_id");
                 if(secondaryUse) {
                     consent.requireProcessingConsent(facilityId,patientId,"DATA_PROCESSING","RESEARCH",
                         policyVersion,requiredScope);
@@ -111,11 +112,12 @@ public class AuditedReportExportService {
                         """,tenant,facilityId,exportId,patientId,policyVersion,requiredScope);
                 }
                 List<String> cells=new ArrayList<>();
-                for(int i=1;i<=selected.size();i++) cells.add(csv(rs.getString(i+1)));
+                for(String column:selected) {
+                    Object value=row.get(column);
+                    cells.add(csv(value==null?null:value.toString()));
+                }
                 lines.add(String.join(",",cells));
             }
-            return null;
-            },args);
             byte[] bytes=(String.join("\r\n",lines)+"\r\n").getBytes(StandardCharsets.UTF_8);
             String checksum=sha256(bytes);
             Path directory=storageRoot.resolve(tenant.toString()).resolve(facilityId.toString()).normalize();
