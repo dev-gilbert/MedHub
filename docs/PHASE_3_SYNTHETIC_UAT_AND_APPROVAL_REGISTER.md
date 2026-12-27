@@ -17,9 +17,13 @@ This register separates engineering verification from clinical, privacy, securit
 | Laboratory turnaround and queue aging | `LaboratoryWorkflowIntegrationTest` | Facility-scoped 30-day metrics for collection, receipt, verification, open queue and aged requests |
 | Laboratory concurrency and authorization | `LaboratoryWorkflowIntegrationTest`, `LaboratoryServiceTest` | Concurrent collection is serialized; permission checks fail closed; final records cannot be rewritten |
 | Laboratory browser interactions | `LaboratoryWorkspace.browser.test.tsx` | Registration, collection, receipt, result draft, verification, recollection and critical-result acknowledgement interactions |
-| Critical-result notification and acknowledgement | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Manually flagged critical result creates an in-app notification for the ordering clinician; only that clinician can acknowledge; acknowledgement history is immutable |
+| Critical-result notification and acknowledgement | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Manually flagged or threshold-triggered critical result creates an in-app notification for the ordering clinician; only that clinician can acknowledge; acknowledgement history is immutable |
+| Versioned laboratory catalogue | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Facility test versions are pinned to cases; draft/approve/retire lifecycle enforces independent verifier approval and immutable approved content |
+| Numeric laboratory result validation | `LaboratoryWorkflowIntegrationTest`, `LaboratoryWorkspace.browser.test.tsx` | Numeric values require the catalogue unit; approved reference and critical thresholds determine result flags; critical values trigger notification; amendments retain range snapshots |
 | Pharmacy prescription lifecycle | `PharmacyWorkflowIntegrationTest` | Independent review, pending/approved cancellation, partial and final dispensing, idempotent retries, cancellation and dispense returns requiring explicit unadministered attestation |
 | Prescription directions and signature provenance | `PharmacyWorkflowIntegrationTest`, `PharmacyWorkspace.browser.test.tsx` | New prescriptions require prescriber-authored dose, route, frequency and duration; signed user/time and directions are immutable |
+| Medication administration record | `PharmacyWorkflowIntegrationTest`, `PharmacyWorkspace.browser.test.tsx` | Append-only ADMINISTERED, NOT_GIVEN and HELD events; prescribed-route, lot-expiry, active-patient and remaining-quantity checks; patient history displays administration events |
+| Prescriber-approved substitution | `PharmacyWorkflowIntegrationTest`, `PharmacyWorkspace.browser.test.tsx` | Pharmacist requests a substitute; only the original prescriber may approve/reject; dispensing is constrained to the approved substitute and records decision/dispense provenance |
 | Pharmacy concurrency and expiry | `PharmacyWorkflowIntegrationTest` | Concurrent stock exhaustion and partial dispensing, expired-lot denial and expiry boundary checks |
 | Pharmacy browser interactions | `PharmacyWorkspace.browser.test.tsx`, Playwright `pharmacy-workflow.spec.ts` | Review, partial dispensing, cancellation and return interaction coverage |
 | Supplier procurement and receiving | `PharmacySupplyWorkflowIntegrationTest` | Supplier, purchase order, approval, receipt, lot creation and duplicate request protection |
@@ -29,7 +33,7 @@ This register separates engineering verification from clinical, privacy, securit
 | Low-stock and expiry alerts | `PharmacySupplyWorkflowIntegrationTest` | Configured reorder threshold, near-expiry and expired-stock alerts |
 | Authorization | Pharmacy authorization and service permission tests | Facility permission checks and tenant-scoped access paths |
 
-**Completed automated CI evidence:** code commit `84852cf91338c957f1b8017927945819225dacab`, workflow run [#1765](https://github.com/dev-gilbert/MedHub/actions/runs/52026224223). Both backend and frontend jobs completed successfully, including PostgreSQL-backed integration tests, frontend lint/type-check/Vitest, Chromium browser interaction tests, backend and frontend container builds, Compose validation and Keycloak/production configuration checks. This run includes the concurrency, lifecycle, critical-result, prescription-direction, medication-history and inventory-valuation tests listed above.
+**Completed automated CI evidence:** code commit `6fb5e33cfa775d7c715bcf3434f44d2a86cdf003`, workflow run [#1818](https://github.com/dev-gilbert/MedHub/actions/runs/52028531764). Both backend and frontend jobs completed successfully, including PostgreSQL-backed integration tests, frontend lint/type-check/Vitest, browser interaction tests, backend and frontend container builds, Compose validation and Keycloak/production configuration checks. This run includes the laboratory catalogue and numeric-threshold tests, medication administration and substitution lifecycle tests, inventory valuation tests, and the existing concurrency and lifecycle suites.
 
 Failed intermediate runs are not acceptance evidence. This evidence is pinned to the exact tested commit; subsequent code changes require a new green run.
 
@@ -41,9 +45,9 @@ Failed intermediate runs are not acceptance evidence. This evidence is pinned to
 |---|---|---|---|---|
 | Reception / registration | Patient identity, facility access and order routing | Pending | Pending | Pending |
 | Laboratory technologist | Accessioning, collection, receipt, rejection and recollection | Pending | Pending | Pending |
-| Laboratory reviewer / pathologist | Result validation, independent verification, amendment, critical-result designation and in-app acknowledgement workflow | Pending | Pending | Pending |
-| Prescriber / clinician | Prescription authoring, signed dose/route/frequency/duration directions, critical-result acknowledgement and cancellation | Pending | Pending | Pending |
-| Pharmacist | Review, partial/full dispensing, return handling and medication safety | Pending | Pending | Pending |
+| Laboratory reviewer / pathologist | Result validation, catalogue approval, reference/critical threshold approval, independent verification, amendment and critical-result acknowledgement | Pending | Pending | Pending |
+| Prescriber / clinician | Prescription authoring, signed dose/route/frequency/duration directions, critical-result acknowledgement, substitution approval/rejection and cancellation | Pending | Pending | Pending |
+| Pharmacist / nursing staff | Review, partial/full dispensing, substitution request, administration/held/not-given recording and MAR-aware returns | Pending | Pending | Pending |
 | Pharmacy stock manager | Suppliers, purchase orders, receiving, transfers, stocktake and reconciliation | Pending | Pending | Pending |
 | Finance / facility operations | Inventory valuation, supplier reconciliation and operational close-out | Pending | Pending | Pending |
 
@@ -52,13 +56,13 @@ Failed intermediate runs are not acceptance evidence. This evidence is pinned to
 **Status: PENDING**
 
 - **Required approver:** designated clinical governance authority, with laboratory and pharmacy clinical leads.
-- **Required evidence:** approved laboratory terminology and specimen protocol; test catalogue, units and reference-range ownership; critical-result thresholds, response windows, backup recipients and escalation policy; prescription dose/route/frequency/duration rules; formulary, allergy and interaction policy; substitution authority; medication-administration and returned-medication policy.
+- **Required evidence:** approved laboratory terminology and specimen protocol; facility test catalogue, units, reference ranges and critical thresholds; response windows, backup recipients and escalation policy; prescription dose/route/frequency/duration rules; formulary/equivalence policy; allergy and interaction policy; substitution authority; medication-administration and returned-medication policy.
 - **Decision:** not recorded.
 - **Approver name / role:** not supplied.
 - **Approval date:** not supplied.
 - **Evidence reference:** pending.
 
-The software routes a manually flagged critical result to the ordering clinician for in-app acknowledgement. Facility governance must approve clinical thresholds, backup recipients, response windows, escalation and external delivery. No numeric thresholds, medication rules or substitution authority are inferred by the software team.
+The software can automatically flag numeric results against an independently approved catalogue threshold and routes critical results to the ordering clinician for in-app acknowledgement. Facility governance must still approve the actual test values, response windows, backup recipients, escalation and external delivery. Per-prescription substitution requires approval by the original prescriber; the software does not infer therapeutic equivalence or dose conversion.
 
 ## 4. Required independent security and privacy approval
 
@@ -77,13 +81,13 @@ Automated authorization tests and CI checks are engineering evidence only. They 
 
 The following requirements are not represented as complete:
 
-- Versioned laboratory test catalogue, panels, units and clinically approved reference ranges.
-- Facility-approved critical-result thresholds, response windows, backup recipients, external delivery channels and escalation policy. The in-app notification and ordering-clinician acknowledgement workflow is implemented; clinical thresholds and escalation policy are not.
-- Analyzer adapters, vendor mappings, message validation, retry/dead-letter and vendor contract tests.
-- Authorized medication substitution with an approved formulary/equivalence rule and prescriber/pharmacist authorization workflow.
-- Medication-administration records and clinical administration safety checks. Patient medication history, signed prescription directions and dispense/return facts are queryable; administration events are not yet recorded.
-- Full dispense reversal policy and integration with medication-administration records. Returned stock still requires a pharmacist's explicit unadministered attestation; the system cannot independently confirm administration until a medication-administration workflow exists.
-- Supplier integration contracts and external procurement interfaces.
+- Laboratory panel definitions, age/sex-specific reference-interval selection, unit conversion and facility population of the approved catalogue. Versioned test definitions, one approved reference interval per test version, numeric result validation and critical-threshold flagging are implemented.
+- Facility-approved critical-result response windows, backup recipients, external delivery channels and escalation policy. In-app notification and ordering-clinician acknowledgement are implemented; external delivery and escalation remain open.
+- Analyzer adapters, vendor-specific test-code mappings, inbound message validation, retry/dead-letter handling and vendor contract tests. These require the analyzer interface specifications and credentials.
+- Reusable formulary/equivalence rules and dose-conversion governance. Per-prescription substitution requests, original-prescriber approval and dispense enforcement are implemented; therapeutic equivalence is not inferred.
+- Additional medication safety rules for allergy/interaction screening, dose/frequency limits and facility-approved administration protocols. The MAR, prescribed-route check, lot-expiry check, active-patient check and administered/returned quantity guard are implemented.
+- Final returned-medication and dispense-reversal policy, including pharmacist attestation and facility-approved handling of opened, damaged or temperature-exposed stock. The system now prevents returns from exceeding the unadministered, unreturned dispense quantity.
+- Supplier integrations and external procurement interfaces. Supplier, purchase order, receiving, transfers, stocktake, reconciliation and valuation workflows are implemented; vendor-specific interfaces require supplier specifications.
 
 These require approved clinical policy, external interface specifications or additional engineering before Phase 3 can exit.
 
