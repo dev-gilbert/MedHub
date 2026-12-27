@@ -563,6 +563,18 @@ public class LaboratoryService {
             input.multiplier(),input.offsetValue()==null?BigDecimal.ZERO:input.offsetValue(),user);
     }
 
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> unitConversions(UUID f,UUID catalogVersionId) {
+        UUID t=scope(f,"lab.read");
+        return db.queryForList("""
+            select id,catalog_version_id,from_unit,to_unit,multiplier,offset_value,status,
+              created_by,approved_by,approved_at,approval_note
+            from lab_unit_conversions
+            where tenant_id=? and facility_id=? and catalog_version_id=?
+            order by from_unit,to_unit
+            """,t,f,catalogVersionId);
+    }
+
     @Transactional
     public void approveUnitConversion(UUID f,UUID id,String note) {
         UUID t=scope(f,"lab.catalog.approve"),user=actor(t);
