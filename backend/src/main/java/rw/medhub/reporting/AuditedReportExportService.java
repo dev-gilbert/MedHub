@@ -189,7 +189,18 @@ public class AuditedReportExportService {
                     where tenant_id=? and facility_id=? and export_id=? order by patient_id
                     """,tenant,facilityId,exportId);
                 for(Map<String,Object> subject:subjects) {
-                    consent.requireProcessingConsent(facilityId,(UUID)subject.get("patient_id"),
+                    UUID patientId=(UUID)subject.get("patient_id");
+                    Boolean accessStillActive=jdbc.queryForObject("""
+                        select exists(
+                          select 1 from patient_facility_access a
+                          join patient_records p on p.tenant_id=a.tenant_id and p.id=a.patient_id
+                          where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+                            and a.access_status='ACTIVE' and p.record_status<>'MERGED'
+                        )
+                        """,Boolean.class,tenant,facilityId,patientId);
+                    if(!Boolean.TRUE.equals(accessStillActive))
+                        throw new AccessDeniedException("Patient facility access is no longer active for this export");
+                    consent.requireProcessingConsent(facilityId,patientId,
                         "DATA_PROCESSING","RESEARCH",row.policyVersion(),subject.get("required_scope").toString());
                 }
             } catch(AccessDeniedException denied) {
