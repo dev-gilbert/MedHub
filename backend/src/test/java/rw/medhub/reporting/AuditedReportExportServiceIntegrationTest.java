@@ -143,7 +143,7 @@ class AuditedReportExportServiceIntegrationTest {
                     record_status,created_by,country_code,preferred_language)
                   values(?,?,?,?,'Research','Consenting','ACTIVE',?,'RW','en')
                   """,patient,tenant,facility,"MRN-"+patient,actor);
-                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,access_status,granted_by,grant_reason) values(?,?,?,'ACTIVE',?,'REGISTRATION')",
                     tenant,facility,patient,actor);
                 jdbc.update("""
                   insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,status,
