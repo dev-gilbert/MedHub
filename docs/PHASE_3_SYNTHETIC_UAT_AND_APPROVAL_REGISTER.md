@@ -46,14 +46,17 @@ Failed intermediate runs are not acceptance evidence. This evidence is pinned to
 
 | Role / workflow owner | Required scenarios | Approver | Date | Evidence / decision |
 |---|---|---|---|---|
-| Reception / registration | Patient identity, facility access and order routing | Pending | Pending | Pending |
+| Reception / registration | Patient identity, facility access, appointments, queue check-in and order routing | Pending | Pending | Pending |
+| Nursing / triage | Queue handoff, triage observations, encounter linkage and medication administration events | Pending | Pending | Pending |
 | Laboratory technologist | Accessioning, collection, receipt, rejection and recollection | Pending | Pending | Pending |
 | Laboratory reviewer / pathologist | Result validation, catalogue approval, reference/critical threshold approval, independent verification, amendment and critical-result acknowledgement | Pending | Pending | Pending |
 | Prescriber / clinician | Prescription authoring, signed dose/route/frequency/duration directions, critical-result acknowledgement, substitution approval/rejection and cancellation | Pending | Pending | Pending |
-| Pharmacist / nursing staff | Review, partial/full dispensing, substitution request, administration/held/not-given recording and MAR-aware returns | Pending | Pending | Pending |
+| Pharmacist | Review, partial/full dispensing, substitution request, dispense returns and MAR-aware stock controls | Pending | Pending | Pending |
+| Nursing staff | Administration, held/not-given events, prescribed-route checks and patient-history verification | Pending | Pending | Pending |
 | Pharmacy stock manager | Suppliers, purchase orders, receiving, transfers, stocktake and reconciliation | Pending | Pending | Pending |
 | Finance / facility operations | Inventory valuation, supplier reconciliation and operational close-out | Pending | Pending | Pending |
 | Privacy / data protection officer | Research-export purpose, consent scope, withdrawal-before-download behavior, retention and secondary-use authorization | Pending | Pending | Pending |
+| Facility manager / UAT coordinator | End-to-end acceptance across reception, nursing, clinicians, laboratory, pharmacy and finance; incident and downtime workflow; final facility go-live recommendation | Pending | Pending | Pending |
 
 ## 3. Required clinical governance approval
 
