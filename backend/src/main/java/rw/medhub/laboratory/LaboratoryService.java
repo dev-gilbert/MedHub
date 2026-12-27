@@ -651,9 +651,19 @@ public class LaboratoryService {
     public List<Map<String,Object>> criticalNotifications(UUID f) {
         UUID t=scope(f,"lab.read"),user=actor(t);
         return db.queryForList("""
-            select n.id,n.status,n.created_at,n.acknowledged_by,n.acknowledged_at,n.acknowledgement_note,
+            select n.id,case when escalation.acknowledged_at is not null then 'ACKNOWLEDGED' else n.status end as status,
+              n.created_at,coalesce(n.acknowledged_by,escalation.acknowledged_by) as acknowledged_by,
+              coalesce(n.acknowledged_at,escalation.acknowledged_at) as acknowledged_at,
+              coalesce(n.acknowledgement_note,escalation.acknowledgement_note) as acknowledgement_note,
               r.result_text,r.critical_reason,c.id as case_id,o.order_number,o.patient_id
             from lab_critical_notifications n
+            left join lateral (
+              select e.acknowledged_by,e.acknowledged_at,e.acknowledgement_note
+              from lab_critical_escalation_events e
+              where e.tenant_id=n.tenant_id and e.facility_id=n.facility_id
+                and e.notification_id=n.id and e.status='ACKNOWLEDGED'
+              order by e.acknowledged_at limit 1
+            ) escalation on true
             join lab_results r on r.tenant_id=n.tenant_id and r.facility_id=n.facility_id and r.id=n.result_id
             join lab_cases c on c.tenant_id=n.tenant_id and c.facility_id=n.facility_id and c.id=n.case_id
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
@@ -671,7 +681,11 @@ public class LaboratoryService {
         if(!StringUtils.hasText(note)||note.trim().length()<5)
             throw new IllegalArgumentException("A clinical acknowledgement note is required");
         Map<String,Object> row=db.queryForMap("""
-            select n.case_id,n.recipient_user_id,n.status from lab_critical_notifications n
+            select n.case_id,n.recipient_user_id,n.status,
+              exists(select 1 from lab_critical_escalation_events e
+                where e.tenant_id=n.tenant_id and e.facility_id=n.facility_id
+                  and e.notification_id=n.id and e.status='ACKNOWLEDGED') as escalation_acknowledged
+            from lab_critical_notifications n
             join lab_cases c on c.tenant_id=n.tenant_id and c.facility_id=n.facility_id and c.id=n.case_id
             join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
             join patient_facility_access a on a.tenant_id=o.tenant_id and a.facility_id=o.facility_id
@@ -681,6 +695,8 @@ public class LaboratoryService {
             """,t,f,notificationId);
         if(!user.equals(row.get("recipient_user_id")))
             throw new AccessDeniedException("Only the assigned ordering clinician may acknowledge this critical result");
+        if(Boolean.TRUE.equals(row.get("escalation_acknowledged")))
+            throw new IllegalArgumentException("A backup escalation recipient has already acknowledged this critical result");
         if(!"PENDING".equals(row.get("status")))
             throw new IllegalArgumentException("Critical result has already been acknowledged");
         db.update("""
