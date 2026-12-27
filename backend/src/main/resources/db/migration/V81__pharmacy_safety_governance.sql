@@ -140,6 +140,21 @@ BEGIN
      IS DISTINCT FROM ROW(OLD.tenant_id,OLD.facility_id,OLD.created_by,OLD.created_at) THEN
     RAISE EXCEPTION 'Pharmacy rule provenance is immutable' USING ERRCODE='42501';
   END IF;
+  IF TG_TABLE_NAME='pharmacy_formulary_rules'
+     AND ROW(NEW.medication_id,NEW.decision,NEW.clinical_note)
+       IS DISTINCT FROM ROW(OLD.medication_id,OLD.decision,OLD.clinical_note) THEN
+    RAISE EXCEPTION 'Formulary rule terms are immutable after draft creation' USING ERRCODE='42501';
+  END IF;
+  IF TG_TABLE_NAME='pharmacy_interaction_rules'
+     AND ROW(NEW.medication_a_id,NEW.medication_b_id,NEW.severity,NEW.action,NEW.clinical_note)
+       IS DISTINCT FROM ROW(OLD.medication_a_id,OLD.medication_b_id,OLD.severity,OLD.action,OLD.clinical_note) THEN
+    RAISE EXCEPTION 'Interaction rule terms are immutable after draft creation' USING ERRCODE='42501';
+  END IF;
+  IF TG_TABLE_NAME='pharmacy_dose_limits'
+     AND ROW(NEW.medication_id,NEW.dose_unit,NEW.max_single_dose,NEW.max_daily_dose,NEW.clinical_note)
+       IS DISTINCT FROM ROW(OLD.medication_id,OLD.dose_unit,OLD.max_single_dose,OLD.max_daily_dose,OLD.clinical_note) THEN
+    RAISE EXCEPTION 'Dose limit terms are immutable after draft creation' USING ERRCODE='42501';
+  END IF;
   IF OLD.status='DRAFT' AND NEW.status='APPROVED' AND NEW.approved_by IS NOT NULL
      AND NEW.approved_by<>OLD.created_by AND NEW.approved_at IS NOT NULL
      AND NEW.approval_note IS NOT NULL AND length(trim(NEW.approval_note))>0 THEN RETURN NEW; END IF;
