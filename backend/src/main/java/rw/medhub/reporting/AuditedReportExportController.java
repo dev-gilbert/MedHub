@@ -42,6 +42,7 @@ public class AuditedReportExportController {
         var decision=exports.authorizeDownload(facilityId,exportId);
         if(decision.errorCode()!=null){
             HttpStatus status="EXPORT_EXPIRED".equals(decision.errorCode())?HttpStatus.GONE:
+                "CONSENT_REVOKED".equals(decision.errorCode())?HttpStatus.FORBIDDEN:
                 "OBJECT_UNAVAILABLE".equals(decision.errorCode())?HttpStatus.NOT_FOUND:
                 "OBJECT_TOO_LARGE".equals(decision.errorCode())?HttpStatus.PAYLOAD_TOO_LARGE:HttpStatus.SERVICE_UNAVAILABLE;
             return ResponseEntity.status(status).cacheControl(org.springframework.http.CacheControl.noStore()).build();
