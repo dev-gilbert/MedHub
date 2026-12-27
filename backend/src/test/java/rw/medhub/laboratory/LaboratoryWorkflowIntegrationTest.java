@@ -333,4 +333,41 @@ class LaboratoryWorkflowIntegrationTest {
         } finally { pool.shutdownNow(); }
     }
 
+    @Test
+    void approvedDemographicIntervalIsPinnedOnVerifiedResult() {
+        Fixture x=fixture("NUMERIC");
+        UUID oldVersion=new TransactionTemplate(manager).execute(tx->db.queryForObject(
+            "select id from lab_test_catalog_versions where tenant_id=? and facility_id=? and service_id=? and status='APPROVED'",
+            UUID.class,x.tenant(),x.facility(),x.service()));
+        authenticate(x.verifier());
+        laboratory.retireCatalogVersion(x.facility(),oldVersion,"Synthetic interval test");
+        authenticate(x.prescriber());
+        UUID version=laboratory.createCatalogVersion(x.facility(),new LaboratoryService.CatalogVersionInput(
+            x.service(),x.serviceVersion(),"SYN-LAB-02","Synthetic numeric","SERUM","NUMERIC","mmol/L",
+            "Fallback",new BigDecimal("3.5"),new BigDecimal("5.5"),new BigDecimal("2"),new BigDecimal("7"),
+            LocalDate.now(),null));
+        UUID interval=laboratory.addReferenceInterval(x.facility(),version,new LaboratoryService.ReferenceIntervalInput(
+            "ANY",0,null,"mmol/L","Synthetic interval",new BigDecimal("4"),new BigDecimal("6"),
+            new BigDecimal("3"),new BigDecimal("8")));
+        assertThrows(org.springframework.dao.DataAccessException.class,()->laboratory.addReferenceInterval(
+            x.facility(),version,new LaboratoryService.ReferenceIntervalInput("ANY",0,null,"mmol/L",
+            "Overlapping",null,null,null,null)));
+        authenticate(x.verifier());
+        laboratory.approveCatalogVersion(x.facility(),version,"Synthetic independent approval");
+        authenticate(x.prescriber());
+        UUID caseId=laboratory.register(x.facility(),x.order());
+        laboratory.specimen(x.facility(),caseId,"COLLECT","SYN-INTERVAL");
+        laboratory.specimen(x.facility(),caseId,"RECEIVE",null);
+        laboratory.draft(x.facility(),caseId,null,new BigDecimal("2.5"),"mmol/L",false,null);
+        authenticate(x.verifier());
+        UUID result=laboratory.verify(x.facility(),caseId);
+        Map<String,Object> row=new TransactionTemplate(manager).execute(tx->db.queryForMap(
+            "select reference_interval_id,result_flag,reference_low_snapshot,critical_low_snapshot from lab_results where tenant_id=? and id=?",
+            x.tenant(),result));
+        assertEquals(interval,row.get("reference_interval_id"));
+        assertEquals("CRITICAL_LOW",row.get("result_flag"));
+        assertEquals(0,new BigDecimal("4").compareTo((BigDecimal)row.get("reference_low_snapshot")));
+        assertEquals(0,new BigDecimal("3").compareTo((BigDecimal)row.get("critical_low_snapshot")));
+    }
+
 }
