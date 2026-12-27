@@ -243,4 +243,49 @@ class PharmacyWorkflowIntegrationTest {
       Integer.class,x.tenant(),rx,originalLot)));
  }
 
+ @Test void allergyFormularyInteractionAndDoseRulesBlockUnsafePrescriptions() {
+  Fixture x=fixture(); authenticate(x.prescriber());
+  UUID medA=pharmacy.medication(x.facility(),"SYN-SAFE-A","Synthetic medicine A","10 mg","tablet");
+  UUID medB=pharmacy.medication(x.facility(),"SYN-SAFE-B","Synthetic medicine B","5 mg","tablet");
+  UUID medC=pharmacy.medication(x.facility(),"SYN-SAFE-C","Synthetic medicine C","20 mg","tablet");
+
+  UUID allergy=pharmacy.recordMedicationAllergy(x.facility(),x.patient(),medA,
+    "SYN-ALLERGEN-A","Synthetic medicine A","Synthetic rash","SEVERE");
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medA,BigDecimal.ONE,"Blocked by allergy"));
+  authenticate(x.pharmacist());
+  pharmacy.resolveMedicationAllergy(x.facility(),allergy,"Synthetic allergy record reviewed and resolved");
+
+  authenticate(x.prescriber());
+  UUID doseRule=pharmacy.createDoseLimit(x.facility(),medA,"mg",new BigDecimal("2"),new BigDecimal("5"),
+    "Synthetic maximum single and daily dose");
+  authenticate(x.pharmacist());
+  pharmacy.approveDoseLimit(x.facility(),doseRule,"Independent synthetic pharmacist approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medA,BigDecimal.ONE,"Missing structured dose"));
+  UUID safePrescription=pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,BigDecimal.ONE,
+    "2 mg","ORAL","twice daily","5 days","Synthetic governed dose",
+    new BigDecimal("2"),"mg",new BigDecimal("2"),5);
+  assertNotNull(safePrescription);
+  assertThrows(IllegalArgumentException.class,()->pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,
+    BigDecimal.ONE,"3 mg","ORAL","twice daily","5 days","Synthetic excessive dose",
+    new BigDecimal("3"),"mg",new BigDecimal("2"),5));
+
+  UUID existing=prescribe(x,medB,BigDecimal.ONE,"Synthetic interacting medication");
+  assertNotNull(existing);
+  UUID interaction=pharmacy.createInteractionRule(x.facility(),medA,medB,"MAJOR","BLOCK",
+    "Synthetic clinically governed interaction");
+  authenticate(x.pharmacist());
+  pharmacy.approveInteractionRule(x.facility(),interaction,"Independent synthetic interaction approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->pharmacy.prescribe(x.facility(),x.encounter(),x.patient(),medA,
+    BigDecimal.ONE,"1 mg","ORAL","once daily","1 day","Synthetic interaction block",
+    BigDecimal.ONE,"mg",BigDecimal.ONE,1));
+
+  UUID formulary=pharmacy.createFormularyRule(x.facility(),medC,"EXCLUDED","Synthetic formulary exclusion");
+  authenticate(x.pharmacist());
+  pharmacy.approveFormularyRule(x.facility(),formulary,"Independent synthetic formulary approval");
+  authenticate(x.prescriber());
+  assertThrows(IllegalArgumentException.class,()->prescribe(x,medC,BigDecimal.ONE,"Synthetic formulary block"));
+ }
+
 }
