@@ -164,7 +164,7 @@ public class LaboratoryCriticalEscalationService {
               and not exists(select 1 from lab_critical_escalation_events done
                 where done.tenant_id=n.tenant_id and done.facility_id=n.facility_id
                   and done.notification_id=n.id and done.status in ('ACKNOWLEDGED','EXHAUSTED'))
-              and coalesce(last_event.last_level,0)<p.max_levels
+              and coalesce(last_event.last_level,0)<=p.max_levels
               and case when coalesce(last_event.last_level,0)=0
                 then n.created_at + p.response_window_minutes*interval '1 minute' <= now()
                 else last_event.last_created_at + p.repeat_interval_minutes*interval '1 minute' <= now() end
@@ -175,6 +175,16 @@ public class LaboratoryCriticalEscalationService {
             UUID facility=(UUID)item.get("facility_id"),notification=(UUID)item.get("notification_id"),
                 policy=(UUID)item.get("policy_id");
             int level=((Number)item.get("last_level")).intValue()+1;
+            int maxLevels=((Number)item.get("max_levels")).intValue();
+            if(level>maxLevels) {
+                created+=db.update("""
+                    insert into lab_critical_escalation_events(tenant_id,facility_id,notification_id,
+                      escalation_level,event_type,status,delivery_status)
+                    values(?,?,?,?,'EXHAUSTED','EXHAUSTED','NOT_APPLICABLE')
+                    on conflict do nothing
+                    """,tenantId,facility,notification,maxLevels);
+                continue;
+            }
             List<UUID> recipients=db.query("""
                 select r.recipient_user_id from lab_critical_escalation_recipients r
                 join tenant_memberships m on m.tenant_id=r.tenant_id and m.id=r.recipient_membership_id
