@@ -184,6 +184,12 @@ class AuditedReportExportServiceIntegrationTest {
                 ?::jsonb,'research-export-v1',?,'IN_PERSON',now())
               """,tenant,facility,patient,
                 "{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\",\"GIVEN_NAME\"]}",actor));
+            var revokedDownload=exports.authorizeDownload(facility,receipt.id());
+            assertEquals("CONSENT_REVOKED",revokedDownload.errorCode());
+            assertEquals("REVOKED",tx.execute(status->jdbc.queryForObject(
+                "select status from report_export_requests where tenant_id=? and id=?",String.class,tenant,receipt.id())));
+            assertFalse(Files.exists(EXPORT_DIR.resolve(tenant.toString()).resolve(facility.toString()).resolve(receipt.id()+".csv")),
+                "A withdrawn consent must invalidate and delete the private export");
             assertThrows(org.springframework.security.access.AccessDeniedException.class,()->exports.requestSecondaryUse(
                 facility,new AuditedReportExportService.ExportRequest("PATIENT_DIRECTORY",
                     "Research export after consent withdrawal","CSV",List.of("MRN","GIVEN_NAME"),Map.of())));
