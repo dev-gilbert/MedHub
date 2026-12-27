@@ -56,6 +56,20 @@ public class LaboratoryService {
             """,t,f,id);
     }
     @Transactional(readOnly=true)
+    public List<Map<String,Object>> catalogServices(UUID f) {
+        UUID t=scope(f,"lab.read");
+        return db.queryForList("""
+            select s.id as service_id,s.service_code,s.display_name as service_name,
+              v.id as service_version_id,v.version_number,v.effective_from
+            from service_catalog s
+            join service_catalog_versions v on v.tenant_id=s.tenant_id and v.facility_id=s.facility_id
+              and v.service_id=s.id and v.effective_until is null
+            where s.tenant_id=? and s.facility_id=? and s.category='LABORATORY'
+            order by s.display_name,v.version_number desc
+            """,t,f);
+    }
+
+    @Transactional(readOnly=true)
     public List<Map<String,Object>> catalog(UUID f) {
         UUID t=scope(f,"lab.read");
         return db.queryForList("""
