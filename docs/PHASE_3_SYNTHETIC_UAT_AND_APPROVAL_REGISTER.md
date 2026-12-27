@@ -86,18 +86,25 @@ Automated authorization tests and CI checks are engineering evidence only. They 
 
 ## 5. Remaining Phase 3 engineering dependencies
 
-The following requirements are not represented as complete:
+The following requirements have been re-assessed against the current Phase 3 branch.
 
-- Laboratory panel definitions, age/sex-specific reference-interval selection, unit conversion and facility population of the approved catalogue. Versioned test definitions, one approved reference interval per test version, numeric result validation and critical-threshold flagging are implemented.
-- Facility-approved critical-result response windows, backup recipients, external delivery channels and escalation policy. In-app notification and ordering-clinician acknowledgement are implemented; external delivery and escalation remain open.
-- Analyzer adapters, vendor-specific test-code mappings, inbound message validation, retry/dead-letter handling and vendor contract tests. These require the analyzer interface specifications and credentials.
-- Reusable formulary/equivalence rules and dose-conversion governance. Per-prescription substitution requests, original-prescriber approval and dispense enforcement are implemented; therapeutic equivalence is not inferred.
-- Additional medication safety rules for allergy/interaction screening, dose/frequency limits and facility-approved administration protocols. The MAR, prescribed-route check, lot-expiry check, active-patient check and administered/returned quantity guard are implemented.
-- Final returned-medication and dispense-reversal policy, including pharmacist attestation and facility-approved handling of opened, damaged or temperature-exposed stock. The system now prevents returns from exceeding the unadministered, unreturned dispense quantity.
-- Supplier integrations and external procurement interfaces. Supplier, purchase order, receiving, transfers, stocktake, reconciliation and valuation workflows are implemented; vendor-specific interfaces require supplier specifications.
-- Purpose-specific consent policies and enforcement for any additional secondary-use or third-party processing purpose. The research patient-directory export boundary is implemented with generation-time and download-time consent/access checks; new processing purposes must be explicitly approved and wired to the same guard before activation.
+### Implemented engineering foundations
 
-These require approved clinical policy, external interface specifications or additional engineering before Phase 3 can exit.
+- **Laboratory panels and unit conversion:** backend schema and APIs now support versioned panel definitions, independent panel approval, and independently approved per-test unit conversions. Numeric analyzer/manual values are converted to the approved catalogue unit before threshold evaluation. Facility catalogue population, clinical approval, precision/rounding policy review, and browser workflows remain open.
+- **Critical-result escalation:** backend schema and APIs now support facility response windows, independent policy approval, active facility-member backup recipients, scheduled escalation levels, in-app delivery timestamps, backup acknowledgement, and exhaustion tracking. The worker runs only in the isolated `worker` profile and remains disabled by default. Facility policy approval, worker deployment/enablement, and external SMS/email/push delivery are still open.
+- **Analyzer intake:** a canonical adapter boundary now supports adapter registration, approved test-code mappings, idempotent message intake, specimen/catalogue matching, review queues, immutable message payloads, and audited acceptance/rejection. Vendor-specific protocol adapters, credentials, retry/dead-letter handling, vendor contract tests, and browser review workflows remain open.
+- **Existing pharmacy/inventory controls:** prescription review, prescriber-approved substitution, medication administration records, supplier receiving, transfers, stocktakes, ledger reconciliation, and inventory valuation remain implemented as documented in the pharmacy review.
+
+### Remaining engineering and external dependencies
+
+- **Prescription safety:** configurable facility formulary enforcement, patient allergy screening, drug-interaction rules, structured dose/frequency limits, and governed high-alert/controlled-medicine workflows remain open. Existing substitution approval does not establish therapeutic equivalence or clinical dose safety.
+- **Medication returns:** facility-approved handling of opened, damaged, temperature-exposed, or otherwise ineligible returned stock remains open. The existing quantity guard and unadministered attestation do not replace an approved restocking policy.
+- **Supplier interfaces:** vendor-specific procurement integrations require supplier specifications and credentials. The internal supplier, purchase order, receiving, transfer, stocktake, reconciliation, and valuation workflows are implemented.
+- **Analyzer vendor integration:** vendor message formats, test-code dictionaries, analyzer credentials, retry limits, and operational recovery policies require the selected analyzer vendor's interface specifications.
+- **Clinical configuration:** no clinical values, response windows, formulary entries, dose limits, or interaction rules are inferred by engineering. They must be populated and approved by the facility's authorized clinical governance authority.
+- **Browser and end-to-end verification:** new panel, conversion, analyzer-review, and escalation workflows still require role-based browser coverage and synthetic cross-module UAT.
+
+These items remain open and must be completed and evidenced before Phase 3 can exit.
 
 ## 6. Release decision
 
