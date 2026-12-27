@@ -815,10 +815,12 @@ public class PharmacyService {
         String movementKind="QUARANTINE_IN";
         String approvalNote=null;
         if(restockRequested) {
-            Map<String,Object> policy=db.queryForMap("""
+            List<Map<String,Object>> policies=db.queryForList("""
                 select allow_restock_sealed_unopened,require_storage_integrity from pharmacy_return_policies
                 where tenant_id=? and facility_id=? and status='APPROVED'
                 """,t,f);
+            if(policies.isEmpty()) throw new IllegalArgumentException("An approved facility return policy is required before restocking");
+            Map<String,Object> policy=policies.get(0);
             if(!Boolean.TRUE.equals(policy.get("allow_restock_sealed_unopened")))
                 throw new IllegalArgumentException("Facility policy does not permit returned stock to be restocked");
             if(!"SEALED_UNOPENED".equals(itemCondition))
@@ -827,10 +829,11 @@ public class PharmacyService {
                 throw new IllegalArgumentException("Storage integrity confirmation is required by facility policy");
             if(u.equals(original.get("created_by")))
                 throw new AccessDeniedException("A different pharmacist must approve restocking than the original dispenser");
-            Map<String,Object> lotRow=db.queryForMap("""
-                select expiry_date from pharmacy_lots where tenant_id=? and facility_id=? and id=?
-                """,t,f,lot);
-            if(((java.sql.Date)lotRow.get("expiry_date")).toLocalDate().isBefore(java.time.LocalDate.now()))
+            Boolean expired=db.queryForObject("""
+                select expiry_date<current_date from pharmacy_lots
+                where tenant_id=? and facility_id=? and id=?
+                """,Boolean.class,t,f,lot);
+            if(Boolean.TRUE.equals(expired))
                 throw new IllegalArgumentException("Expired returned medication cannot be restocked");
             movementKind="ADJUST_IN";
             approvalNote=required(restockApprovalNote);
