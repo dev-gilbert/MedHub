@@ -34,15 +34,27 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
  <h3>Stock movement</h3><form className="inline-form" onSubmit={e=>submit(e,'/movements',d=>({lotId:val(d,'lotId'),kind:val(d,'kind'),quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',idempotencyKey:val(d,'key')}))}>
  {lotSelect}<select name="kind"><option>RECEIPT</option><option>ADJUST_IN</option><option>ADJUST_OUT</option></select><input name="quantity" type="number" min="0.001" step="0.001" required placeholder="Quantity"/><input name="reason" required placeholder="Reason"/><input name="key" required placeholder="Unique request key"/><button disabled={busy}>Record movement</button></form>
  <h3>Lot balances</h3>{lots.map(l=><p key={l.id}>{String(l.name)} · {String(l.lot_number)} · expires {String(l.expiry_date)} · balance {String(l.balance)} {l.expired?'(expired)':''}</p>)}
- <h3>New prescription</h3><form className="inline-form" onSubmit={e=>submit(e,'/prescriptions',d=>({patientId:val(d,'patientId'),encounterId:val(d,'encounterId'),medicationId:val(d,'medicationId'),quantity:val(d,'quantity'),doseInstruction:val(d,'doseInstruction'),routeCode:val(d,'routeCode'),frequencyInstruction:val(d,'frequencyInstruction'),durationInstruction:val(d,'durationInstruction'),instructions:val(d,'instructions')}))}>
+ <h3>New prescription</h3><form className="inline-form" onSubmit={e=>submit(e,'/prescriptions',d=>({patientId:val(d,'patientId'),encounterId:val(d,'encounterId'),medicationId:val(d,'medicationId'),quantity:val(d,'quantity'),doseInstruction:val(d,'doseInstruction'),routeCode:val(d,'routeCode'),frequencyInstruction:val(d,'frequencyInstruction'),durationInstruction:val(d,'durationInstruction'),instructions:val(d,'instructions'),doseAmount:val(d,'doseAmount')||null,doseUnit:val(d,'doseUnit')||null,frequencyPerDay:val(d,'frequencyPerDay')||null,durationDays:val(d,'durationDays')||null}))}>
  <input name="patientId" placeholder="Patient UUID" required/><input name="encounterId" placeholder="Encounter UUID" required/>{medSelect}
  <input name="quantity" type="number" min="0.001" step="0.001" required placeholder="Total quantity"/>
  <input name="doseInstruction" placeholder="Dose as prescribed" required maxLength={160}/>
  <input name="routeCode" placeholder="Route (prescriber-selected)" required maxLength={40}/>
  <input name="frequencyInstruction" placeholder="Frequency as prescribed" required maxLength={120}/>
  <input name="durationInstruction" placeholder="Duration as prescribed" required maxLength={120}/>
+ <input name="doseAmount" type="number" min="0.0001" step="0.0001" placeholder="Structured single dose (when governed)"/>
+ <input name="doseUnit" placeholder="Structured dose unit (when governed)"/>
+ <input name="frequencyPerDay" type="number" min="0.01" step="0.01" placeholder="Doses per day (when governed)"/>
+ <input name="durationDays" type="number" min="1" step="1" placeholder="Duration in days (when governed)"/>
  <input name="instructions" placeholder="Additional prescriber instructions" required maxLength={4000}/>
  <button disabled={busy}>Sign and submit prescription</button></form>
+ <h3>Record medication allergy</h3>
+ <form className="inline-form" onSubmit={e=>submit(e,'/safety/patients/'+val(new FormData(e.currentTarget),'allergyPatientId')+'/allergies',d=>({medicationId:val(d,'medicationId'),allergenCode:val(d,'allergenCode'),allergenLabel:val(d,'allergenLabel'),reaction:val(d,'reaction'),severity:val(d,'severity')}))}>
+ <input name="allergyPatientId" placeholder="Patient UUID" required/>{medSelect}
+ <input name="allergenCode" placeholder="Allergen code" required/>
+ <input name="allergenLabel" placeholder="Allergen label" required/>
+ <input name="reaction" placeholder="Observed reaction" required/>
+ <select name="severity"><option>UNKNOWN</option><option>MILD</option><option>MODERATE</option><option>SEVERE</option><option>LIFE_THREATENING</option></select>
+ <button disabled={busy}>Record allergy</button></form>
  <h3>Patient medication history</h3>
  <form className="inline-form" onSubmit={loadMedicationHistory}>
   <input name="historyPatientId" placeholder="Patient UUID" required/>
