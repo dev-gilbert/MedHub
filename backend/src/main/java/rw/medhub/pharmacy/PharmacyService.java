@@ -743,7 +743,7 @@ public class PharmacyService {
 
     @Transactional
     public void approveReturnPolicy(UUID f,UUID policyId,String note) {
-        UUID t=scope(f,"pharmacy.safety.manage"),u=actor(t);
+        UUID t=scope(f,"pharmacy.return.policy.approve"),u=actor(t);
         Map<String,Object> row=db.queryForMap("""
             select status,created_by from pharmacy_return_policies
             where tenant_id=? and facility_id=? and id=? for update
@@ -771,6 +771,8 @@ public class PharmacyService {
         UUID t=scope(f,"pharmacy.return"),u=actor(t);
         String idempotency=required(key),returnReason=required(reason);
         if(!confirmedUnadministered) throw new IllegalArgumentException("Returned quantity must be confirmed unadministered");
+        if(restockRequested && !auth.hasPermission(f,"pharmacy.return.policy.approve"))
+            throw new AccessDeniedException("Only an authorized pharmacist may attest returned stock for restocking");
         String itemCondition=StringUtils.hasText(condition)?condition.trim().toUpperCase(Locale.ROOT):"UNKNOWN";
         if(!Set.of("SEALED_UNOPENED","OPENED","DAMAGED","TEMPERATURE_EXPOSED","UNKNOWN").contains(itemCondition))
             throw new IllegalArgumentException("Unsupported returned medication condition");
