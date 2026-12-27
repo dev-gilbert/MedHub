@@ -187,7 +187,7 @@ CREATE CONSTRAINT TRIGGER trg_pharmacy_quarantine_return_record
   EXECUTE FUNCTION public.medhub_require_quarantine_return_record();
 
 CREATE OR REPLACE FUNCTION public.medhub_validate_pharmacy_dispense_return()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   original_kind text;
   original_lot uuid;
