@@ -426,14 +426,17 @@ public class LaboratoryService {
         UUID t=scope(f,"lab.verify"), user=actor(t);
         Map<String,Object> specimen=lock(t,f,id);
         if(!"RECEIVED".equals(specimen.get("status"))) throw new IllegalArgumentException("Received specimen required");
-        Map<String,Object> d=db.queryForMap("select result_text,result_numeric,result_unit,reference_range_snapshot,result_flag,entered_by,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
+        Map<String,Object> d=db.queryForMap("select result_text,result_numeric,result_unit,reference_range_snapshot,result_flag,reference_interval_id,reference_low_snapshot,reference_high_snapshot,critical_low_snapshot,critical_high_snapshot,entered_by,critical_flag,critical_reason from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
         if(user.equals(d.get("entered_by"))) throw new AccessDeniedException("Independent verification required");
         UUID result=db.queryForObject("""
             insert into lab_results(tenant_id,facility_id,case_id,result_text,result_numeric,result_unit,
-              reference_range_snapshot,result_flag,entered_by,verified_by,critical_flag,critical_reason)
-            values(?,?,?,?,?,?,?,?,?,?,?,?) returning id
+              reference_range_snapshot,result_flag,reference_interval_id,reference_low_snapshot,reference_high_snapshot,
+              critical_low_snapshot,critical_high_snapshot,entered_by,verified_by,critical_flag,critical_reason)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
             """,UUID.class,t,f,id,d.get("result_text"),d.get("result_numeric"),d.get("result_unit"),
-            d.get("reference_range_snapshot"),d.get("result_flag"),d.get("entered_by"),user,d.get("critical_flag"),d.get("critical_reason"));
+            d.get("reference_range_snapshot"),d.get("result_flag"),d.get("reference_interval_id"),
+            d.get("reference_low_snapshot"),d.get("reference_high_snapshot"),d.get("critical_low_snapshot"),
+            d.get("critical_high_snapshot"),d.get("entered_by"),user,d.get("critical_flag"),d.get("critical_reason"));
         if(Boolean.TRUE.equals(d.get("critical_flag"))) createCriticalNotification(t,f,id,result);
         db.update("update lab_cases set status='FINAL' where tenant_id=? and facility_id=? and id=?",t,f,id);
         db.update("delete from lab_drafts where tenant_id=? and facility_id=? and case_id=?",t,f,id);
