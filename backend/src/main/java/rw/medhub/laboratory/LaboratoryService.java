@@ -3,6 +3,7 @@ package rw.medhub.laboratory;
 import java.util.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import rw.medhub.platform.audit.AuditEventService;
 import rw.medhub.platform.security.MedHubAuthorization;
 import rw.medhub.platform.tenant.TenantContext;
@@ -121,6 +122,54 @@ public class LaboratoryService {
             input.referenceLow(),input.referenceHigh(),input.criticalLow(),input.criticalHigh(),
             input.effectiveFrom()==null?LocalDate.now():input.effectiveFrom(),input.effectiveTo(),user);
         event(f,id,"catalog.drafted"); return id;
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> referenceIntervals(UUID f,UUID catalogVersionId) {
+        UUID t=scope(f,"lab.read");
+        return db.queryForList("""
+            select id,catalog_version_id,sex_code,age_min_days,age_max_days,unit,reference_range_text,
+              reference_low,reference_high,critical_low,critical_high,created_by,created_at
+            from lab_test_reference_intervals
+            where tenant_id=? and facility_id=? and catalog_version_id=?
+            order by sex_code,age_min_days
+            """,t,f,catalogVersionId);
+    }
+
+    @Transactional
+    public UUID addReferenceInterval(UUID f,UUID catalogVersionId,ReferenceIntervalInput input) {
+        UUID t=scope(f,"lab.catalog.manage"),user=actor(t);
+        Map<String,Object> parent=db.queryForMap("""
+            select status,result_type,unit from lab_test_catalog_versions
+            where tenant_id=? and facility_id=? and id=? for update
+            """,t,f,catalogVersionId);
+        if(!"DRAFT".equals(parent.get("status"))) throw new IllegalArgumentException("Reference intervals can only be added to a draft catalogue version");
+        if(!"NUMERIC".equals(parent.get("result_type"))) throw new IllegalArgumentException("Reference intervals apply only to numeric tests");
+        String sex=required(input.sexCode()).toUpperCase(Locale.ROOT);
+        if(!Set.of("ANY","MALE","FEMALE","UNKNOWN").contains(sex)) throw new IllegalArgumentException("Unsupported reference interval sex code");
+        int ageMin=input.ageMinDays()==null?0:input.ageMinDays();
+        Integer ageMax=input.ageMaxDays();
+        if(ageMin<0 || (ageMax!=null && ageMax<=ageMin)) throw new IllegalArgumentException("Age interval must be a non-empty range of days");
+        String unit=required(input.unit());
+        if(!unit.equals(parent.get("unit"))) throw new IllegalArgumentException("Reference interval unit must match the approved test unit");
+        if(input.referenceLow()!=null && input.referenceHigh()!=null && input.referenceLow().compareTo(input.referenceHigh())>0)
+            throw new IllegalArgumentException("Reference lower bound must not exceed upper bound");
+        if(input.criticalLow()!=null && input.criticalHigh()!=null && input.criticalLow().compareTo(input.criticalHigh())>0)
+            throw new IllegalArgumentException("Critical lower bound must not exceed upper bound");
+        if(input.criticalLow()!=null && input.referenceLow()!=null && input.criticalLow().compareTo(input.referenceLow())>0)
+            throw new IllegalArgumentException("Critical lower bound cannot exceed the reference lower bound");
+        if(input.criticalHigh()!=null && input.referenceHigh()!=null && input.criticalHigh().compareTo(input.referenceHigh())<0)
+            throw new IllegalArgumentException("Critical upper bound cannot be below the reference upper bound");
+        UUID id=db.queryForObject("""
+            insert into lab_test_reference_intervals(tenant_id,facility_id,catalog_version_id,sex_code,
+              age_min_days,age_max_days,unit,reference_range_text,reference_low,reference_high,
+              critical_low,critical_high,created_by)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id
+            """,UUID.class,t,f,catalogVersionId,sex,ageMin,ageMax,unit,
+            StringUtils.hasText(input.referenceRangeText())?input.referenceRangeText().trim():null,
+            input.referenceLow(),input.referenceHigh(),input.criticalLow(),input.criticalHigh(),user);
+        event(f,catalogVersionId,"catalog.reference_interval.drafted");
+        return id;
     }
 
     @Transactional
@@ -461,8 +510,12 @@ public class LaboratoryService {
         String specimenType,String resultType,String unit,String referenceRangeText,
         BigDecimal referenceLow,BigDecimal referenceHigh,BigDecimal criticalLow,BigDecimal criticalHigh,
         LocalDate effectiveFrom,LocalDate effectiveTo) {}
+    public record ReferenceIntervalInput(String sexCode,Integer ageMinDays,Integer ageMaxDays,String unit,
+        String referenceRangeText,BigDecimal referenceLow,BigDecimal referenceHigh,
+        BigDecimal criticalLow,BigDecimal criticalHigh) {}
 
     private record ResultData(String text,BigDecimal numeric,String unit,String referenceRange,String flag,
-        boolean critical,String criticalReason) {}
+        UUID referenceIntervalId,BigDecimal referenceLow,BigDecimal referenceHigh,
+        BigDecimal criticalLow,BigDecimal criticalHigh,boolean critical,String criticalReason) {}
 
 }
