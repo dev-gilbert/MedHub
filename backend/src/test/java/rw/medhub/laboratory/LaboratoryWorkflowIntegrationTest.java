@@ -498,17 +498,19 @@ class LaboratoryWorkflowIntegrationTest {
         assertEquals(first,duplicate);
         assertEquals("READY_FOR_REVIEW",new TransactionTemplate(manager).execute(status->db.queryForObject(
             "select status from lab_analyzer_messages where tenant_id=? and id=?",String.class,f.tenant(),first)));
-        assertEquals(0,new TransactionTemplate(manager).execute(status->db.queryForObject(
+        Integer draftsBeforeReview=new TransactionTemplate(manager).execute(status->db.queryForObject(
             "select count(*) from lab_drafts where tenant_id=? and facility_id=? and case_id=?",
-            Integer.class,f.tenant(),f.facility(),caseId)));
+            Integer.class,f.tenant(),f.facility(),caseId));
+        assertEquals(0,draftsBeforeReview.intValue());
 
         authenticate(f.verifier());
         integrations.decide(f.facility(),first,true,"Synthetic analyzer result accepted for clinical review");
         assertEquals("ACCEPTED",new TransactionTemplate(manager).execute(status->db.queryForObject(
             "select status from lab_analyzer_messages where tenant_id=? and id=?",String.class,f.tenant(),first)));
-        assertEquals(0,new TransactionTemplate(manager).execute(status->db.queryForObject(
+        Integer draftsAfterReview=new TransactionTemplate(manager).execute(status->db.queryForObject(
             "select count(*) from lab_drafts where tenant_id=? and facility_id=? and case_id=?",
-            Integer.class,f.tenant(),f.facility(),caseId)));
+            Integer.class,f.tenant(),f.facility(),caseId));
+        assertEquals(0,draftsAfterReview.intValue());
     }
 
 }
