@@ -79,12 +79,12 @@ class RepresentativeReverificationIntegrationTest {
                 insert into patient_representative_authorities(id,tenant_id,facility_id,patient_id,relationship_id,
                     authority_type,scopes,verification_method,verified_by,verified_at,valid_from,valid_until)
                 values(?,?,?,?,?,'LEGAL_GUARDIAN',ARRAY['CONSENT_DECISION']::text[],'DOCUMENT_REVIEW',
-                    ?,now(),now()-interval '1 day',now()+interval '30 days')
+                    ?,now(),now()-interval '4 days',now()+interval '30 days')
                 """,authority,tenant,facility,patient,relationship,first);
             db.update("""
                 insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,
-                    status,policy_version,captured_by,capture_method,representative_authority_id,scope)
-                values(?,?,?,'RESEARCH','OPTIONAL_CONTACT','GRANTED','v1',?,'AUTHORIZED_PROXY',?,'{"channel":"email"}'::jsonb)
+                    status,policy_version,captured_by,capture_method,representative_authority_id,scope,effective_at)
+                values(?,?,?,'RESEARCH','OPTIONAL_CONTACT','GRANTED','v1',?,'AUTHORIZED_PROXY',?,'{"channel":"email"}'::jsonb,now()-interval '3 days')
                 """,tenant,facility,patient,first,authority);
         });
         when(authorization.hasPermission(any(),anyString())).thenReturn(true);
