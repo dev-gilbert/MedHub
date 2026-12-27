@@ -137,4 +137,38 @@ class RepresentativeReverificationIntegrationTest {
         assertThrows(AccessDeniedException.class,() -> governance.reverifyAuthority(
             f.facility(),f.patient(),replacement,"Same verifier cannot re-verify itself",input));
     }
+
+    @Test void expiredRepresentativeAuthorityInvalidatesHistoricalProxyConsent() {
+        Fixture f=fixture();
+        UUID expiredRelationship=UUID.randomUUID(),expiredAuthority=UUID.randomUUID();
+        TenantContext.setTenantId(f.tenant());
+        new TransactionTemplate(transactions).executeWithoutResult(tx->{
+            db.update("""
+                insert into patient_relationships(id,tenant_id,facility_id,patient_id,relationship_type,
+                    contact_name,authorization_scope)
+                values(?,?,?,?,'GUARDIAN','Expired synthetic representative','RECORD_ACCESS')
+                """,expiredRelationship,f.tenant(),f.facility(),f.patient());
+            db.update("""
+                insert into patient_representative_authorities(id,tenant_id,facility_id,patient_id,relationship_id,
+                    authority_type,scopes,verification_method,verified_by,verified_at,valid_from,valid_until)
+                values(?,?,?,?,?,'LEGAL_GUARDIAN',ARRAY['CONSENT_DECISION']::text[],'DOCUMENT_REVIEW',
+                    ?,now()-interval '3 days',now()-interval '30 days',now()-interval '1 day')
+                """,expiredAuthority,f.tenant(),f.facility(),f.patient(),expiredRelationship,f.firstVerifier());
+            db.update("""
+                insert into patient_consent_events(tenant_id,facility_id,patient_id,consent_type,purpose_code,
+                    status,policy_version,captured_by,capture_method,representative_authority_id,scope,effective_at)
+                values(?,?,?,'DATA_PROCESSING','RESEARCH','GRANTED','research-export-v1',?,
+                    'AUTHORIZED_PROXY',?,'{"dataset":"PATIENT_DIRECTORY","columns":["MRN"]}'::jsonb,
+                    now()-interval '2 days')
+                """,f.tenant(),f.facility(),f.patient(),f.firstVerifier(),expiredAuthority);
+        });
+        TenantContext.setTenantId(f.tenant());
+        authenticate(f.captureActor());
+        assertEquals("AUTHORITY_INVALID",governance.effectiveConsent(
+            f.facility(),f.patient(),"DATA_PROCESSING","RESEARCH").get("state"));
+        assertThrows(AccessDeniedException.class,()->new TransactionTemplate(transactions).executeWithoutResult(tx->
+            governance.requireProcessingConsent(f.facility(),f.patient(),"DATA_PROCESSING","RESEARCH",
+                "research-export-v1","{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\"]}")));
+    }
+
 }
