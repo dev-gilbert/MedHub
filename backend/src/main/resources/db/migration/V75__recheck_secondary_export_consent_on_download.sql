@@ -27,3 +27,13 @@ CREATE POLICY report_export_consent_subject_tenant_isolation
 
 CREATE INDEX report_export_consent_subjects_by_export
   ON public.report_export_consent_subjects(tenant_id,facility_id,export_id);
+
+CREATE OR REPLACE FUNCTION public.medhub_reject_report_export_consent_subject_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Export consent subject evidence is immutable' USING ERRCODE='42501';
+END $$;
+
+CREATE TRIGGER report_export_consent_subject_immutable
+  BEFORE UPDATE OR DELETE ON public.report_export_consent_subjects
+  FOR EACH ROW EXECUTE FUNCTION public.medhub_reject_report_export_consent_subject_mutation();
