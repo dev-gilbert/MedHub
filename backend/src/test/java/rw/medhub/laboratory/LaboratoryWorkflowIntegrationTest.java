@@ -311,7 +311,7 @@ class LaboratoryWorkflowIntegrationTest {
                     start.await();
                     laboratory.verify(x.facility(),caseId);
                     return true;
-                } catch(IllegalStateException conflict) {
+                } catch(IllegalArgumentException conflict) {
                     return false;
                 } finally {
                     TenantContext.clear();
