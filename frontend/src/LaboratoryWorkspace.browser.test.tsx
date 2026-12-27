@@ -184,4 +184,39 @@ describe('LaboratoryWorkspace lifecycle interactions',()=>{
   expect(host.textContent).toContain('APPROVED');
  });
 
+ it('acknowledges escalated critical results and records analyzer review decisions',async()=>{
+  const calls:Array<{path:string;init?:RequestInit}>=[];
+  const call=(async <T,>(path:string,init?:RequestInit):Promise<T>=>{
+   calls.push({path,init});
+   if(path.endsWith('/worklist'))return [] as T;
+   if(path.endsWith('/metrics/turnaround'))return {} as T;
+   if(path.endsWith('/critical-notifications'))return [] as T;
+   if(path.endsWith('/catalog')||path.endsWith('/catalog/services')||path.endsWith('/panels'))return [] as T;
+   if(path.endsWith('/critical-escalations'))return [{id:'escalation-1',escalation_level:1,status:'PENDING',
+    order_number:'SYN-ORDER',patient_id:'SYN-PATIENT',critical_reason:'Synthetic critical result',
+    result_text:'7.2',delivered_at:'2026-12-27T10:00:00Z'}] as T;
+   if(path.endsWith('/integrations/review-queue'))return [{id:'analyzer-message-1',adapter_code:'SYN-ANALYZER',
+    external_message_id:'MSG-1',specimen_reference:'SYN-SPECIMEN',external_test_code:'SYN-GLU',
+    result_value:'7.2',result_unit:'mmol/L',status:'READY_FOR_REVIEW'}] as T;
+   return undefined as T;
+  }) as Call;
+  host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);
+  await act(async()=>{root.render(createElement(LaboratoryWorkspace,{facilityId:facility,call}));});
+  expect(host.textContent).toContain('Backup critical-result escalation inbox');
+  expect(host.textContent).toContain('Analyzer integration review queue');
+
+  const escalation=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="escalationNote"]'))!;
+  (escalation.querySelector('[name="escalationNote"]') as HTMLInputElement).value='Synthetic clinical action recorded';
+  await act(async()=>escalation.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const ack=calls.find(x=>x.path.endsWith('/critical-escalations/escalation-1/acknowledge'));
+  expect(JSON.parse(String(ack?.init?.body))).toEqual({note:'Synthetic clinical action recorded'});
+
+  const review=Array.from(host.querySelectorAll('form')).find(f=>f.querySelector('[name="reviewNote"]'))!;
+  (review.querySelector('[name="accept"]') as HTMLSelectElement).value='true';
+  (review.querySelector('[name="reviewNote"]') as HTMLInputElement).value='Synthetic analyzer review completed';
+  await act(async()=>review.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  const decision=calls.find(x=>x.path.endsWith('/integrations/messages/analyzer-message-1/decision'));
+  expect(JSON.parse(String(decision?.init?.body))).toEqual({accept:true,note:'Synthetic analyzer review completed'});
+ });
+
 });
