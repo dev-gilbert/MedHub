@@ -62,7 +62,7 @@ class AuditedReportExportServiceIntegrationTest {
                     created_by,country_code,preferred_language)
                   values(?,?,?,?,'=2+2','Synthetic',?,'RW','en')
                   """,patient,tenant,facility,"MRN-"+patient,actor);
-                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
+                jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,access_status,granted_by,grant_reason) values(?,?,?,'ACTIVE',?,'REGISTRATION')",
                     tenant,facility,patient,actor);
                 UUID mergedPatient=UUID.randomUUID();
                 jdbc.update("""
