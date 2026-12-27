@@ -743,7 +743,8 @@ public class PharmacyService {
 
     @Transactional
     public void retireReturnPolicy(UUID f,UUID policyId) {
-        UUID t=scope(f,"pharmacy.return.policy.approve"),u=actor(t);
+        UUID t=scope(f,"pharmacy.return.policy.approve");
+        actor(t);
         Map<String,Object> row=db.queryForMap("""
             select status,approved_by,approved_at,approval_note from pharmacy_return_policies
             where tenant_id=? and facility_id=? and id=? for update
