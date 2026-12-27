@@ -4,9 +4,9 @@ type Call=<T,>(path:string,init?:RequestInit)=>Promise<T>;
 type Row={id:string;status?:string;[key:string]:unknown};
 export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/pharmacy';
- const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]),[substitutionRequests,setSubstitutionRequests]=useState<Row[]>([]),[formularyRules,setFormularyRules]=useState<Row[]>([]),[interactionRules,setInteractionRules]=useState<Row[]>([]),[doseLimits,setDoseLimits]=useState<Row[]>([]),[allergies,setAllergies]=useState<Row[]>([]);
+ const [catalog,setCatalog]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[rx,setRx]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[history,setHistory]=useState<Row[]>([]),[administrations,setAdministrations]=useState<Row[]>([]),[administrationHistory,setAdministrationHistory]=useState<Row[]>([]),[substitutionRequests,setSubstitutionRequests]=useState<Row[]>([]),[formularyRules,setFormularyRules]=useState<Row[]>([]),[interactionRules,setInteractionRules]=useState<Row[]>([]),[doseLimits,setDoseLimits]=useState<Row[]>([]),[allergies,setAllergies]=useState<Row[]>([]),[returnPolicies,setReturnPolicies]=useState<Row[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const load=useCallback(async()=>{try{const [a,b,c,d,e,f,g,h,i]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist'),call<Row[]>(base+'/substitution-requests'),call<Row[]>(base+'/safety/formulary-rules').catch(()=>[]),call<Row[]>(base+'/safety/interaction-rules').catch(()=>[]),call<Row[]>(base+'/safety/dose-limits').catch(()=>[])]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);setSubstitutionRequests(f);setFormularyRules(g);setInteractionRules(h);setDoseLimits(i);}catch(e){setError(String(e));}},[base,call]);
+ const load=useCallback(async()=>{try{const [a,b,c,d,e,f,g,h,i,returnPolicyRows]=await Promise.all([call<Row[]>(base+'/catalog'),call<Row[]>(base+'/inventory'),call<Row[]>(base+'/prescriptions'),call<Row[]>(base+'/ledger'),call<Row[]>(base+'/administrations/worklist'),call<Row[]>(base+'/substitution-requests'),call<Row[]>(base+'/safety/formulary-rules').catch(()=>[]),call<Row[]>(base+'/safety/interaction-rules').catch(()=>[]),call<Row[]>(base+'/safety/dose-limits').catch(()=>[]),call<Row[]>(base+'/safety/return-policies').catch(()=>[])]);setCatalog(a);setLots(b);setRx(c);setLedger(d);setAdministrations(e);setSubstitutionRequests(f);setFormularyRules(g);setInteractionRules(h);setDoseLimits(i);setReturnPolicies(returnPolicyRows??[]);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function submit(e:FormEvent<HTMLFormElement>,path:string,build:(d:FormData)=>object){
   e.preventDefault();const form=e.currentTarget;setBusy(true);setError('');setNotice('');
@@ -118,6 +118,22 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
    </form>}
   </article>)}
  </section>
+ <section className="panel" aria-label="Facility returned medication policy">
+  <h3>Returned medication disposition policy</h3>
+  <p>Returns are quarantined by default. Restocking is allowed only under an independently approved facility policy, for sealed unopened stock with the required storage-integrity evidence.</p>
+  <form className="inline-form" onSubmit={e=>submit(e,'/safety/return-policies',d=>({allowRestockSealedUnopened:val(d,'allowRestockSealedUnopened')==='on',requireStorageIntegrity:val(d,'requireStorageIntegrity')==='on'}))}>
+   <label><input type="checkbox" name="allowRestockSealedUnopened"/> Permit sealed, unopened returns to be restocked</label>
+   <label><input type="checkbox" name="requireStorageIntegrity" defaultChecked/> Require storage integrity confirmation</label>
+   <button disabled={busy}>Create return policy draft</button>
+  </form>
+  {returnPolicies.map(policy=><article className="list-row" key={String(policy.id)}>
+   <strong>Restock sealed unopened: {String(policy.allow_restock_sealed_unopened)} · Storage integrity required: {String(policy.require_storage_integrity)} · {String(policy.status)}</strong>
+   {policy.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>submit(e,'/safety/return-policies/'+String(policy.id)+'/approve',d=>({note:val(d,'returnPolicyApprovalNote')}))}>
+    <input name="returnPolicyApprovalNote" placeholder="Independent pharmacist approval note" required/>
+    <button disabled={busy}>Approve return policy</button>
+   </form>}
+  </article>)}
+ </section>
  <h3>Patient medication history</h3>
  <form className="inline-form" onSubmit={loadMedicationHistory}>
   <input name="historyPatientId" placeholder="Patient UUID" required/>
@@ -170,6 +186,6 @@ export default function PharmacyWorkspace({facilityId,call}:{facilityId:string;c
    <button disabled={busy}>Record administration</button>
   </form>
  </article>)}
- <h3>Stock ledger</h3>{ledger.map(l=><article className="list-row" key={l.id}><p>{String(l.kind)} · {String(l.quantity)} · lot {String(l.lot_id)} · {String(l.reason)}</p>{l.kind==='DISPENSE'&&<form className="inline-form" onSubmit={e=>submit(e,'/dispense-movements/'+l.id+'/returns',d=>({quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',idempotencyKey:val(d,'key')}))}><input name="quantity" type="number" min="0.001" step="0.001" placeholder="Return quantity" required/><input name="reason" placeholder="Return reason" required/><input name="key" placeholder="Unique return key" required/><label><input name="confirmedUnadministered" type="checkbox" required/> I confirm this quantity was not administered</label><button disabled={busy}>Record unadministered return</button></form>}</article>)}
+ <h3>Stock ledger</h3>{ledger.map(l=><article className="list-row" key={l.id}><p>{String(l.kind)} · {String(l.quantity)} · lot {String(l.lot_id)} · {String(l.reason)}</p>{l.kind==='DISPENSE'&&<form className="inline-form" onSubmit={e=>submit(e,'/dispense-movements/'+l.id+'/returns',d=>({quantity:val(d,'quantity'),reason:val(d,'reason'),confirmedUnadministered:val(d,'confirmedUnadministered')==='on',condition:val(d,'condition'),storageIntegrityConfirmed:val(d,'storageIntegrityConfirmed')==='on',restockRequested:val(d,'restockRequested')==='on',restockApprovalNote:val(d,'restockApprovalNote')||null,idempotencyKey:val(d,'key')}))}><input name="quantity" type="number" min="0.001" step="0.001" placeholder="Return quantity" required/><input name="reason" placeholder="Return reason" required/><input name="key" placeholder="Unique return key" required/><select name="condition"><option>UNKNOWN</option><option>SEALED_UNOPENED</option><option>OPENED</option><option>DAMAGED</option><option>TEMPERATURE_EXPOSED</option></select><label><input name="confirmedUnadministered" type="checkbox" required/> I confirm this quantity was not administered</label><label><input name="storageIntegrityConfirmed" type="checkbox"/> Storage integrity verified</label><label><input name="restockRequested" type="checkbox"/> Request restocking (sealed, unopened only)</label><input name="restockApprovalNote" placeholder="Independent restock approval note if restocking"/><button disabled={busy}>Record return or quarantine</button></form>}</article>)}
  </section>;
 }
