@@ -140,8 +140,8 @@ class AuditedReportExportServiceIntegrationTest {
                 jdbc.update("insert into tenant_memberships(tenant_id,user_id,membership_status) values(?,?,'ACTIVE')",tenant,actor);
                 jdbc.update("""
                   insert into patient_records(id,tenant_id,facility_id,medical_record_number,given_name,family_name,
-                    created_by,country_code,preferred_language)
-                  values(?,?,?,?,'Research','Consenting',?,'RW','en')
+                    record_status,created_by,country_code,preferred_language)
+                  values(?,?,?,?,'Research','Consenting','ACTIVE',?,'RW','en')
                   """,patient,tenant,facility,"MRN-"+patient,actor);
                 jdbc.update("insert into patient_facility_access(tenant_id,facility_id,patient_id,granted_by,grant_reason) values(?,?,?,?,'REGISTRATION')",
                     tenant,facility,patient,actor);
@@ -153,6 +153,7 @@ class AuditedReportExportServiceIntegrationTest {
                   """,tenant,facility,patient,
                     "{\"dataset\":\"PATIENT_DIRECTORY\",\"columns\":[\"MRN\",\"GIVEN_NAME\"]}",actor);
             });
+            TenantContext.setTenantId(tenant);
             Jwt jwt=Jwt.withTokenValue("synthetic-consent-export-"+actor).header("alg","none")
                 .issuer("https://export-service.test").subject("consent-exporter-"+actor)
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300)).build();
