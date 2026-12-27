@@ -146,7 +146,7 @@ class RepresentativeReverificationIntegrationTest {
             db.update("""
                 insert into patient_relationships(id,tenant_id,facility_id,patient_id,relationship_type,
                     contact_name,authorization_scope)
-                values(?,?,?,?,'GUARDIAN','Expired synthetic representative','CONSENT_DECISION')
+                values(?,?,?,?,'GUARDIAN','Expired synthetic representative','RECORD_ACCESS')
                 """,expiredRelationship,f.tenant(),f.facility(),f.patient());
             db.update("""
                 insert into patient_representative_authorities(id,tenant_id,facility_id,patient_id,relationship_id,
