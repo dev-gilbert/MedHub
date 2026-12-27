@@ -168,6 +168,58 @@ public class PharmacyService {
         }
     }
 
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> formularyRules(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select r.id,r.medication_id,m.name,m.strength,r.decision,r.clinical_note,r.status,
+              r.created_by,r.approved_by,r.approved_at,r.approval_note
+            from pharmacy_formulary_rules r join pharmacy_medications m
+              on m.tenant_id=r.tenant_id and m.facility_id=r.facility_id and m.id=r.medication_id
+            where r.tenant_id=? and r.facility_id=? order by m.name,r.created_at desc
+            """,t,f);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> interactionRules(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select r.id,r.medication_a_id,a.name as medication_a,r.medication_b_id,b.name as medication_b,
+              r.severity,r.action,r.clinical_note,r.status,r.approved_by,r.approved_at
+            from pharmacy_interaction_rules r
+            join pharmacy_medications a on a.tenant_id=r.tenant_id and a.facility_id=r.facility_id and a.id=r.medication_a_id
+            join pharmacy_medications b on b.tenant_id=r.tenant_id and b.facility_id=r.facility_id and b.id=r.medication_b_id
+            where r.tenant_id=? and r.facility_id=? order by a.name,b.name
+            """,t,f);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> doseLimits(UUID f) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select r.id,r.medication_id,m.name,m.strength,r.dose_unit,r.max_single_dose,
+              r.max_daily_dose,r.clinical_note,r.status,r.approved_by,r.approved_at
+            from pharmacy_dose_limits r join pharmacy_medications m
+              on m.tenant_id=r.tenant_id and m.facility_id=r.facility_id and m.id=r.medication_id
+            where r.tenant_id=? and r.facility_id=? order by m.name
+            """,t,f);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> patientAllergies(UUID f,UUID patientId) {
+        UUID t=scope(f,"pharmacy.read");
+        return db.queryForList("""
+            select a.id,a.medication_id,m.name,m.strength,a.allergen_code,a.allergen_label,
+              a.reaction,a.severity,a.status,a.recorded_by,a.recorded_at,a.resolved_by,a.resolved_at,a.resolution_note
+            from patient_medication_allergies a join pharmacy_medications m
+              on m.tenant_id=a.tenant_id and m.facility_id=a.facility_id and m.id=a.medication_id
+            join patient_facility_access p on p.tenant_id=a.tenant_id and p.facility_id=a.facility_id
+              and p.patient_id=a.patient_id and p.access_status='ACTIVE'
+            where a.tenant_id=? and a.facility_id=? and a.patient_id=?
+            order by a.recorded_at desc
+            """,t,f,patientId);
+    }
+
     @Transactional
     public UUID recordMedicationAllergy(UUID f,UUID patientId,UUID medicationId,String allergenCode,
         String allergenLabel,String reaction,String severity) {
