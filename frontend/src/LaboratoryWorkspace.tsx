@@ -5,7 +5,7 @@ type Row={id:string;status?:string;[key:string]:unknown};
 export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string;call:Call}){
  const base='/api/v1/facilities/'+facilityId+'/laboratory';
  const [rows,setRows]=useState<Row[]>([]),[selected,setSelected]=useState(''),[results,setResults]=useState<Row[]>([]),[criticalNotifications,setCriticalNotifications]=useState<Row[]>([]),[escalations,setEscalations]=useState<Row[]>([]),[analyzerMessages,setAnalyzerMessages]=useState<Row[]>([]),[panels,setPanels]=useState<Row[]>([]),[metrics,setMetrics]=useState<Record<string,unknown>|null>(null),[catalog,setCatalog]=useState<Row[]>([]),[catalogServices,setCatalogServices]=useState<Row[]>([]);
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[intervals,setIntervals]=useState<Record<string,Row[]>>({}),[selectedIntervalVersion,setSelectedIntervalVersion]=useState('');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[intervals,setIntervals]=useState<Record<string,Row[]>>({}),[selectedIntervalVersion,setSelectedIntervalVersion]=useState(''),[unitConversions,setUnitConversions]=useState<Record<string,Row[]>>({}),[selectedConversionVersion,setSelectedConversionVersion]=useState('');
  const load=useCallback(async()=>{try{const [worklist,stats,critical,versions,services,escalated,analyzer,panelRows]=await Promise.all([call<Row[]>(base+'/worklist'),call<Record<string,unknown>>(base+'/metrics/turnaround'),call<Row[]>(base+'/critical-notifications'),call<Row[]>(base+'/catalog'),call<Row[]>(base+'/catalog/services'),call<Row[]>(base+'/critical-escalations').catch(()=>[]),call<Row[]>(base+'/integrations/review-queue').catch(()=>[]),call<Row[]>(base+'/panels').catch(()=>[])]);setRows(worklist??[]);setMetrics(stats??{});setCriticalNotifications(critical??[]);setCatalog(versions??[]);setCatalogServices(services??[]);setEscalations(escalated??[]);setAnalyzerMessages(analyzer??[]);setPanels(panelRows??[]);}catch(e){setError(String(e));}},[base,call]);
  useEffect(()=>{void load();},[load]);
  async function action(path:string,method:string,data:object){
@@ -19,6 +19,12 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
   if(selectedIntervalVersion===id){setSelectedIntervalVersion('');return;}
   setSelectedIntervalVersion(id);
   try{const list=await call<Row[]>(base+'/catalog/'+id+'/reference-intervals');setIntervals(prev=>({...prev,[id]:list??[]}));}
+  catch(e){setError(String(e));}
+ }
+ async function showConversions(id:string){
+  if(selectedConversionVersion===id){setSelectedConversionVersion('');return;}
+  setSelectedConversionVersion(id);
+  try{const list=await call<Row[]>(base+'/catalog/'+id+'/unit-conversions');setUnitConversions(prev=>({...prev,[id]:list??[]}));}
   catch(e){setError(String(e));}
  }
  const val=(d:FormData,k:string)=>String(d.get(k)??'');
@@ -122,6 +128,28 @@ export default function LaboratoryWorkspace({facilityId,call}:{facilityId:string
   {catalog.map(v=><article className="list-row" key={String(v.id)}>
    <strong>{String(v.test_code)} · {String(v.display_name)} · v{String(v.version_number)} · {String(v.status)}</strong>
    <small>{String(v.service_name)} · {String(v.specimen_type)} · {String(v.result_type)} · {String(v.unit??'no unit')} · {String(v.reference_range_text??'no reference range')}</small>
+   {v.result_type==='NUMERIC'&&<button type="button" className="quiet" onClick={()=>void showConversions(String(v.id))}>
+    {selectedConversionVersion===String(v.id)?'Hide unit conversions':'Manage unit conversions'}
+   </button>}
+   {selectedConversionVersion===String(v.id)&&<>
+    <small>Conversions are specific to this test version. The target unit must be the catalogue unit and each conversion needs independent approval.</small>
+    {(unitConversions[String(v.id)]??[]).map(conversion=><article className="list-row" key={String(conversion.id)}>
+     <strong>{String(conversion.from_unit)} → {String(conversion.to_unit)} · ×{String(conversion.multiplier)} + {String(conversion.offset_value)} · {String(conversion.status)}</strong>
+     {conversion.status==='DRAFT'&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/unit-conversions/'+String(conversion.id)+'/approve','POST',{note:val(d,'conversionApprovalNote')}))}>
+      <input name="conversionApprovalNote" placeholder="Independent conversion approval note" required/>
+      <button disabled={busy}>Approve conversion</button>
+     </form>}
+    </article>)}
+    {v.status==='APPROVED'&&<form className="inline-form" onSubmit={e=>form(e,d=>void action('/catalog/'+String(v.id)+'/unit-conversions','POST',{
+      fromUnit:val(d,'fromUnit'),toUnit:String(v.unit),multiplier:val(d,'multiplier'),offsetValue:val(d,'offsetValue')||'0'
+    }))}>
+     <input name="fromUnit" placeholder="Incoming analyzer unit" required maxLength={40}/>
+     <input value={String(v.unit??'')} readOnly aria-label="Approved target unit"/>
+     <input name="multiplier" type="number" min="0.000000000001" step="any" placeholder="Multiplier" required/>
+     <input name="offsetValue" type="number" step="any" defaultValue="0" placeholder="Offset"/>
+     <button disabled={busy}>Create conversion draft</button>
+    </form>}
+   </>}
    <button type="button" className="quiet" onClick={()=>void showIntervals(String(v.id))}>
     {selectedIntervalVersion===String(v.id)?'Hide reference intervals':'Manage reference intervals'}
    </button>
