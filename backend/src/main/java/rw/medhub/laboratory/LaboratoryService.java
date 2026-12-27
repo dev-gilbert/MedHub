@@ -293,9 +293,15 @@ public class LaboratoryService {
     private ResultData prepareResult(UUID tenant,UUID facility,UUID caseId,String result,BigDecimal numericValue,
         String suppliedUnit,boolean manualCritical,String manualCriticalReason) {
         Map<String,Object> catalog=db.queryForMap("""
-            select v.result_type,v.unit,v.reference_range_text,v.reference_low,v.reference_high,v.critical_low,v.critical_high
-            from lab_cases c join lab_test_catalog_versions v on v.tenant_id=c.tenant_id
+            select v.id as catalog_version_id,v.result_type,v.unit,v.reference_range_text,
+              v.reference_low,v.reference_high,v.critical_low,v.critical_high,
+              p.date_of_birth,p.administrative_sex
+            from lab_cases c
+            join lab_test_catalog_versions v on v.tenant_id=c.tenant_id
               and v.facility_id=c.facility_id and v.id=c.catalog_version_id
+            join clinical_orders o on o.tenant_id=c.tenant_id and o.facility_id=c.facility_id and o.id=c.order_id
+            join patient_records p on p.tenant_id=o.tenant_id and p.facility_id=o.facility_id
+              and p.id=o.patient_id
             where c.tenant_id=? and c.facility_id=? and c.id=?
             """,tenant,facility,caseId);
         String type=(String)catalog.get("result_type");
@@ -306,28 +312,68 @@ public class LaboratoryService {
         boolean autoCritical=false;
         String autoReason=null;
         String reference=(String)catalog.get("reference_range_text");
+        UUID referenceIntervalId=null;
+        BigDecimal referenceLow=(BigDecimal)catalog.get("reference_low");
+        BigDecimal referenceHigh=(BigDecimal)catalog.get("reference_high");
+        BigDecimal criticalLow=(BigDecimal)catalog.get("critical_low");
+        BigDecimal criticalHigh=(BigDecimal)catalog.get("critical_high");
         if("NUMERIC".equals(type)) {
+            Object dobValue=catalog.get("date_of_birth");
+            LocalDate dob=dobValue instanceof java.sql.Date date?date.toLocalDate():
+                dobValue instanceof LocalDate date?date:null;
+            Long ageLong=dob==null?null:ChronoUnit.DAYS.between(dob,LocalDate.now());
+            Integer ageDays=ageLong==null || ageLong<0 || ageLong>Integer.MAX_VALUE?null:ageLong.intValue();
+            String administrativeSex=String.valueOf(catalog.get("administrative_sex"));
+            String sexCode=Set.of("MALE","FEMALE").contains(administrativeSex)?administrativeSex:"UNKNOWN";
+            List<Map<String,Object>> intervals;
+            if(ageDays==null) {
+                intervals=db.queryForList("""
+                    select id,unit,reference_range_text,reference_low,reference_high,critical_low,critical_high
+                    from lab_test_reference_intervals
+                    where tenant_id=? and facility_id=? and catalog_version_id=?
+                      and sex_code='ANY' and age_min_days=0 and age_max_days is null
+                    limit 1
+                    """,tenant,facility,catalog.get("catalog_version_id"));
+            } else {
+                intervals=db.queryForList("""
+                    select id,unit,reference_range_text,reference_low,reference_high,critical_low,critical_high
+                    from lab_test_reference_intervals
+                    where tenant_id=? and facility_id=? and catalog_version_id=?
+                      and (sex_code=? or sex_code='ANY')
+                      and age_min_days<=? and (age_max_days is null or age_max_days>?)
+                    order by case when sex_code=? then 0 else 1 end,age_min_days desc
+                    limit 1
+                    """,tenant,facility,catalog.get("catalog_version_id"),sexCode,ageDays,ageDays,sexCode);
+            }
+            if(!intervals.isEmpty()) {
+                Map<String,Object> interval=intervals.get(0);
+                referenceIntervalId=(UUID)interval.get("id");
+                if(!Objects.equals(interval.get("unit"),catalog.get("unit")))
+                    throw new IllegalStateException("Approved reference interval unit differs from the pinned test unit");
+                referenceLow=(BigDecimal)interval.get("reference_low");
+                referenceHigh=(BigDecimal)interval.get("reference_high");
+                criticalLow=(BigDecimal)interval.get("critical_low");
+                criticalHigh=(BigDecimal)interval.get("critical_high");
+                reference=(String)interval.get("reference_range_text");
+            }
             if(numericValue==null) throw new IllegalArgumentException("A numeric result is required for this test");
             String expectedUnit=(String)catalog.get("unit");
             unit=required(suppliedUnit);
             if(!expectedUnit.equals(unit)) throw new IllegalArgumentException("Result unit must match the approved test catalogue unit");
             numeric=numericValue;
             text=numericValue.stripTrailingZeros().toPlainString();
-            BigDecimal criticalLow=(BigDecimal)catalog.get("critical_low");
-            BigDecimal criticalHigh=(BigDecimal)catalog.get("critical_high");
-            BigDecimal low=(BigDecimal)catalog.get("reference_low");
-            BigDecimal high=(BigDecimal)catalog.get("reference_high");
             if(criticalLow!=null && numeric.compareTo(criticalLow)<0) {
                 flag="CRITICAL_LOW";autoCritical=true;
                 autoReason="Result "+text+" "+unit+" is below approved critical lower limit "+criticalLow;
             } else if(criticalHigh!=null && numeric.compareTo(criticalHigh)>0) {
                 flag="CRITICAL_HIGH";autoCritical=true;
                 autoReason="Result "+text+" "+unit+" is above approved critical upper limit "+criticalHigh;
-            } else if(low!=null && numeric.compareTo(low)<0) flag="LOW";
-            else if(high!=null && numeric.compareTo(high)>0) flag="HIGH";
-            else if(low!=null || high!=null) flag="NORMAL";
-            if(!StringUtils.hasText(reference) && (low!=null || high!=null)) {
-                reference=(low==null?"":low.toPlainString())+" - "+(high==null?"":high.toPlainString())+" "+unit;
+            } else if(referenceLow!=null && numeric.compareTo(referenceLow)<0) flag="LOW";
+            else if(referenceHigh!=null && numeric.compareTo(referenceHigh)>0) flag="HIGH";
+            else if(referenceLow!=null || referenceHigh!=null) flag="NORMAL";
+            if(!StringUtils.hasText(reference) && (referenceLow!=null || referenceHigh!=null)) {
+                reference=(referenceLow==null?"":referenceLow.toPlainString())+" - "+
+                    (referenceHigh==null?"":referenceHigh.toPlainString())+" "+unit;
             }
         } else {
             if(numericValue!=null || StringUtils.hasText(suppliedUnit))
@@ -342,7 +388,8 @@ public class LaboratoryService {
         } else if(autoCritical) reason=autoReason;
         else if(StringUtils.hasText(manualCriticalReason))
             throw new IllegalArgumentException("A critical-result reason requires a critical flag");
-        return new ResultData(text,numeric,unit,reference,flag,critical,reason);
+        return new ResultData(text,numeric,unit,reference,flag,referenceIntervalId,referenceLow,referenceHigh,
+            criticalLow,criticalHigh,critical,reason);
     }
 
     @Transactional
